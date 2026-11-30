@@ -7,306 +7,341 @@ using SharpGPX;
 using SharpGPX.GPX1_1;
 using SQLite;
 using System.Net;
-using System.Text.Json;
+using System.Net.Security;
 using static hajk.TileCache;
 
 namespace hajk
 {
-    class DownloadRasterImageMap
+    internal static class DownloadRasterImageMap
     {
-        private static int doneCount = 0;
-        private static int missingTilesCount = 0;
-        private static int totalTilesCount = 0;
+        /// <summary>Id used when downloading tiles for a POI. These tiles are not linked to a GPX, so no reference is stored.</summary>
+        private const int PoiReferenceId = 999999;
 
-        public static async Task DownloadMap(boundsType bounds, int id)
+        private const int MaxDownloadAttempts = 3;
+        private const int RetryDelayMilliseconds = 1000;
+        private const string ExportTileFormat = "png";
+
+        //One shared instance: creating a HttpClient per request exhausts sockets
+        private static readonly HttpClient SharedHttpClient = CreateHttpClient();
+
+        private enum DownloadOutcome
         {
+            Success,
+            Retryable,
+            Permanent,
+        }
+
+        /// <summary>Downloads all missing/stale tiles for the bounds, and adds the id to the reference of every tile.</summary>
+        public static async Task DownloadMapAsync(boundsType bounds, int id)
+        {
+            string? urlTemplate = await GetBulkDownloadUrlTemplateAsync();
+            if (urlTemplate == null)
+            {
+                return;
+            }
+
+            bool progressVisible = false;
+
             try
             {
-                //Reset counters for download
-                doneCount = 0;
-                missingTilesCount = 0;
-                totalTilesCount = 0;
-                int intFailedDownloadsCounter = 0;
+                var progress = new TileProgress(showMissingCount: true);
+                ShowProgress(TileCache.GetString(Resource.String.DownloadTiles), progress.InitialMessage);
+                progressVisible = true;
 
-                //Progress bar
-                MainThread.BeginInvokeOnMainThread(() =>
+                //Count required tiles to download. Done off the calling thread, as this is a database lookup per tile
+                var work = await Task.Run(() => PlanZoomLevels(zoom => GPXUtils.GPXUtils.GetTileRange(zoom, bounds), progress, countMissing: true));
+                if (work.Count == 0)
                 {
-                    _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.CurrentActivity.GetString(Resource.String.DownloadTiles));
-                    Progressbar.UpdateProgressBar.Progress = 0;
-                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {totalTilesCount} - ({missingTilesCount})";
-                });
-
-                //Count required tiles to download
-                for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
-                {
-                    AwesomeTiles.TileRange tiles = GPXUtils.GPXUtils.GetTileRange(zoom, bounds);
-                    (int TotalTiles, int MissingTiles) = CountTiles(tiles, zoom);
-                    totalTilesCount += TotalTiles;
-                    missingTilesCount += MissingTiles;
-                    Progressbar.UpdateProgressBar.Progress = zoom - Fragment_Preferences.MinZoom + 1;
-                    Log.Information($"Need to download '{MissingTiles}' tiles for zoom level '{zoom}', total to download '{missingTilesCount}'");
+                    Log.Information("No map tiles to download for {Id}", id);
+                    return;
                 }
 
                 //Download missing tiles
-                for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
+                int failedDownloads = 0;
+                foreach ((int zoom, AwesomeTiles.TileRange range) in work)
                 {
-                    AwesomeTiles.TileRange tiles = GPXUtils.GPXUtils.GetTileRange(zoom, bounds);
-                    if (totalTilesCount > 0 && tiles != null)
-                    {
-                        intFailedDownloadsCounter += await DownloadTiles(tiles, zoom, TileCache.MbTileCache.sqlConn, id, missingTilesCount, totalTilesCount);
-                    }
-                    else
-                    {
-                        throw new Exception("How can this be?!?");
-                    }
+                    failedDownloads += await DownloadTilesAsync(range, zoom, urlTemplate, id, progress);
                 }
 
-                Progressbar.UpdateProgressBar.Dismiss();
-                Log.Debug($"Done downloading map for {id}");
+                Log.Debug("Done downloading map for {Id}", id);
 
-                if (intFailedDownloadsCounter > 0)
+                if (failedDownloads > 0)
                 {
-                    Toast.MakeText(Platform.AppContext, $"{intFailedDownloadsCounter} map tiles failed to download", ToastLength.Long)?.Show();
+                    ShowToast($"{failedDownloads} map tiles failed to download");
                 }
             }
             catch (Exception ex)
             {
-                Log.Fatal(ex, $"DownloadRasterImageMap - DownloadMap()");
+                Log.Error(ex, "DownloadRasterImageMap - DownloadMapAsync()");
+            }
+            finally
+            {
+                if (progressVisible)
+                {
+                    DismissProgress();
+                }
             }
         }
 
+        /// <summary>Counts the tiles in the range, and how many of them are missing or stale in the tile cache.</summary>
         public static (int TotalTiles, int MissingTiles) CountTiles(AwesomeTiles.TileRange range, int zoom)
         {
-            int CountMissingTiles = 0;
-            int CountTotalTiles = 0;
+            int totalTiles = 0;
+            int missingTiles = 0;
 
             try
             {
+                DateTime cutoff = GetFreshnessCutoffUtc();
+
                 foreach (var tile in range)
                 {
-                    int tmsY = (int)Math.Pow(2, zoom) - 1 - tile.Y;
-                    tiles dbTile = MbTileCache.sqlConn.Table<tiles>().Where(x => x.zoom_level == zoom && x.tile_column == tile.X && x.tile_row == tmsY).FirstOrDefault();
-                    if ((dbTile == null) || ((DateTime.UtcNow - dbTile.createDate).TotalDays > Fragment_Preferences.OfflineMaxAge))
-                    {
-                        CountMissingTiles++;
-                    }
+                    totalTiles++;
 
-                    CountTotalTiles++;
+                    if (!MbTileCache.HasFreshTile(zoom, tile.X, OsmToTms(zoom, tile.Y), cutoff))
+                    {
+                        missingTiles++;
+                    }
                 }
             }
             catch (Exception ex)
             {
-                Log.Fatal(ex, $"Crashed CountTiles");
+                Log.Error(ex, "DownloadRasterImageMap - CountTiles()");
             }
 
-            return (CountTotalTiles, CountMissingTiles);
+            return (totalTiles, missingTiles);
         }
 
-        private static async Task<int> DownloadTiles(AwesomeTiles.TileRange range, int zoom, SQLiteConnection conn, int id, int intmissingTiles, int inttotalTiles)
+        /// <summary>Gets the tile range for every zoom level, and adds up the number of tiles to process.</summary>
+        private static List<(int Zoom, AwesomeTiles.TileRange Range)> PlanZoomLevels(Func<int, AwesomeTiles.TileRange?> getRange, TileProgress progress, bool countMissing)
         {
-            string OSMServer = string.Empty;
-            string TileBulkDownloadSource = Preferences.Get(Platform.CurrentActivity?.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
-            int FailedDownloadsCounter = 0;
+            var work = new List<(int Zoom, AwesomeTiles.TileRange Range)>();
+            int zoomLevels = Fragment_Preferences.MaxZoom - Fragment_Preferences.MinZoom + 1;
 
-            var MapSource = Fragment_Preferences.MapSources.Where(x => x.Name.Equals(TileBulkDownloadSource, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
-            if (MapSource == null)
+            for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
             {
-                Serilog.Log.Error("No MapSource defined");
-                return -1;
-            }
-
-            if (TileBulkDownloadSource.Equals("OpenStreetMap", StringComparison.OrdinalIgnoreCase))
-            {
-                Serilog.Log.Error("Can't use OSM as a bulkdownload server");
-                return -1;
-            }
-            else if (TileBulkDownloadSource.Equals("Custom", StringComparison.OrdinalIgnoreCase))
-            {
-                var url = Preferences.Get(MapSource.BaseURL, "");
-                var token = Preferences.Get(MapSource.Token, "");
-
-                OSMServer = url + token;
-            }
-            else //Mapbox || Thunderforest || StadiaMaps
-            {
-                var token = Preferences.Get(MapSource.Token, "");
-
-                if (token == string.Empty || token == "")
+                AwesomeTiles.TileRange? range = getRange(zoom);
+                if (range == null)
                 {
-                    Show_Dialog msg = new Show_Dialog(Platform.CurrentActivity);
-                    var a = $"{TileBulkDownloadSource} requires the token to be set";
-                    await msg.ShowDialog($"Token Required", a, Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.CANCEL, Show_Dialog.MessageResult.NONE);
-
-                    return -1;
+                    Log.Warning("No tile range for zoom level {Zoom}", zoom);
+                    continue;
                 }
 
-                OSMServer = MapSource.BaseURL + token;
+                int totalTiles = 0;
+                int missingTiles = 0;
+                if (countMissing)
+                {
+                    (totalTiles, missingTiles) = CountTiles(range, zoom);
+                }
+                else
+                {
+                    totalTiles = range.Count;
+                }
+
+                progress.AddCounts(totalTiles, missingTiles);
+                progress.ReportCounting(zoom - Fragment_Preferences.MinZoom + 1, zoomLevels);
+                Log.Information("Zoom level '{Zoom}': '{Total}' tiles, '{Missing}' to download. Totals: '{TotalSum}' tiles, '{MissingSum}' to download", zoom, totalTiles, missingTiles, progress.Total, progress.Missing);
+
+                if (totalTiles > 0)
+                {
+                    work.Add((zoom, range));
+                }
             }
+
+            return work;
+        }
+
+        /// <returns>The number of tiles that could not be downloaded</returns>
+        private static async Task<int> DownloadTilesAsync(AwesomeTiles.TileRange range, int zoom, string urlTemplate, int id, TileProgress progress)
+        {
+            int failedDownloads = 0;
 
             try
             {
                 await range.ParallelForEachAsync(async tile =>
                 {
-                    int tmsY = (int)Math.Pow(2, zoom) - 1 - tile.Y;
-                    tiles newTile = new();
-                    tiles oldTile = new();
+                    bool wasMissing = false;
 
-                    for (int i = 0; i < 10; i++)
+                    try
                     {
-                        try
+                        (bool tileWasMissing, bool failed) = await ProcessTileAsync(zoom, tile.X, tile.Y, urlTemplate, id);
+                        wasMissing = tileWasMissing;
+
+                        if (failed)
                         {
-                            oldTile = conn.Table<tiles>().Where(x => x.zoom_level == zoom && x.tile_column == tile.X && x.tile_row == tmsY).FirstOrDefault();
-                            if ((oldTile != null) && ((DateTime.UtcNow - oldTile.createDate).TotalDays < Fragment_Preferences.OfflineMaxAge))
-                            {
-                                //Tile blob is upto date. No need to download. Break out of for-loop. Update reference
-                                newTile = oldTile;
-
-                                break;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Log.Fatal($"Crashed: {ex}");
-                            break;
-                        }
-
-                        try
-                        {
-                            var url = OSMServer.Replace("{z}", zoom.ToString()).Replace("{x}", tile.X.ToString()).Replace("{y}", tile.Y.ToString());
-                            var data = await DownloadImageAsync(url);
-
-                            if (data != null)
-                            {
-                                //Update / create tile
-                                newTile.tile_data = data;
-                                newTile.tile_row = tmsY;
-                                newTile.tile_column = tile.X;
-                                newTile.zoom_level = zoom;
-                                newTile.createDate = DateTime.UtcNow;
-
-                                //Old data to keep?
-                                if (oldTile == null)
-                                {
-                                    newTile.id = 0;
-                                    newTile.reference = string.Empty;
-
-                                    intmissingTiles--;
-                                }
-                                else
-                                {
-                                    newTile.id = oldTile.id;
-                                    newTile.reference = oldTile.reference;
-                                }
-
-                                //Break out of loop as we have an updatd blob
-                                break;
-                            }
-                            else
-                            {
-                                if (i == 9) //Last attempt
-                                {
-                                    FailedDownloadsCounter++;
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Log.Fatal(ex, $"Crashed: {ex}");
-                            break;
+                            Interlocked.Increment(ref failedDownloads);
                         }
                     }
-
-                    //If no blob, exit here
-                    if (newTile.tile_data == null)
+                    catch (Exception ex)
                     {
-                        return;
+                        Log.Error(ex, "Failed to process tile {Zoom}/{X}/{Y}", zoom, tile.X, tile.Y);
+                        Interlocked.Increment(ref failedDownloads);
                     }
 
-                    //Update Reference field
-                    if (id != 999999) //Do not update if id is a POI
-                    {
-                        List<int> r = new();
-                        if (newTile.reference != null && newTile.reference != string.Empty)
-                        {
-                            try
-                            {
-                                r = JsonSerializer.Deserialize<List<int>>(newTile.reference);
-                            }
-                            catch (Exception ex)
-                            {
-                                Log.Fatal(ex, $"Crashed");
-                                r.Clear();
-                            }
-                        }
-
-                        if (r.Contains(id) == false)
-                        {
-                            r.Add(id);
-                            newTile.reference = JsonSerializer.Serialize(r);
-                        }
-                    }
-
-                    //Only write to the database if the tiles are different
-                    if (oldTile?.Equals(newTile) == false)
-                    {
-                        if (MBTilesWriter.WriteTile(newTile) == 0)
-                        {
-                            Log.Error($"Failed to add rows to database");
-                        }
-                        else
-                        {
-                            Log.Information($"Zoomindex: {zoom}, x/y/tmsY: {tile.X}/{tile.Y}/{tmsY}, ID: {tile.Id}. Done:{doneCount}/{missingTilesCount}");
-                        }
-                    }
-
-                    //Update progress counter as the tile is processed, even if unsuccessful
-                    Progressbar.UpdateProgressBar.Progress = (int)Math.Ceiling((decimal)(Fragment_Preferences.MaxZoom + (++doneCount) * (100 - Fragment_Preferences.MaxZoom) / inttotalTiles));
-                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {inttotalTiles} - ({intmissingTiles})";
+                    //Update progress as the tile is processed, even if unsuccessful
+                    progress.TileProcessed(wasMissing);
                 });
             }
             catch (Exception ex)
             {
-                Log.Fatal(ex, $"DownloadRasterImageMap - DownloadTiles()");
+                Log.Error(ex, "DownloadRasterImageMap - DownloadTilesAsync()");
             }
 
-            return FailedDownloadsCounter;
+            return failedDownloads;
         }
 
-        public static async Task<byte[]> DownloadImageAsync(string imageUrl)
+        /// <summary>Downloads the tile when it is missing or stale, and makes sure it references the id.</summary>
+        private static async Task<(bool WasMissing, bool Failed)> ProcessTileAsync(int zoom, int x, int y, string urlTemplate, int id)
         {
-            HttpClientHandler clientHandler = new HttpClientHandler
-            {
-                ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => { return true; }
-            };
-            HttpClient _httpClient = new(clientHandler)
-            {
-                Timeout = TimeSpan.FromSeconds(60)
-            };
+            int tmsY = OsmToTms(zoom, y);
+            MapTile? existing = MbTileCache.FindTile(zoom, x, tmsY);
 
-            try
+            MapTile maptile;
+            bool wasMissing;
+            bool changed = false;
+
+            if (existing != null && !IsStale(existing.CreateDate))
             {
-                using var httpResponse = await _httpClient.GetAsync(imageUrl);
-                if (httpResponse.StatusCode == HttpStatusCode.OK)
+                //Tile blob is up to date. No need to download
+                maptile = existing;
+                wasMissing = false;
+            }
+            else
+            {
+                wasMissing = true;
+
+                byte[]? data = await DownloadWithRetryAsync(BuildTileUrl(urlTemplate, zoom, x, y));
+                if (data == null)
                 {
-                    return await httpResponse.Content.ReadAsByteArrayAsync();
+                    return (wasMissing, true);
+                }
+
+                //Update the existing tile (keeps id and reference), or create a new one
+                maptile = existing ?? new MapTile { Reference = string.Empty, ZoomLevel = zoom, TileColumn = x, TileRow = tmsY };
+                maptile.TileData = data;
+                maptile.CreateDate = DateTime.UtcNow;
+                changed = true;
+            }
+
+            if (id != PoiReferenceId && TileReferences.Add(maptile, id))
+            {
+                changed = true;
+            }
+
+            if (changed)
+            {
+                if (MBTilesWriter.WriteTile(maptile) == 0)
+                {
+                    Log.Error("Failed to write tile {Zoom}/{X}/{Y} to the database", zoom, x, tmsY);
+                }
+                else
+                {
+                    Log.Information("Zoomindex: {Zoom}, x/y/tmsY: {X}/{Y}/{TmsY}", zoom, x, y, tmsY);
                 }
             }
-            catch (Exception ex)
+
+            return (wasMissing, false);
+        }
+
+        private static async Task<byte[]?> DownloadWithRetryAsync(string url)
+        {
+            for (int attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
             {
-                Log.Fatal(ex, $"DownloadRasterIamgeMap - DownloadImageAsync()");
+                (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(url);
+
+                if (outcome == DownloadOutcome.Success)
+                {
+                    return data;
+                }
+
+                if (outcome == DownloadOutcome.Permanent || attempt == MaxDownloadAttempts)
+                {
+                    break;
+                }
+
+                await Task.Delay(RetryDelayMilliseconds * attempt);
             }
 
             return null;
         }
 
-        public static void LoadOSMLayer()
+        public static async Task<byte[]?> DownloadImageAsync(string imageUrl)
+        {
+            (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(imageUrl);
+            return outcome == DownloadOutcome.Success ? data : null;
+        }
+
+        private static HttpClient CreateHttpClient()
+        {
+            var handler = new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = (request, certificate, chain, sslPolicyErrors) => IsCertificateAcceptable(request, sslPolicyErrors),
+            };
+
+            return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+        }
+
+        /// <summary>
+        /// Certificates are validated as normal. The only exception is the Custom tile server selected in the
+        /// preferences, as it may use a self-signed certificate.
+        /// </summary>
+        private static bool IsCertificateAcceptable(HttpRequestMessage? request, SslPolicyErrors sslPolicyErrors)
+        {
+            if (sslPolicyErrors == SslPolicyErrors.None)
+            {
+                return true;
+            }
+
+            string? host = request?.RequestUri?.Host;
+            if (host == null || !IsCustomServerHost(host))
+            {
+                return false;
+            }
+
+            Log.Debug("Accepting an unverified certificate for the custom tile server ({SslPolicyErrors})", sslPolicyErrors);
+            return true;
+        }
+
+        private static async Task<(DownloadOutcome Outcome, byte[]? Data)> TryDownloadAsync(string url)
+        {
+            //The URL is not logged: it contains the access token
+            try
+            {
+                using HttpResponseMessage response = await SharedHttpClient.GetAsync(url).ConfigureAwait(false);
+
+                if (response.StatusCode == HttpStatusCode.OK)
+                {
+                    byte[] data = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    return (DownloadOutcome.Success, data);
+                }
+
+                //Retry timeouts, rate limiting and server errors. Anything else (401, 403, 404...) will not change by asking again
+                bool retryable = response.StatusCode == HttpStatusCode.RequestTimeout
+                    || response.StatusCode == HttpStatusCode.TooManyRequests
+                    || (int)response.StatusCode >= 500;
+
+                Log.Warning("Tile download failed with status {StatusCode}", (int)response.StatusCode);
+                return (retryable ? DownloadOutcome.Retryable : DownloadOutcome.Permanent, null);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                Log.Warning(ex, "Tile download failed");
+                return (DownloadOutcome.Retryable, null);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "DownloadRasterImageMap - TryDownloadAsync()");
+                return (DownloadOutcome.Permanent, null);
+            }
+        }
+
+        public static void LoadTileLayer()
         {
             try
             {
-                var tileSource = TileCache.GetOSMBasemap();
+                var tileSource = TileCache.CreateTileSource();
                 if (tileSource == null)
                 {
-                    Serilog.Log.Fatal("TileSource is null");
+                    Log.Error("TileSource is null");
                     return;
                 }
 
@@ -318,85 +353,198 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Fatal(ex, $"DownloadRasterIamgeMap - LoadOSMLayer()");
+                Log.Error(ex, "DownloadRasterImageMap - LoadTileLayer()");
             }
         }
 
-        public static async Task ExportMapTiles(GpxClass gpx, string strFileName)
+        /// <summary>Copies the cached tiles covering the GPX into a new MBTiles file.</summary>
+        public static async Task ExportMapTilesAsync(GpxClass gpx, string fileName)
         {
+            SQLiteConnection? exportDb = null;
+            bool progressVisible = false;
+
             try
             {
                 //Save tiles here
-                SQLiteConnection? ExportDB = InitializeTileCache(strFileName, "png");
-
-                if (ExportDB == null)
+                exportDb = OpenOrCreateDatabase(fileName, ExportTileFormat);
+                if (exportDb == null)
+                {
                     return;
-
-                //Reset counters
-                doneCount = 0;
-                totalTilesCount = 0;
-
-                //Progress bar - This is shit?!? /**/
-                await Task.Run(async () =>
-                {
-                    await MainThread.InvokeOnMainThreadAsync(async () =>
-                    {
-                        Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.CurrentActivity.GetString(Resource.String.ExportingTiles));
-                        Progressbar.UpdateProgressBar.Progress = 0;
-                        Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {totalTilesCount}";
-                    });
-                });
-
-                //Total Tile Count
-                for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
-                {
-                    AwesomeTiles.TileRange? tiles = GPXUtils.GPXUtils.GetTileRange(zoom, gpx);
-                    totalTilesCount += tiles.Count;
-                    Progressbar.UpdateProgressBar.Progress = zoom - Fragment_Preferences.MinZoom + 1;
-                    Log.Information($"Need to export '{tiles.Count}' tiles for zoom level '{zoom}', total to export '{totalTilesCount}'");
                 }
 
-                //Export tiles
-                for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
-                {
-                    AwesomeTiles.TileRange tiles = GPXUtils.GPXUtils.GetTileRange(zoom, gpx);
-                    if (tiles != null && tiles.Count > 0)
-                    {
-                        await tiles.ParallelForEachAsync(async tile =>
-                        {
-                            int tmsY = (int)Math.Pow(2, tile.Zoom) - 1 - tile.Y;
-                            var maptile = MbTileCache.sqlConn.Table<tiles>().Where(x => x.zoom_level == tile.Zoom && x.tile_column == tile.X && x.tile_row == tmsY).FirstOrDefault();
+                var progress = new TileProgress(showMissingCount: false);
+                ShowProgress(TileCache.GetString(Resource.String.ExportingTiles), progress.InitialMessage);
+                progressVisible = true;
 
-                            Log.Debug($"Tile Id: {maptile.id}");
+                SQLiteConnection target = exportDb;
+                await Task.Run(() => ExportTiles(gpx, target, progress));
 
-                            //Clear the ID and reference
-                            maptile.id = 0;
-                            maptile.reference = string.Empty;
-
-                            //Add to DB
-                            ExportDB.Insert(maptile);
-
-                            //Update progress counter
-                            Progressbar.UpdateProgressBar.Progress = (int)Math.Ceiling((decimal)(Fragment_Preferences.MaxZoom + (++doneCount) * (100 - Fragment_Preferences.MaxZoom) / (totalTilesCount)));
-                            Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {totalTilesCount}";
-                        });
-                    }
-                    else
-                    {
-                        throw new Exception("How can this be?!?");
-                    }
-                }
-
-                ExportDB?.Close();
-                ExportDB?.Dispose();
-
-                Progressbar.UpdateProgressBar.Dismiss();
-                Log.Debug($"Done exporting tiles to '{strFileName}'");
+                Log.Debug("Done exporting tiles to '{FileName}'", fileName);
             }
             catch (Exception ex)
             {
-                Log.Fatal(ex, $"DownloadRasterIamgeMap - ExportMapTiles()");
+                Log.Error(ex, "DownloadRasterImageMap - ExportMapTilesAsync()");
+            }
+            finally
+            {
+                exportDb?.Dispose();
+
+                if (progressVisible)
+                {
+                    DismissProgress();
+                }
             }
         }
+
+        private static void ExportTiles(GpxClass gpx, SQLiteConnection exportDb, TileProgress progress)
+        {
+            var work = PlanZoomLevels(zoom => GPXUtils.GPXUtils.GetTileRange(zoom, gpx), progress, countMissing: false);
+
+            int exported = 0;
+            int skipped = 0;
+
+            //One transaction for the whole export, instead of one per tile
+            exportDb.RunInTransaction(() =>
+            {
+                foreach ((int zoom, AwesomeTiles.TileRange range) in work)
+                {
+                    foreach (var tile in range)
+                    {
+                        try
+                        {
+                            MapTile? maptile = MbTileCache.FindTile(zoom, tile.X, OsmToTms(zoom, tile.Y));
+                            if (maptile == null)
+                            {
+                                //Never downloaded
+                                skipped++;
+                                Log.Warning("Tile {Zoom}/{X}/{Y} is not in the tile cache and is not exported", zoom, tile.X, tile.Y);
+                            }
+                            else
+                            {
+                                //Clear the ID and reference
+                                maptile.Id = 0;
+                                maptile.Reference = string.Empty;
+
+                                exportDb.Insert(maptile);
+                                exported++;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            skipped++;
+                            Log.Error(ex, "Failed to export tile {Zoom}/{X}/{Y}", zoom, tile.X, tile.Y);
+                        }
+
+                        progress.TileProcessed(wasMissing: false);
+                    }
+                }
+            });
+
+            Log.Information("Exported {Exported} tiles, skipped {Skipped}", exported, skipped);
+
+            if (skipped > 0)
+            {
+                ShowToast($"{skipped} map tiles were not exported");
+            }
+        }
+
+        #region Progress / UI
+
+        //Progress is reported from worker threads, so every UI call is marshalled to the main thread here
+        private static void ShowProgress(string title, string message)
+        {
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                _ = Progressbar.UpdateProgressBar.CreateGUIAsync(title);
+                Progressbar.UpdateProgressBar.Progress = 0;
+                Progressbar.UpdateProgressBar.MessageBody = message;
+            });
+        }
+
+        private static void DismissProgress()
+        {
+            MainThread.BeginInvokeOnMainThread(() => Progressbar.UpdateProgressBar.Dismiss());
+        }
+
+        private static void ShowToast(string message)
+        {
+            MainThread.BeginInvokeOnMainThread(() => Toast.MakeText(Platform.AppContext, message, ToastLength.Long)?.Show());
+        }
+
+        /// <summary>
+        /// Thread safe progress of a tile download/export. The first part of the progress bar is used while
+        /// counting the tiles, the rest while processing them. UI updates are throttled.
+        /// </summary>
+        private sealed class TileProgress
+        {
+            private const int CountingPercent = 10;
+            private const long MinReportIntervalMilliseconds = 250;
+
+            private readonly bool _showMissingCount;
+            private int _done;
+            private int _remainingMissing;
+            private long _lastReportTick;
+
+            public TileProgress(bool showMissingCount)
+            {
+                _showMissingCount = showMissingCount;
+            }
+
+            public int Total { get; private set; }
+
+            public int Missing { get; private set; }
+
+            public string InitialMessage => FormatMessage(0, Missing);
+
+            //Only called while counting, which is single threaded
+            public void AddCounts(int total, int missing)
+            {
+                Total += total;
+                Missing += missing;
+                _remainingMissing += missing;
+            }
+
+            public void ReportCounting(int step, int steps)
+            {
+                int percent = Math.Min(CountingPercent, step * CountingPercent / Math.Max(steps, 1));
+                Report(percent, 0, _remainingMissing, force: true);
+            }
+
+            public void TileProcessed(bool wasMissing)
+            {
+                int done = Interlocked.Increment(ref _done);
+                int remainingMissing = wasMissing ? Interlocked.Decrement(ref _remainingMissing) : Volatile.Read(ref _remainingMissing);
+
+                int percent = Total == 0 ? 100 : CountingPercent + (int)((long)done * (100 - CountingPercent) / Total);
+                Report(Math.Min(percent, 100), done, remainingMissing, force: done >= Total);
+            }
+
+            private void Report(int percent, int done, int remainingMissing, bool force)
+            {
+                if (!force)
+                {
+                    long now = Environment.TickCount64;
+                    long last = Interlocked.Read(ref _lastReportTick);
+                    if (now - last < MinReportIntervalMilliseconds || Interlocked.CompareExchange(ref _lastReportTick, now, last) != last)
+                    {
+                        return;
+                    }
+                }
+
+                string message = FormatMessage(done, remainingMissing);
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    Progressbar.UpdateProgressBar.Progress = percent;
+                    Progressbar.UpdateProgressBar.MessageBody = message;
+                });
+            }
+
+            private string FormatMessage(int done, int remainingMissing)
+            {
+                return _showMissingCount ? $"{done} of {Total} - ({remainingMissing})" : $"{done} of {Total}";
+            }
+        }
+
+        #endregion
     }
 }

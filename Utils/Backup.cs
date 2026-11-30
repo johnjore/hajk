@@ -412,7 +412,7 @@ namespace hajk
 
                 //Backup active mbtiles
                 string Destination_DB = Path.Combine(Destination_Folder, TileBrowseSource + ".mbtiles");
-                TileCache.MbTileCache.sqlConn.Backup(Destination_DB);
+                TileCache.MbTileCache.SqlConn?.Backup(Destination_DB);
 
                 //Backup contents
                 Serilog.Log.Debug("Current files in MapTiles Destination Folder:");

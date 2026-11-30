@@ -99,7 +99,7 @@ namespace hajk.Fragments
                 map.Navigator.RotationLock = LockMapRotation;
 
                 Serilog.Log.Information($"Cache downloaded tiles");
-                DownloadRasterImageMap.LoadOSMLayer();
+                DownloadRasterImageMap.LoadTileLayer();
 
                 //Wait for each layer to complete
                 foreach (ILayer layer in map.Layers)
