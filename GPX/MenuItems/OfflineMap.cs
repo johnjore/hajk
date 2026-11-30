@@ -37,7 +37,7 @@ namespace hajk.GPX
 
             //Get map tiles
             await Elevation.DownloadElevationData(gpx_to_download);
-            await DownloadRasterImageMap.DownloadMap(gpx_to_download.GetBounds(), vh.Id);
+            await DownloadRasterImageMap.DownloadMapAsync(gpx_to_download.GetBounds(), vh.Id);
 
             //Update route with elevation data
             await Task.Run(() =>

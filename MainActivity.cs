@@ -199,7 +199,7 @@ namespace hajk
                 if (Preferences.Get("EnableBackupAtStartup", Fragment_Preferences.EnableBackupAtStartup))
                 {
                     // Wait for the cache database connection before attempting backup
-                    while (TileCache.MbTileCache.sqlConn == null)
+                    while (TileCache.MbTileCache.SqlConn == null)
                     {
                         await Task.Delay(100);
                     }
@@ -666,28 +666,28 @@ namespace hajk
             {
                 Task.Run(() =>
                 {
-                    SQLiteConnection DBMaintenanceConnection = TileCache.MbTileCache.sqlConn;
+                    SQLiteConnection DBMaintenanceConnection = TileCache.MbTileCache.SqlConn;
 
                     lock (DBMaintenanceConnection)
                     {
                         //MBTilesWriter.PurgeOldTiles();
                         //MBTilesWriter.RefreshOldTiles();
 
-                        int totalRecordsBefore = DBMaintenanceConnection.Table<tiles>().Count();
+                        int totalRecordsBefore = DBMaintenanceConnection.Table<MapTile>().Count();
                         Log.Debug($"Total Records: {totalRecordsBefore}");
 
                         //Delete entries without a blob
-                        DBMaintenanceConnection.Table<tiles>().Where(x => x.tile_data == null).Delete();
-                        int totalRecordsEmptyBlob = DBMaintenanceConnection.Table<tiles>().Count();
+                        DBMaintenanceConnection.Table<MapTile>().Where(x => x.TileData == null).Delete();
+                        int totalRecordsEmptyBlob = DBMaintenanceConnection.Table<MapTile>().Count();
                         Log.Debug($"Total Records after empty blob: {totalRecordsEmptyBlob}");
 
                         //Remove duplicates
-                        foreach (tiles dbTile in DBMaintenanceConnection.Table<tiles>().Reverse())
+                        foreach (MapTile dbTile in DBMaintenanceConnection.Table<MapTile>().Reverse())
                         {
-                            Log.Debug($"{dbTile.id}");
-                            DBMaintenanceConnection.Table<tiles>().Where(x => x.zoom_level == dbTile.zoom_level && x.tile_column == dbTile.tile_column && x.tile_row == dbTile.tile_row && x.id != dbTile.id).Delete();
+                            Log.Debug($"{dbTile.Id}");
+                            DBMaintenanceConnection.Table<MapTile>().Where(x => x.ZoomLevel == dbTile.ZoomLevel && x.TileColumn == dbTile.TileColumn && x.TileRow == dbTile.TileRow && x.Id != dbTile.Id).Delete();
                         }
-                        int totalRecordsDuplicate = DBMaintenanceConnection.Table<tiles>().Count();
+                        int totalRecordsDuplicate = DBMaintenanceConnection.Table<MapTile>().Count();
 
                         Log.Debug($"Total Records: {totalRecordsBefore}");
                         Log.Debug($"Total Records after empty blob: {totalRecordsEmptyBlob}");

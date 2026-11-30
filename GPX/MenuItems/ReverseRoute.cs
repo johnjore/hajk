@@ -87,7 +87,7 @@ namespace hajk.GPX
             Log.Debug($"Update map tiles with new reference");
             await Task.Run(async () =>
             {
-                await DownloadRasterImageMap.DownloadMap(gpxToReverse.Routes[0].GetBounds(), dbID);
+                await DownloadRasterImageMap.DownloadMapAsync(gpxToReverse.Routes[0].GetBounds(), dbID);
             });
 
             // Update UI: add the new route to the adapter and refresh the RecyclerView

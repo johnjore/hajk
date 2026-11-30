@@ -151,7 +151,7 @@ namespace hajk.Utilities
                         var bounds = gpx.Waypoints.GetBounds();
 
                         //Get all missing tiles
-                        await DownloadRasterImageMap.DownloadMap(bounds, 999999);
+                        await DownloadRasterImageMap.DownloadMapAsync(bounds, 999999);
                     }
                 });
             }

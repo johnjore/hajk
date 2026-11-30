@@ -322,7 +322,7 @@ namespace hajk
                     Task.Run(async () =>
                     {
                         var b = new boundsType(p.Lat, p.Lat, p.Lon, p.Lon);
-                        await DownloadRasterImageMap.DownloadMap(b, -1);
+                        await DownloadRasterImageMap.DownloadMapAsync(b, -1);
                     });
                 }
             }
@@ -782,7 +782,7 @@ namespace hajk
             await Elevation.DownloadElevationData(gpx_to_import);
 
             //Get map tiles
-            await DownloadRasterImageMap.DownloadMap(gpx_to_import.GetBounds(), databaseId);
+            await DownloadRasterImageMap.DownloadMapAsync(gpx_to_import.GetBounds(), databaseId);
 
             //Update with elevation data
             await Task.Run(() =>
@@ -857,7 +857,7 @@ namespace hajk
 
                 //Get tiles (Elevation and Map)
                 await Elevation.DownloadElevationData(gpx);
-                await DownloadRasterImageMap.DownloadMap(gpx.GetBounds(), index);
+                await DownloadRasterImageMap.DownloadMapAsync(gpx.GetBounds(), index);
 
                 //Update route with elevation data
                 await Task.Run(() =>

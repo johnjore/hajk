@@ -504,7 +504,7 @@ namespace hajk.Fragments
 
                 if (RestoreChoice == RestoreSelection.Overwrite)
                 {
-                    DownloadRasterImageMap.LoadOSMLayer();
+                    DownloadRasterImageMap.LoadTileLayer();
                     Progressbar.UpdateProgressBar.Progress = 100;
                 }
 
@@ -513,23 +513,23 @@ namespace hajk.Fragments
                     Progressbar.UpdateProgressBar.MessageBody = $"Connecting to database...";
                     var RestoreFile = RestoreFolder + "/" + TileBrowseSource + ".mbtiles";
                     var Restore_DB = new SQLiteConnection(RestoreFile, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
-                    var tiles = Restore_DB.Table<tiles>();
+                    var tiles = Restore_DB.Table<MapTile>();
                     Serilog.Log.Debug($"Tiles to import from backup: " + tiles.Count().ToString());
                     ProgressBarIncrement = ((double)100 / tiles.Count());
                     Serilog.Log.Debug($"ProgressBarIncrement '{ProgressBarIncrement}'");
 
-                    lock (MbTileCache.sqlConn)
+                    lock (MbTileCache.SqlConn)
                     {
-                        foreach (tiles newTile in tiles)
+                        foreach (MapTile newTile in tiles)
                         {
                             Progressbar.UpdateProgressBar.Progress += ProgressBarIncrement;
-                            Progressbar.UpdateProgressBar.MessageBody = $"'{newTile.zoom_level} / {newTile.tile_row} / {newTile.tile_column}'";
+                            Progressbar.UpdateProgressBar.MessageBody = $"'{newTile.ZoomLevel} / {newTile.TileRow} / {newTile.TileColumn}'";
 
                             //Do we already have the tile?
                             try
                             {
-                                tiles oldTile = MbTileCache.sqlConn.Table<tiles>().Where(x => x.zoom_level == newTile.zoom_level && x.tile_column == newTile.tile_column && x.tile_row == newTile.tile_row).FirstOrDefault();
-                                if ((oldTile != null) && (oldTile.createDate >= newTile.createDate))
+                                MapTile oldTile = MbTileCache.SqlConn.Table<MapTile>().Where(x => x.ZoomLevel == newTile.ZoomLevel && x.TileColumn == newTile.TileColumn && x.TileRow == newTile.TileRow).FirstOrDefault();
+                                if ((oldTile != null) && (oldTile.CreateDate >= newTile.CreateDate))
                                 {
                                     //Same or older tile in backup
                                     continue;
@@ -538,17 +538,17 @@ namespace hajk.Fragments
                                 if (oldTile != null)
                                 {
                                     //Update existing tile
-                                    newTile.reference = oldTile.reference;
-                                    newTile.id = oldTile.id;
+                                    newTile.Reference= oldTile.Reference;
+                                    newTile.Id = oldTile.Id;
                                 }
                                 else
                                 {
                                     //Insert new tile
-                                    newTile.reference = string.Empty;
-                                    newTile.id = 0;
+                                    newTile.Reference= string.Empty;
+                                    newTile.Id = 0;
                                 }
 
-                                newTile.createDate = DateTime.UtcNow;
+                                newTile.CreateDate = DateTime.UtcNow;
                                 MBTilesWriter.WriteTile(newTile);
                             }
                             catch (Exception ex)

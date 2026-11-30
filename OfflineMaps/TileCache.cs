@@ -4,267 +4,520 @@ using BruTile.Predefined;
 using BruTile.Web;
 using hajk.Models;
 using hajk.Models.MapSource;
+using Serilog;
 using SQLite;
+using System.Globalization;
 
-//From https://github.com/spaddlewit/MBTilesPersistentCache
-
+//Based on https://github.com/spaddlewit/MBTilesPersistentCache
 
 namespace hajk
 {
-    class TileCache
+    /// <summary>Result of resolving the tile source selected in the preferences into a usable URL.</summary>
+    internal enum TileServerStatus
     {
-        static MbTileCache? mbTileCache;
+        Available,
+        UnknownSource,
+        NotConfigured,
+        TokenRequired,
+    }
 
-        public static ITileSource? GetOSMBasemap()
+    /// <summary>
+    /// The tile source selected in the preferences. <paramref name="DisplayName"/> and <paramref name="UrlTemplate"/>
+    /// are only meaningful when <paramref name="Status"/> is <see cref="TileServerStatus.Available"/>.
+    /// </summary>
+    internal readonly record struct TileServerLookup(TileServerStatus Status, string SourceName, string DisplayName, string UrlTemplate);
+
+    internal static class TileCache
+    {
+        internal const string OpenStreetMapSourceName = "OpenStreetMap";
+        internal const string CustomSourceName = "Custom";
+
+        private const string MbTilesFileExtension = ".mbtiles";
+        private const string TileFormat = "png";
+        private const string UserAgentSuffix = " in Mapsui (hajk)";
+        private const string ApplicationIdPragma = "PRAGMA application_id=0x4d504258;";
+
+        #region Helpers shared with MBTiles.cs and DownloadRasterImageMap.cs
+
+        /// <summary>Gets a string resource, preferring the current activity (it may carry a locale override).</summary>
+        internal static string GetString(int resourceId)
         {
-            if (!Directory.Exists(Fragment_Preferences.MapFolder))
+            return (Platform.CurrentActivity ?? Platform.AppContext).GetString(resourceId);
+        }
+
+        internal static string GetBrowseSourceName()
+        {
+            return Preferences.Get(GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
+        }
+
+        /// <summary>Flips the Y coordinate between the OSM (XYZ) and TMS schemes. The operation is its own inverse.</summary>
+        internal static int OsmToTms(int zoom, int row)
+        {
+            return (1 << zoom) - row - 1;
+        }
+
+        /// <summary>A tile is stale once it is at least OfflineMaxAge days old.</summary>
+        internal static bool IsStale(DateTime createDateUtc)
+        {
+            return (DateTime.UtcNow - createDateUtc).TotalDays >= Fragment_Preferences.OfflineMaxAge;
+        }
+
+        /// <summary>Tiles created after this moment are fresh, tiles created at or before it are stale.</summary>
+        internal static DateTime GetFreshnessCutoffUtc()
+        {
+            return DateTime.UtcNow.AddDays(-Fragment_Preferences.OfflineMaxAge);
+        }
+
+        /// <summary>Fills the {z}/{x}/{y} placeholders. <paramref name="y"/> must be the OSM (XYZ) row, not the TMS row.</summary>
+        internal static string BuildTileUrl(string urlTemplate, int zoom, int x, int y)
+        {
+            return urlTemplate
+                .Replace("{z}", zoom.ToString(CultureInfo.InvariantCulture))
+                .Replace("{x}", x.ToString(CultureInfo.InvariantCulture))
+                .Replace("{y}", y.ToString(CultureInfo.InvariantCulture));
+        }
+
+        #endregion
+
+        #region Tile source resolution
+
+        /// <summary>Resolves the tile source selected in the preferences into a URL template.</summary>
+        internal static TileServerLookup ResolveTileServer()
+        {
+            string sourceName = GetBrowseSourceName();
+
+            var mapSource = Fragment_Preferences.MapSources.FirstOrDefault(x => x.Name.Equals(sourceName, StringComparison.OrdinalIgnoreCase));
+            if (mapSource == null)
             {
-                try
-                {
-                    Directory.CreateDirectory(Fragment_Preferences.MapFolder);
-                }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Fatal(ex, $"GetOSMBasemap - Failed to Create MapFolder Folder");
-                }
+                return new TileServerLookup(TileServerStatus.UnknownSource, sourceName, sourceName, string.Empty);
             }
 
+            string urlTemplate;
+            if (sourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
+            {
+                urlTemplate = mapSource.BaseURL;
+            }
+            else if (sourceName.Equals(CustomSourceName, StringComparison.OrdinalIgnoreCase))
+            {
+                //For the custom source, BaseURL and Token are the preference keys holding the user's values
+                string url = Preferences.Get(mapSource.BaseURL, string.Empty);
+                string token = Preferences.Get(mapSource.Token, string.Empty);
+
+                if (string.IsNullOrWhiteSpace(url))
+                {
+                    return new TileServerLookup(TileServerStatus.NotConfigured, sourceName, mapSource.Name, string.Empty);
+                }
+
+                urlTemplate = url + token;
+            }
+            else //Mapbox || Thunderforest || Stadia Maps
+            {
+                string token = Preferences.Get(mapSource.Token, string.Empty);
+                if (string.IsNullOrEmpty(token))
+                {
+                    return new TileServerLookup(TileServerStatus.TokenRequired, sourceName, mapSource.Name, string.Empty);
+                }
+
+                urlTemplate = mapSource.BaseURL + token;
+            }
+
+            return new TileServerLookup(TileServerStatus.Available, sourceName, mapSource.Name, urlTemplate);
+        }
+
+        /// <summary>Tells the user (or the log) why the tile source can't be used.</summary>
+        internal static async Task ReportUnavailableTileServerAsync(TileServerLookup lookup)
+        {
             try
             {
-                HttpTileSource src;
-                string TileBrowseSource = Preferences.Get(Platform.CurrentActivity?.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
-
-                mbTileCache = new MbTileCache(Fragment_Preferences.MapFolder + "/" + TileBrowseSource + ".mbtiles", "png");
-
-                var MapSource = Fragment_Preferences.MapSources.Where(x => x.Name.Equals(TileBrowseSource, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
-                if (MapSource == null)
+                switch (lookup.Status)
                 {
-                    Serilog.Log.Error("No MapSource defined");
-                    return null;
+                    case TileServerStatus.TokenRequired:
+                        await MainThread.InvokeOnMainThreadAsync(async () =>
+                        {
+                            Show_Dialog dialog = new Show_Dialog(Platform.CurrentActivity);
+                            await dialog.ShowDialog("Token Required", $"{lookup.SourceName} requires the token to be set", Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.CANCEL, Show_Dialog.MessageResult.NONE);
+                        });
+                        break;
+
+                    case TileServerStatus.UnknownSource:
+                        Log.Error("No MapSource defined for '{SourceName}'", lookup.SourceName);
+                        break;
+
+                    case TileServerStatus.NotConfigured:
+                        Log.Error("MapSource '{SourceName}' has no URL configured", lookup.SourceName);
+                        break;
                 }
-
-                if (TileBrowseSource.Equals("OpenStreetMap", StringComparison.OrdinalIgnoreCase))
-                {
-                    src = new(new GlobalSphericalMercator(Fragment_Preferences.MinZoom, Fragment_Preferences.MaxZoom),
-                        MapSource.BaseURL, 
-                        new[] { "a", "b", "c" },
-                        name: MapSource.Name,
-                        persistentCache: mbTileCache,
-                        attribution: new Attribution("(c) " + MapSource.Name + " contributors", "https://www.openstreetmap.org/copyright"),
-                        configureHttpRequestMessage: r => r.Headers.TryAddWithoutValidation("User-Agent", MapSource.Name + " in Mapsui (hajk)"));
-                }
-                else if (TileBrowseSource.Equals("Custom", StringComparison.OrdinalIgnoreCase))
-                {
-                    var url = Preferences.Get(MapSource.BaseURL, "");
-                    var token = Preferences.Get(MapSource.Token, "");
-
-                    src = new(new GlobalSphericalMercator(Fragment_Preferences.MinZoom, Fragment_Preferences.MaxZoom),
-                        url + token,
-                        name: MapSource.Name,
-                        persistentCache: mbTileCache,
-                        configureHttpRequestMessage: r => r.Headers.TryAddWithoutValidation("User-Agent", MapSource.Name + " in Mapsui (hajk)"));
-                }
-                else //Mapbox || Thunderforest || Stadia Maps
-                {
-                    var token = Preferences.Get(MapSource.Token, "");
-
-                    if (token == string.Empty || token == "")
-                    {
-                        Show_Dialog msg = new Show_Dialog(Platform.CurrentActivity);
-
-                        var a = $"{TileBrowseSource} requires the token to be set";
-                        msg.ShowDialog($"Token Required", a, Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.CANCEL, Show_Dialog.MessageResult.NONE);
-
-                        return null;
-                    }
-
-                    src = new(new GlobalSphericalMercator(Fragment_Preferences.MinZoom, Fragment_Preferences.MaxZoom),
-                        MapSource.BaseURL + token,
-                        name: MapSource.Name,
-                        persistentCache: mbTileCache,
-                        configureHttpRequestMessage: r => r.Headers.TryAddWithoutValidation("User-Agent", MapSource.Name + " in Mapsui (hajk)"));
-                }
-
-                return src;
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"TileCache - GetOSMBasemap()");
-                return null;
+                Log.Error(ex, "TileCache - ReportUnavailableTileServerAsync()");
             }
         }
 
-        public class MbTileCache : IPersistentCache<byte[]>, IDisposable
+        /// <summary>
+        /// Gets the URL template to use for bulk downloads, or null (after informing the user) when the
+        /// selected source can't be used for that. OpenStreetMap does not allow bulk downloading.
+        /// </summary>
+        internal static async Task<string?> GetBulkDownloadUrlTemplateAsync()
         {
-            public static List<MbTileCache> openConnections = new List<MbTileCache>();
-            public static SQLiteConnection sqlConn = null;
-
-            public MbTileCache(string filename, string format)
+            TileServerLookup server = ResolveTileServer();
+            if (server.Status != TileServerStatus.Available)
             {
-                sqlConn = InitializeTileCache(filename, format);
-                openConnections.Add(this);
-            }
-
-            /// <summary>
-            /// Flips the Y coordinate from OSM to TMS format and vice versa.
-            /// </summary>
-            /// <param name="level">zoom level</param>
-            /// <param name="row">Y coordinate</param>
-            /// <returns>inverted Y coordinate</returns>
-            static int OSMtoTMS(int level, int row)
-            {
-                return (1 << level) - row - 1;
-            }
-
-            public void Add(TileIndex index, byte[] tile)
-            {
-                try
-                {
-                    tiles mbtile = new tiles
-                    {
-                        zoom_level = index.Level,
-                        tile_column = index.Col,
-                        tile_row = OSMtoTMS(index.Level, index.Row),
-                        tile_data = tile,
-                        createDate = DateTime.UtcNow,
-                        reference = string.Empty, //Blank when browsing
-                    };
-
-                    AddTile(mbtile);
-                }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Fatal(ex, $"TileCache - Add()");
-                }
-            }
-
-            public static void AddTile(tiles mbtile)
-            {
-                lock (sqlConn)
-                {
-                    tiles oldTile = sqlConn.Table<tiles>().Where(x => x.zoom_level == mbtile.zoom_level && x.tile_column == mbtile.tile_column && x.tile_row == mbtile.tile_row).FirstOrDefault();
-
-                    if (oldTile == null)
-                    {
-                        sqlConn.Insert(mbtile);
-                        return;
-                    }
-                    else
-                    {
-                        mbtile.id = oldTile.id;
-                        mbtile.reference = oldTile.reference;
-                        sqlConn.Update(mbtile);
-                        return;
-                    }
-                }
-            }
-
-            public void Dispose()
-            {
-                try
-                {
-                    if (sqlConn != null)
-                    {
-                        lock (sqlConn)
-                        {
-                            sqlConn.Close();
-                            sqlConn.Dispose();
-                            sqlConn = null;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Fatal(ex, $"TileCache - Dispose()");
-                }
-            }
-
-            public byte[] Find(TileIndex index)
-            {
-                try
-                {
-                    int rowNum = OSMtoTMS(index.Level, index.Row);
-
-                    lock (sqlConn)
-                    {
-                        tiles oldTile = sqlConn.Table<tiles>().Where(x => x.zoom_level == index.Level && x.tile_column == index.Col && x.tile_row == rowNum).FirstOrDefault();
-
-                        if (oldTile != null)
-                        {
-                            if ((oldTile.reference == null || oldTile.reference == string.Empty) && (DateTime.UtcNow - oldTile.createDate).TotalDays >= Fragment_Preferences.OfflineMaxAge)
-                            {
-                                return null;
-                            }
-                            else
-                            {
-                                return oldTile.tile_data;
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Fatal(ex, $"TileCache - Find()");
-                }
-
+                await ReportUnavailableTileServerAsync(server);
                 return null;
             }
 
-            public void Remove(TileIndex index)
+            if (server.SourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
             {
-                /**/
-                //Todo
+                Log.Error("Can't use OpenStreetMap as a bulk download server");
+                return null;
             }
 
-            public static SQLiteConnection GetConnection()
-            {
-                return sqlConn;
-            }
+            return server.UrlTemplate;
         }
 
-        public static SQLiteConnection? InitializeTileCache(string? filename, string? format)
+        /// <summary>
+        /// True when the host is the one of the Custom tile server selected in the preferences. That server may
+        /// use a self-signed certificate, so it is the only host allowed to fail certificate validation.
+        /// </summary>
+        internal static bool IsCustomServerHost(string host)
+        {
+            TileServerLookup server = ResolveTileServer();
+            if (server.Status != TileServerStatus.Available || !server.SourceName.Equals(CustomSourceName, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return Uri.TryCreate(BuildTileUrl(server.UrlTemplate, 0, 0, 0), UriKind.Absolute, out Uri? uri)
+                && uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase);
+        }
+
+        #endregion
+
+        public static ITileSource? CreateTileSource()
         {
             try
             {
-                //https://github.com/mapbox/mbtiles-spec/blob/master/1.3/spec.md
-                var sqlConn = new SQLiteConnection(filename, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex, true);
-                sqlConn.CreateTable<metadata>();
-                sqlConn.CreateTable<tiles>();
-                sqlConn.CreateIndex("tile_index", "tiles", new string[] { "zoom_level", "tile_column", "tile_row" }, true);
+                EnsureMapFolderExists();
 
-                var metaList = new List<metadata>
+                TileServerLookup server = ResolveTileServer();
+                if (server.Status != TileServerStatus.Available)
                 {
-                    //MUST 
-                    new metadata { name = "name", value = Platform.CurrentActivity.Resources.GetString(Resource.String.app_name) },
-                    new metadata { name = "format", value = format },
+                    _ = ReportUnavailableTileServerAsync(server);
+                    return null;
+                }
+
+                string databasePath = Path.Combine(Fragment_Preferences.MapFolder, server.SourceName + MbTilesFileExtension);
+                var cache = new MbTileCache(databasePath, TileFormat);
+
+                IPersistentCache<byte[]>? persistentCache = null;
+                if (cache.IsOpen)
+                {
+                    persistentCache = cache;
+                }
+                else
+                {
+                    //Browsing still works without an offline cache
+                    Log.Error("Unable to open tile cache '{Database}', continuing without a persistent cache", databasePath);
+                    cache.Dispose();
+                }
+
+                var schema = new GlobalSphericalMercator(Fragment_Preferences.MinZoom, Fragment_Preferences.MaxZoom);
+                string userAgent = server.DisplayName + UserAgentSuffix;
+
+                if (server.SourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new HttpTileSource(schema,
+                        server.UrlTemplate,
+                        new[] { "a", "b", "c" },
+                        name: server.DisplayName,
+                        persistentCache: persistentCache,
+                        attribution: new Attribution("(c) " + server.DisplayName + " contributors", "https://www.openstreetmap.org/copyright"),
+                        configureHttpRequestMessage: r => r.Headers.TryAddWithoutValidation("User-Agent", userAgent));
+                }
+
+                return new HttpTileSource(schema,
+                    server.UrlTemplate,
+                    name: server.DisplayName,
+                    persistentCache: persistentCache,
+                    configureHttpRequestMessage: r => r.Headers.TryAddWithoutValidation("User-Agent", userAgent));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "TileCache - CreateTileSource()");
+                return null;
+            }
+        }
+
+        private static void EnsureMapFolderExists()
+        {
+            try
+            {
+                Directory.CreateDirectory(Fragment_Preferences.MapFolder);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "TileCache - Failed to create the map folder");
+            }
+        }
+
+        public static SQLiteConnection? OpenOrCreateDatabase(string? filename, string? format)
+        {
+            if (string.IsNullOrEmpty(filename))
+            {
+                Log.Error("TileCache - OpenOrCreateDatabase() - no filename given");
+                return null;
+            }
+
+            SQLiteConnection? connection = null;
+
+            try
+            {
+                //https://github.com/mapbox/mbtiles-spec/blob/master/1.3/spec.md
+                connection = new SQLiteConnection(filename, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex, true);
+                connection.CreateTable<MbTilesMetadata>();
+                connection.CreateTable<MapTile>();
+                connection.CreateIndex("tile_index", "tiles", new string[] { "zoom_level", "tile_column", "tile_row" }, true);
+
+                string appName = GetString(Resource.String.app_name);
+                string minZoom = Fragment_Preferences.MinZoom.ToString(CultureInfo.InvariantCulture);
+                string maxZoom = Fragment_Preferences.MaxZoom.ToString(CultureInfo.InvariantCulture);
+
+                var metaList = new List<MbTilesMetadata>
+                {
+                    //MUST
+                    new MbTilesMetadata { Name = "name", Value = appName },
+                    new MbTilesMetadata { Name = "format", Value = format },
                     //SHOULD
-                    new metadata { name = "bounds", value = "-180.0,-90.0,180.0,90.0" },                 //Whole world
-                    new metadata { name = "center", value = "0,0," + Fragment_Preferences.MinZoom.ToString() }, //Center of world
-                    new metadata { name = "minzoom", value = Fragment_Preferences.MinZoom.ToString() },
-                    new metadata { name = "maxzoom", value = Fragment_Preferences.MaxZoom.ToString() },
+                    new MbTilesMetadata { Name = "bounds", Value = "-180.0,-90.0,180.0,90.0" },   //Whole world
+                    new MbTilesMetadata { Name = "center", Value = "0,0," + minZoom },            //Center of world
+                    new MbTilesMetadata { Name = "minzoom", Value = minZoom },
+                    new MbTilesMetadata { Name = "maxzoom", Value = maxZoom },
                     //MAY
-                    new metadata { name = "attribution", value = "(c) OpenStreetMap contributors https://www.openstreetmap.org/copyright" },
-                    new metadata { name = "description", value = "Offline database for " + Platform.CurrentActivity.Resources.GetString(Resource.String.app_name) },
-                    new metadata { name = "type", value = "baselayer" },
-                    new metadata { name = "version", value = "1" }
+                    new MbTilesMetadata { Name = "attribution", Value = "(c) OpenStreetMap contributors https://www.openstreetmap.org/copyright" },
+                    new MbTilesMetadata { Name = "description", Value = "Offline database for " + appName },
+                    new MbTilesMetadata { Name = "type", Value = "baselayer" },
+                    new MbTilesMetadata { Name = "version", Value = "1" }
                 };
 
                 foreach (var meta in metaList)
                 {
-                    sqlConn.InsertOrReplace(meta);
+                    connection.InsertOrReplace(meta);
                 }
 
-                //Update Pragma(s)
-                sqlConn.Execute("PRAGMA application_id=0x4d504258;");
+                connection.Execute(ApplicationIdPragma);
 
-                return sqlConn;
+                return connection;
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"TileCache - MBTileCache()");
+                Log.Error(ex, "TileCache - OpenOrCreateDatabase()");
+                connection?.Dispose();
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// BruTile persistent cache backed by an MBTiles database. Only one cache is active at a time:
+        /// creating a new one closes the previous one, and <see cref="SqlConn"/> always points at the active database.
+        /// </summary>
+        public sealed class MbTileCache : IPersistentCache<byte[]>, IDisposable
+        {
+            private static readonly object ActiveSync = new();
+
+            //Public: used by other files
+            public static List<MbTileCache> OpenConnections { get; } = new();
+            public static SQLiteConnection? SqlConn { get; private set; }
+
+            private SQLiteConnection? _connection;
+
+            public MbTileCache(string filename, string format)
+            {
+                _connection = OpenOrCreateDatabase(filename, format);
+
+                lock (ActiveSync)
+                {
+                    foreach (MbTileCache previous in OpenConnections.ToArray())
+                    {
+                        previous.Dispose();
+                    }
+
+                    OpenConnections.Add(this);
+                    SqlConn = _connection;
+                }
+            }
+
+            /// <summary>False when the database could not be opened. The cache then ignores all requests.</summary>
+            public bool IsOpen => _connection != null;
+
+            public void Add(TileIndex index, byte[] tile)
+            {
+                SQLiteConnection? connection = _connection;
+                if (connection == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    AddTile(connection, new MapTile
+                    {
+                        ZoomLevel = index.Level,
+                        TileColumn = index.Col,
+                        TileRow = OsmToTms(index.Level, index.Row),
+                        TileData = tile,
+                        CreateDate = DateTime.UtcNow,
+                        Reference = string.Empty, //Blank when browsing
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "TileCache - Add()");
+                }
+            }
+
+            public byte[]? Find(TileIndex index)
+            {
+                SQLiteConnection? connection = _connection;
+                if (connection == null)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    lock (connection)
+                    {
+                        MapTile? tile = LookupTile(connection, index.Level, index.Col, OsmToTms(index.Level, index.Row));
+                        if (tile == null)
+                        {
+                            return null;
+                        }
+
+                        //Stale tiles are only a cache miss when browsing. Tiles belonging to a GPX/POI (reference set) are kept for offline use
+                        if (string.IsNullOrEmpty(tile.Reference) && IsStale(tile.CreateDate))
+                        {
+                            return null;
+                        }
+
+                        return tile.TileData;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "TileCache - Find()");
+                    return null;
+                }
+            }
+
+            public void Remove(TileIndex index)
+            {
+                //Intentionally empty: stale, unreferenced tiles are a miss in Find() and get overwritten by Add(),
+                //and tiles referenced by a GPX/POI are removed through MBTilesWriter.PurgeMapTile()
+            }
+
+            public void Dispose()
+            {
+                SQLiteConnection? connection = Interlocked.Exchange(ref _connection, null);
+                if (connection == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    lock (connection)
+                    {
+                        connection.Close();
+                        connection.Dispose();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "TileCache - Dispose()");
+                }
+
+                lock (ActiveSync)
+                {
+                    OpenConnections.Remove(this);
+
+                    if (ReferenceEquals(SqlConn, connection))
+                    {
+                        SqlConn = null;
+                    }
+                }
+            }
+
+            public static SQLiteConnection? GetConnection()
+            {
+                return SqlConn;
+            }
+
+            /// <summary>Adds the tile to the active database, or updates it while keeping its reference.</summary>
+            public static void AddTile(MapTile mbtile)
+            {
+                SQLiteConnection? connection = SqlConn;
+                if (connection == null)
+                {
+                    return;
+                }
+
+                AddTile(connection, mbtile);
+            }
+
+            /// <summary>Gets the tile from the active database. <paramref name="tmsRow"/> is the TMS row, as stored.</summary>
+            public static MapTile? FindTile(int zoomLevel, int tileColumn, int tmsRow)
+            {
+                SQLiteConnection? connection = SqlConn;
+                if (connection == null)
+                {
+                    return null;
+                }
+
+                lock (connection)
+                {
+                    return LookupTile(connection, zoomLevel, tileColumn, tmsRow);
+                }
+            }
+
+            /// <summary>Checks if the active database holds the tile, created after <paramref name="freshAfterUtc"/>. Does not load the tile data.</summary>
+            public static bool HasFreshTile(int zoomLevel, int tileColumn, int tmsRow, DateTime freshAfterUtc)
+            {
+                SQLiteConnection? connection = SqlConn;
+                if (connection == null)
+                {
+                    return false;
+                }
+
+                lock (connection)
+                {
+                    return connection.Table<MapTile>().Count(x => x.ZoomLevel == zoomLevel && x.TileColumn == tileColumn && x.TileRow == tmsRow && x.CreateDate > freshAfterUtc) > 0;
+                }
+            }
+
+            private static void AddTile(SQLiteConnection connection, MapTile mbtile)
+            {
+                lock (connection)
+                {
+                    MapTile? oldTile = LookupTile(connection, mbtile.ZoomLevel, mbtile.TileColumn, mbtile.TileRow);
+                    if (oldTile == null)
+                    {
+                        connection.Insert(mbtile);
+                    }
+                    else
+                    {
+                        mbtile.Id = oldTile.Id;
+                        mbtile.Reference = oldTile.Reference;
+                        connection.Update(mbtile);
+                    }
+                }
+            }
+
+            private static MapTile? LookupTile(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow)
+            {
+                return connection.Table<MapTile>().Where(x => x.ZoomLevel == zoomLevel && x.TileColumn == tileColumn && x.TileRow == tmsRow).FirstOrDefault();
+            }
         }
     }
 }

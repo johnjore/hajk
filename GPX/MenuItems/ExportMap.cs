@@ -39,10 +39,10 @@ namespace hajk.GPX
                 GpxClass gpx_to_export = GpxClass.FromXml(route_to_export?.GPX);
 
                 //Download
-                await DownloadRasterImageMap.DownloadMap(gpx_to_export.GetBounds(), vh.Id);
+                await DownloadRasterImageMap.DownloadMapAsync(gpx_to_export.GetBounds(), vh.Id);
 
                 //Export
-                await DownloadRasterImageMap.ExportMapTiles(gpx_to_export, fileToShare);
+                await DownloadRasterImageMap.ExportMapTilesAsync(gpx_to_export, fileToShare);
 
                 //Share
                 Share.ShareFile(Android.App.Application.Context, fileToShare, "application/octet-stream");
