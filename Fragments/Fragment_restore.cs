@@ -265,7 +265,12 @@ namespace hajk.Fragments
                 Preferences.Set("freq", prefSettings.freq.ToString());
                 Preferences.Set("MapLockNorth", prefSettings.MapLockNorth);
                 Preferences.Set("OSM_Browse_Source", prefSettings.OSM_Browse_Source);
-                Preferences.Set("CustomServerURL ", prefSettings.CustomServerURL);
+                //Backups made before the key was fixed have an empty value: don't clear the current one
+                if (!string.IsNullOrEmpty(prefSettings.CustomServerURL))
+                {
+                    Preferences.Set("CustomServerURL", prefSettings.CustomServerURL);
+                }
+
                 Preferences.Set("CustomToken", prefSettings.CustomToken);
                 Preferences.Set("StadiaToken", prefSettings.StadiaToken);
                 Preferences.Set("MapboxToken", prefSettings.MapboxToken);
@@ -281,7 +286,7 @@ namespace hajk.Fragments
                 Preferences.Set("BackupMapTiles", prefSettings.BackupMapTiles);
                 Preferences.Set("BackupElevationData", prefSettings.BackupElevationData);
                 Preferences.Set("KeepNBackups", prefSettings.KeepNBackups.ToString());
-                Preferences.Set("BackupElevationData", prefSettings.EnableBackupAtStartup);
+                Preferences.Set("EnableBackupAtStartup", prefSettings.EnableBackupAtStartup);
 
                 //GPX Routes / Track Sorting Preferences
                 Preferences.Set("GPXSortingOrder", prefSettings.GPXSortingOrder);

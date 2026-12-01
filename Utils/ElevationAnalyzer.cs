@@ -1,87 +1,110 @@
-﻿public static class RollingElevationAnalyzer
+﻿namespace hajk
 {
-    private static int _smoothingWindow = 3;
-    private static double _noiseBand = 0.35;
-    private static double _minimumGain = 4.0;
-
-    private static Queue<double> _recentElevations = new Queue<double>();
-    private static double _prevSmoothed = double.NaN;
-    private static double _gainAccumulator = 0;
-    private static double _lossAccumulator = 0;
-
-    public static double TotalAscent { get; private set; }
-    public static double TotalDescent { get; private set; }
-
     /// <summary>
-    /// Initialize or reset the analyzer with optional parameters.
+    /// Smooths elevation readings and adds up the ascent and descent, ignoring noise.
+    /// Every instance has its own totals.
     /// </summary>
-    public static void Initialize(int smoothingWindow = 3, double noiseBand = 0.35, double minimumGain = 4.0)
+    public sealed class ElevationAnalyzer
     {
-        if (smoothingWindow <= 0)
-            throw new ArgumentException("Smoothing window must be positive", nameof(smoothingWindow));
-        if (noiseBand < 0)
-            throw new ArgumentException("Noise band cannot be negative", nameof(noiseBand));
-        if (minimumGain < 0)
-            throw new ArgumentException("Minimum gain cannot be negative", nameof(minimumGain));
+        private readonly int _smoothingWindow;
+        private readonly double _noiseBand;
+        private readonly double _minimumGain;
 
-        _smoothingWindow = smoothingWindow;
-        _noiseBand = noiseBand;
-        _minimumGain = minimumGain;
+        private readonly Queue<double> _recentElevations = new();
+        private double _previousSmoothed = double.NaN;
+        private double _gainAccumulator;
+        private double _lossAccumulator;
 
-        _recentElevations = new Queue<double>();
-        _prevSmoothed = double.NaN;
-        _gainAccumulator = 0;
-        _lossAccumulator = 0;
-        TotalAscent = 0;
-        TotalDescent = 0;
+        public double TotalAscent { get; private set; }
+        public double TotalDescent { get; private set; }
+
+        /// <param name="smoothingWindow">Number of readings to average</param>
+        /// <param name="noiseBand">Changes smaller than this (meters) are ignored</param>
+        /// <param name="minimumGain">A climb or descent is only counted once it adds up to this (meters)</param>
+        public ElevationAnalyzer(int smoothingWindow = 3, double noiseBand = 0.35, double minimumGain = 4.0)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(smoothingWindow);
+            ArgumentOutOfRangeException.ThrowIfNegative(noiseBand);
+            ArgumentOutOfRangeException.ThrowIfNegative(minimumGain);
+
+            _smoothingWindow = smoothingWindow;
+            _noiseBand = noiseBand;
+            _minimumGain = minimumGain;
+        }
+
+        /// <summary>
+        /// Add a new elevation point, update ascent/descent totals, and return the smoothed elevation.
+        /// </summary>
+        public double AddElevation(double newElevation)
+        {
+            if (_recentElevations.Count == _smoothingWindow)
+            {
+                _recentElevations.Dequeue();
+            }
+
+            _recentElevations.Enqueue(newElevation);
+
+            double smoothed = _recentElevations.Average();
+
+            if (double.IsNaN(_previousSmoothed))
+            {
+                _previousSmoothed = smoothed;
+                return smoothed;
+            }
+
+            double delta = smoothed - _previousSmoothed;
+
+            if (delta > _noiseBand)
+            {
+                _gainAccumulator += delta;
+                if (_gainAccumulator >= _minimumGain)
+                {
+                    TotalAscent += _gainAccumulator;
+                    _gainAccumulator = 0;
+                    _lossAccumulator = 0;
+                }
+            }
+            else if (delta < -_noiseBand)
+            {
+                _lossAccumulator += -delta;
+                if (_lossAccumulator >= _minimumGain)
+                {
+                    TotalDescent += _lossAccumulator;
+                    _lossAccumulator = 0;
+                    _gainAccumulator = 0;
+                }
+            }
+
+            //A change within the noise band is ignored
+            _previousSmoothed = smoothed;
+            return smoothed;
+        }
     }
 
     /// <summary>
-    /// Add a new elevation point, update ascent/descent totals, and return smoothed elevation.
+    /// The analyzer for the track that is being recorded. Imported routes and tracks must use their own <see cref="ElevationAnalyzer"/>.
     /// </summary>
-    public static double AddElevation(double newElevation)
+    public static class RollingElevationAnalyzer
     {
-        if (_recentElevations.Count == _smoothingWindow)
-            _recentElevations.Dequeue();
+        private static ElevationAnalyzer _analyzer = new();
 
-        _recentElevations.Enqueue(newElevation);
+        public static double TotalAscent => _analyzer.TotalAscent;
+        public static double TotalDescent => _analyzer.TotalDescent;
 
-        double smoothed = _recentElevations.Average();
-
-        if (double.IsNaN(_prevSmoothed))
+        /// <summary>
+        /// Initialize or reset the analyzer with optional parameters.
+        /// </summary>
+        public static void Initialize(int smoothingWindow = 3, double noiseBand = 0.35, double minimumGain = 4.0)
         {
-            _prevSmoothed = smoothed;
-            return smoothed;
+            _analyzer = new ElevationAnalyzer(smoothingWindow, noiseBand, minimumGain);
         }
 
-        double delta = smoothed - _prevSmoothed;
-
-        if (delta > _noiseBand)
+        /// <summary>
+        /// Add a new elevation point, update ascent/descent totals, and return smoothed elevation.
+        /// </summary>
+        public static double AddElevation(double newElevation)
         {
-            _gainAccumulator += delta;
-            if (_gainAccumulator >= _minimumGain)
-            {
-                TotalAscent += _gainAccumulator;
-                _gainAccumulator = 0;
-                _lossAccumulator = 0;
-            }
+            return _analyzer.AddElevation(newElevation);
         }
-        else if (delta < -_noiseBand)
-        {
-            _lossAccumulator += -delta;
-            if (_lossAccumulator >= _minimumGain)
-            {
-                TotalDescent += _lossAccumulator;
-                _lossAccumulator = 0;
-                _gainAccumulator = 0;
-            }
-        }
-        else
-        {
-            // delta within noise band — ignore
-        }
-
-        _prevSmoothed = smoothed;
-        return smoothed;
     }
 }

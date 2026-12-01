@@ -3,228 +3,195 @@ using Android.Graphics;
 using Android.Util;
 using hajk;
 using Mapsui.Layers;
-using System.Reflection;
 
 namespace Utils
 {
-    public class Misc
+    public static class Misc
     {
-        //Clear out a folder, no confirmation
-        public static void EmptyFolder(string directoryName)
+        private const string InitialMapAsset = "OpenStreetMap.mbtiles";
+
+        /// <summary>
+        /// Deletes a folder and everything in it, no confirmation
+        /// </summary>
+        public static void EmptyFolder(string? directoryName)
         {
+            if (string.IsNullOrEmpty(directoryName))
+            {
+                Serilog.Log.Warning("No directory name provided: '{DirectoryName}'", directoryName);
+                return;
+            }
+
             try
             {
-                if (directoryName == null || directoryName.Length == 0)
+                if (Directory.Exists(directoryName))
                 {
-                    Serilog.Log.Warning($"No directory name provided: '{directoryName}'");
-                    return;
+                    Directory.Delete(directoryName, recursive: true);
                 }
-
-                System.IO.DirectoryInfo di = new(directoryName);
-
-                foreach (FileInfo file in di.GetFiles())
-                {
-                    file.Delete();
-                }
-
-                foreach (DirectoryInfo dir in di.GetDirectories())
-                {
-                    dir.Delete(true);
-                }
-
-                Directory.Delete(directoryName);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, $"Failed to empty folder '{directoryName}'");
+                Serilog.Log.Error(ex, "Failed to empty folder '{DirectoryName}'", directoryName);
             }
         }
 
-
-        //Calculate and return size of folder in bytes
-        public static long DirectorySizeBytes(DirectoryInfo d)
+        /// <summary>
+        /// Calculate the size of a folder, including its sub folders
+        /// </summary>
+        /// <returns>The size in bytes</returns>
+        public static long DirectorySizeBytes(DirectoryInfo? directory)
         {
-            if (d == null || !d.Exists)
+            if (directory == null || !directory.Exists)
             {
                 return 0;
             }
 
-            long size = 0;
-
-            // Add file sizes.
-            FileInfo[] fis = d.GetFiles();
-            foreach (FileInfo fi in fis)
-            {
-                size += fi.Length;
-            }
-
-            // Add subdirectory sizes.
-            DirectoryInfo[] dis = d.GetDirectories();
-            foreach (DirectoryInfo di in dis)
-            {
-                size += DirectorySizeBytes(di);
-            }
-
-            return size;
+            return directory.EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length);
         }
 
-        public static void ExtractInitialMap(Activity activity, string dbFile)
+        /// <summary>
+        /// Copies the world map included in the app to <paramref name="dbFile"/>, unless the file exists
+        /// </summary>
+        public static void ExtractInitialMap(Activity? activity, string dbFile)
         {
             try
             {
-                Serilog.Log.Debug($"Checking if '{dbFile}' exists");
+                Serilog.Log.Debug("Checking if '{DbFile}' exists", dbFile);
 
-                if (File.Exists(dbFile) == false)
+                if (File.Exists(dbFile))
                 {
-                    Serilog.Log.Debug($"Extracting embedded world map");
-                    using (var writeStream = new FileStream(dbFile, FileMode.OpenOrCreate, FileAccess.Write))
-                    {
-                        activity?.Assets?.Open("OpenStreetMap.mbtiles").CopyTo(writeStream);
-                    }
+                    Serilog.Log.Debug("Embedded world map already exists");
+                    return;
                 }
-                else
+
+                if (activity?.Assets == null)
                 {
-                    Serilog.Log.Debug($"Embedded world map already exists");
+                    Serilog.Log.Error("No activity (or assets) to extract the embedded world map from");
+                    return;
                 }
+
+                Serilog.Log.Debug("Extracting embedded world map");
+
+                //A file is only visible under its final name when it is complete. An interrupted copy would otherwise be used as the map
+                string temporaryFile = dbFile + ".tmp";
+                using (Stream asset = activity.Assets.Open(InitialMapAsset))
+                using (var writeStream = new FileStream(temporaryFile, FileMode.Create, FileAccess.Write))
+                {
+                    asset.CopyTo(writeStream);
+                }
+
+                File.Move(temporaryFile, dbFile, overwrite: true);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"Utils - ExtractInitialMap()");
+                Serilog.Log.Error(ex, "Utils - ExtractInitialMap()");
             }
         }
 
-        public static string? ConvertBitMapToString(Bitmap bitmap)
+        public static Bitmap? ConvertStringToBitmap(string? base64)
         {
-            try
-            {
-                byte[] bitmapData;
-                using (var stream = new MemoryStream())
-                {
-                    bitmap.Compress(Bitmap.CompressFormat.Jpeg, 50, stream);
-                    bitmapData = stream.ToArray();
-                }
-
-                return Convert.ToBase64String(bitmapData);
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Fatal(ex, $"Utils - ConverBitMapToString()");
-            }
-
-            return null;
-        }
-
-        public static Bitmap? ConvertStringToBitmap(string mystr)
-        {
-            if (mystr == null || mystr == string.Empty)
+            if (string.IsNullOrEmpty(base64))
             {
                 return null;
             }
 
             try
             {
-                byte[]? decodedString = Base64.Decode(mystr, Base64Flags.Default);
+                byte[]? decoded = Base64.Decode(base64, Base64Flags.Default);
 
-                if (decodedString != null)
-                {
-                    Bitmap? decodedByte = BitmapFactory.DecodeByteArray(decodedString, 0, decodedString.Length);
-                    return decodedByte;
-                }
+                return decoded == null ? null : BitmapFactory.DecodeByteArray(decoded, 0, decoded.Length);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "ConvertStringToBitmap");
+                Serilog.Log.Error(ex, "Utils - ConvertStringToBitmap()");
             }
 
             return null;
         }
 
-        public static Mapsui.MPoint CalculateCenter(double BoundsRight, double BoundsTop, double BoundsLeft, double BoundsBottom)
+        /// <summary>
+        /// The point a quarter of the way from point 1 to point 2
+        /// </summary>
+        public static Mapsui.MPoint CalculateQuarter(double y1, double x1, double y2, double x2)
         {
             return new Mapsui.MPoint()
             {
-                X = (BoundsBottom + BoundsTop) / 2,
-                Y = (BoundsLeft + BoundsRight) / 2,
+                X = x1 + ((x2 - x1) / 4),
+                Y = y1 + ((y2 - y1) / 4),
             };
         }
 
-        public static Mapsui.MPoint CalculateQuarter(double BoundsRight, double BoundsTop, double BoundsLeft, double BoundsBottom)
+        /// <summary>
+        /// The point on the line from p1 to p2, <paramref name="interval"/> meters from p1. X is the latitude, Y the longitude.
+        /// </summary>
+        /// <param name="distance">The distance from p1 to p2 in meters</param>
+        public static Mapsui.MPoint CalculateNofM(GPXUtils.Position p1, GPXUtils.Position p2, float distance, double interval)
         {
-            return new Mapsui.MPoint()
-            {
-                X = (((BoundsBottom + BoundsTop) / 2) + BoundsTop) / 2,
-                Y = (((BoundsLeft + BoundsRight) / 2) + BoundsRight) / 2,
-            };
-        }
-
-        public static Mapsui.MPoint CalculateNofM(GPXUtils.Position p1, GPXUtils.Position p2, float p1p2_Ddistance, double interval)
-        {
-            double fraction = interval / p1p2_Ddistance;
+            //Two identical positions have no line between them
+            double fraction = distance > 0 ? interval / distance : 0;
 
             return new Mapsui.MPoint()
             {
                 X = p1.Latitude + (fraction * (p2.Latitude - p1.Latitude)),
-                Y = p1.Longitude + (fraction * (p2.Longitude - p1.Longitude))
+                Y = p1.Longitude + (fraction * (p2.Longitude - p1.Longitude)),
             };
         }
 
         public static bool ClearTrackRoutesFromMap()
         {
-            //Serilog.Log.Information($"Clear gpx entries from map");
-
             try
             {
-                //Remove recorded waypoints
-                /**///Bug?: Why delete the recording itself?
-                //RecordTrack.trackGpx.Waypoints.Clear();
+                //Take a copy first, as layers can't be removed while the collection is enumerated
+                List<ILayer> layers = hajk.Fragments.Fragment_map.map.Layers
+                    .Where(layer => (string?)layer.Tag == Fragment_Preferences.Layer_Route || (string?)layer.Tag == Fragment_Preferences.Layer_Track)
+                    .ToList();
 
-                IEnumerable<ILayer> layers = hajk.Fragments.Fragment_map.map.Layers.Where(x => (string?)x.Tag == Fragment_Preferences.Layer_Route || (string?)x.Tag == Fragment_Preferences.Layer_Track);
-                foreach (ILayer rt in layers)
+                foreach (ILayer layer in layers)
                 {
-                    hajk.Fragments.Fragment_map.map.Layers.Remove(rt);
+                    hajk.Fragments.Fragment_map.map.Layers.Remove(layer);
                 }
 
                 return true;
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"Utils - ClearTrackRoutesFromMap()");
+                Serilog.Log.Error(ex, "Utils - ClearTrackRoutesFromMap()");
                 return false;
             }
         }
 
         public static void PromptToConfirmExit()
         {
-            if (Platform.CurrentActivity == null || Platform.CurrentActivity.Resources == null)
+            Activity? activity = Platform.CurrentActivity;
+            if (activity?.Resources == null)
             {
-                Serilog.Log.Error($"Utils - PromptToConfirmExit()");
+                Serilog.Log.Error("Utils - PromptToConfirmExit(): there is no activity to show the prompt on");
                 return;
             }
 
+            using var alert = new AlertDialog.Builder(activity);
+            alert.SetTitle(activity.Resources.GetString(hajk.Resource.String.ExitTitle));
+            alert.SetMessage(activity.Resources.GetString(hajk.Resource.String.ExitPrompt));
+            alert.SetPositiveButton(hajk.Resource.String.Yes, (sender, args) => _ = ExitAsync());
+            alert.SetNegativeButton(hajk.Resource.String.No, (sender, args) => { });
+            alert.Create()?.Show();
+        }
 
-            using (var alert = new AlertDialog.Builder(Platform.CurrentActivity))
+        private static async Task ExitAsync()
+        {
+            try
             {
-                alert.SetTitle(Platform.CurrentActivity?.Resources?.GetString(hajk.Resource.String.ExitTitle));
-                alert.SetMessage(Platform.CurrentActivity?.Resources?.GetString(hajk.Resource.String.ExitPrompt));
-                alert.SetPositiveButton(hajk.Resource.String.Yes, (sender, args) =>
+                if (Preferences.Get("RecordingTrack", false))
                 {
-                    Task.Run(async () =>
-                    {
-                        if ((Preferences.Get("RecordingTrack", false) == true))
-                        {
-                            await RecordTrack.EndTrackTimer();
-                        }
-
-                        Platform.CurrentActivity?.FinishAffinity();
-                    });
-                });
-                alert.SetNegativeButton(hajk.Resource.String.No, (sender, args) =>
-                {
-                });
-
-                var dialog = alert.Create();
-                dialog?.Show();
+                    await RecordTrack.EndTrackTimer();
+                }
             }
+            catch (Exception ex)
+            {
+                //Nothing is waiting for this task. Exit anyway
+                Serilog.Log.Error(ex, "Utils - Failed to end the track recording on exit");
+            }
+
+            MainThread.BeginInvokeOnMainThread(() => Platform.CurrentActivity?.FinishAffinity());
         }
 
         public static string KMvsM(double value)

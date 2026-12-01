@@ -231,7 +231,7 @@ namespace hajk.Adapter
                         Menus.ExportMap(vh, parent);
                         break;
                     case var id when id == Resource.Id.gpx_menu_saveofflinemap:
-                        await Menus.Download_And_Save_Offline_Map(vh, parent, itemId.Value);
+                        await Menus.Download_And_Save_Offline_Map(vh, parent);
                         break;
                 }
             }
