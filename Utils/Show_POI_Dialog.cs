@@ -97,7 +97,7 @@ public class Show_POI_Dialog
             placeholder = true;
         }
 
-        //Same intent as Show_Dialog (wait for a usable activity), but without blocking a thread
+        //Same intent as MessageDialog (wait for a usable activity), but without blocking a thread
         Activity? act = activity;
         for (int i = 0; i < 100 && (act == null || act.IsFinishing); i++)
         {

@@ -1,312 +1,172 @@
 ﻿using Android.Widget;
 using GPXUtils;
 using hajk.Data;
-using hajk.Fragments;
 using hajk.Models;
 using OxyPlot.Xamarin.Android;
+using System.Globalization;
 
 namespace hajk
 {
+    /// <summary>
+    /// The routes or tracks shown in the list, sorted according to the user's preferences.
+    /// </summary>
     public class GpxData
     {
+        public const string SortingChoiceKey = "GPXSortingChoice";
+        public const string SortingOrderKey = "GPXSortingOrder";
+
+        /// <summary>
+        /// Must match the order of <see cref="Fragment_Preferences.SortByOptions"/>.
+        /// </summary>
+        private enum SortOption
+        {
+            DistanceFromHere = 0,
+            DateAdded = 1,
+            Name = 2,
+            Length = 3,
+            Difficulty = 4,
+            Ascent = 5,
+            NaismithTime = 6,
+        }
+
         public class GPXDataRouteTrackExtended : GPXDataRouteTrack
         {
             public double? DistanceToStart { get; set; }
         }
 
-        private readonly List<GPXDataRouteTrackExtended>? gpx;
+        private readonly List<GPXDataRouteTrackExtended> _items;
 
-        //Returns list of all items in list
-        public GpxData(GPXType gpxtype)
+        /// <summary>
+        /// Gets all routes or all tracks, without the GPX and thumbnail columns, sorted by the user's choice.
+        /// </summary>
+        public GpxData(GPXType gpxType)
         {
-            List<GPXDataRouteTrack>? queryResult = RouteDatabase.GetSummariesAsync(gpxtype).Result;
-            var GPXSortingChoice = Preferences.Get("GPXSortingChoice", Fragment_Preferences.GPXSortingChoice);
+            //Runs on SQLite's own threads, so blocking here can't deadlock
+            List<GPXDataRouteTrack> records = RouteDatabase.GetSummariesAsync(gpxType).GetAwaiter().GetResult();
 
-            //Must match Fragment_Preferences.SortByOptions
-            switch (GPXSortingChoice)
-            {
-                case 0:
-                    //Distance from here
-                    gpx = SortByLocation(queryResult);
-                    break;
-                case 1:
-                    //Date Added
-                    gpx = SortByID(queryResult);
-                    break;
-                case 2:
-                    //Alphabetically
-                    gpx = SortByName(queryResult);
-                    break;
-                case 3:
-                    //Distance of Route/Track
-                    gpx = SortByLength(queryResult);
-                    break;
-                case 4:
-                    //Shenandoah
-                    gpx = SortByDifficulty(queryResult);
-                    break;
-                case 5:
-                    //Ascent
-                    gpx = SortByAscent(queryResult);
-                    break;
-                case 6:
-                    gpx = SortByNeismithTime(queryResult);
-                    break;
-                default:
-                    //Should not happen...
-                    gpx = null;
-                    break;
-            }
-            ;
+            var option = (SortOption)Preferences.Get(SortingChoiceKey, Fragment_Preferences.GPXSortingChoice);
+            List<GPXDataRouteTrackExtended> items = Sort(records, option);
 
             //Reverse order?
-            if ((SortOrder)Preferences.Get("GPXSortingOrder", (int)Fragment_Preferences.GPXSortingOrder) == SortOrder.Descending)
+            if ((SortOrder)Preferences.Get(SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder) == SortOrder.Descending)
             {
-                gpx?.Reverse();
-            }
-        }
-
-        private static List<GPXDataRouteTrackExtended>? SortByLocation(List<GPXDataRouteTrack> queryResult)
-        {
-            //If we dont have a current location, we can't calculate the distances
-            var _currentLocation = LocationForegroundService.GetLocation();
-
-            if (_currentLocation == null)
-            {
-                Serilog.Log.Error($"No location data to calculate distance from here");
-                return null;
+                items.Reverse();
             }
 
-            //Calculate distances
-            var p = new PositionHandler();
-            List<GPXDataRouteTrackExtended>? data1 = queryResult
-                .OrderBy(item => item.ShenandoahsScale)
-                .Select(item => new GPXDataRouteTrackExtended
-                {
-                    Id = item.Id,
-                    GPXType = item.GPXType,
-                    Name = item.Name,
-                    Distance = item.Distance,
-                    Ascent = item.Ascent,
-                    Descent = item.Descent,
-                    Description = item.Description,
-                    GPX = item.GPX,
-                    ImageBase64String = item.ImageBase64String,
-                    NaismithTravelTime = item.NaismithTravelTime,
-                    ShenandoahsScale = item.ShenandoahsScale,
-                    GPXStartLocation = item.GPXStartLocation,
-                    DistanceToStart = p.CalculateDistance(item.GPXStartLocation, _currentLocation, DistanceType.Meters),
-                })
-                .ToList();
-
-            //Sort the records based on Distance from our location - Note: This is reversed, and will be undone later
-            if ((SortOrder)Preferences.Get("GPXSortingOrder", (int)Fragment_Preferences.GPXSortingOrder) == SortOrder.Ascending)
-            {
-                return (data1.OrderBy(item => item.DistanceToStart).ToList());
-            }
-            else
-            {
-                return (data1.OrderByDescending(item => item.DistanceToStart).ToList());
-            }
-        }
-
-        private static List<GPXDataRouteTrackExtended>? SortByDifficulty(List<GPXDataRouteTrack> queryResult)
-        {
-            //Sort based on when added to DB (the ID increases with each record)
-            return queryResult
-                .OrderBy(item => item.ShenandoahsScale)
-                .Select(item => new GPXDataRouteTrackExtended
-                {
-                    Id = item.Id,
-                    GPXType = item.GPXType,
-                    Name = item.Name,
-                    Distance = item.Distance,
-                    Ascent = item.Ascent,
-                    Descent = item.Descent,
-                    Description = item.Description,
-                    GPX = item.GPX,
-                    ImageBase64String = item.ImageBase64String,
-                    NaismithTravelTime = item.NaismithTravelTime,
-                    ShenandoahsScale = item.ShenandoahsScale,
-                    GPXStartLocation = item.GPXStartLocation,
-                    DistanceToStart = 0,
-                })
-                .ToList();
-        }
-
-        private static List<GPXDataRouteTrackExtended>? SortByLength(List<GPXDataRouteTrack> queryResult)
-        {
-            return queryResult
-                .OrderBy(item => item.Distance)
-                .Select(item => new GPXDataRouteTrackExtended
-                {
-                    Id = item.Id,
-                    GPXType = item.GPXType,
-                    Name = item.Name,
-                    Distance = item.Distance,
-                    Ascent = item.Ascent,
-                    Descent = item.Descent,
-                    Description = item.Description,
-                    GPX = item.GPX,
-                    ImageBase64String = item.ImageBase64String,
-                    NaismithTravelTime = item.NaismithTravelTime,
-                    ShenandoahsScale = item.ShenandoahsScale,
-                    GPXStartLocation = item.GPXStartLocation,
-                    DistanceToStart = 0,
-                })
-                .ToList();
-        }
-
-        private static List<GPXDataRouteTrackExtended>? SortByName(List<GPXDataRouteTrack> queryResult)
-        {
-            return queryResult
-                .OrderBy(item => item.Name)
-                .Select(item => new GPXDataRouteTrackExtended
-                {
-                    Id = item.Id,
-                    GPXType = item.GPXType,
-                    Name = item.Name,
-                    Distance = item.Distance,
-                    Ascent = item.Ascent,
-                    Descent = item.Descent,
-                    Description = item.Description,
-                    GPX = item.GPX,
-                    ImageBase64String = item.ImageBase64String,
-                    NaismithTravelTime = item.NaismithTravelTime,
-                    ShenandoahsScale = item.ShenandoahsScale,
-                    GPXStartLocation = item.GPXStartLocation,
-                    DistanceToStart = 0,
-                })
-                .ToList();
-        }
-
-        private static List<GPXDataRouteTrackExtended>? SortByID(List<GPXDataRouteTrack> queryResult)
-        {
-            //Sort based on when added to DB (the ID increases with each record)
-            return queryResult
-                        .OrderByDescending(item => item.Id)
-                        .Select(item => new GPXDataRouteTrackExtended
-                        {
-                            Id = item.Id,
-                            GPXType = item.GPXType,
-                            Name = item.Name,
-                            Distance = item.Distance,
-                            Ascent = item.Ascent,
-                            Descent = item.Descent,
-                            Description = item.Description,
-                            GPX = item.GPX,
-                            ImageBase64String = item.ImageBase64String,
-                            NaismithTravelTime = item.NaismithTravelTime,
-                            ShenandoahsScale = item.ShenandoahsScale,
-                            GPXStartLocation = item.GPXStartLocation,
-                            DistanceToStart = 0,
-                        })
-                        .ToList();
-        }
-
-        private static List<GPXDataRouteTrackExtended>? SortByAscent(List<GPXDataRouteTrack> queryResult)
-        {
-            return queryResult
-                .OrderBy(item => item.Ascent)
-                .Select(item => new GPXDataRouteTrackExtended
-                {
-                    Id = item.Id,
-                    GPXType = item.GPXType,
-                    Name = item.Name,
-                    Distance = item.Distance,
-                    Ascent = item.Ascent,
-                    Descent = item.Descent,
-                    Description = item.Description,
-                    GPX = item.GPX,
-                    ImageBase64String = item.ImageBase64String,
-                    NaismithTravelTime = item.NaismithTravelTime,
-                    ShenandoahsScale = item.ShenandoahsScale,
-                    GPXStartLocation = item.GPXStartLocation,
-                    DistanceToStart = 0,
-                })
-                .ToList();
-        }
-
-        private static List<GPXDataRouteTrackExtended>? SortByNeismithTime(List<GPXDataRouteTrack> queryResult)
-        {
-            return queryResult
-                .OrderBy(item => ParseNaismith(item.NaismithTravelTime))
-                .Select(item => new GPXDataRouteTrackExtended
-                {
-                    Id = item.Id,
-                    GPXType = item.GPXType,
-                    Name = item.Name,
-                    Distance = item.Distance,
-                    Ascent = item.Ascent,
-                    Descent = item.Descent,
-                    Description = item.Description,
-                    GPX = item.GPX,
-                    ImageBase64String = item.ImageBase64String,
-                    NaismithTravelTime = item.NaismithTravelTime,
-                    ShenandoahsScale = item.ShenandoahsScale,
-                    GPXStartLocation = item.GPXStartLocation,
-                    DistanceToStart = 0,
-                })
-                .ToList();
-        }
-
-        public static TimeSpan ParseNaismith(string time)
-        {
-            if (string.IsNullOrWhiteSpace(time))
-                return TimeSpan.MaxValue; // Sort null/blank to end
-
-            if (TimeSpan.TryParse(time, out var result))
-                return result;
-
-            return TimeSpan.MaxValue;
+            _items = items;
         }
 
         //Returns # of items in list
-        public int NumGpx
-        {
-            get { return gpx.Count; }
-        }
+        public int NumGpx => _items.Count;
 
         // Returns specific item
-        public GPXDataRouteTrack this[int i]
-        {
-            get { return gpx[i]; }
-        }
+        public GPXDataRouteTrack this[int i] => _items[i];
 
         //Remove route at position adapterPosition
         internal void RemoveAt(int adapterPosition)
         {
-            gpx.RemoveAt(adapterPosition);
+            _items.RemoveAt(adapterPosition);
         }
 
-        //Add route at the beginning of the list
-        internal int Insert(GPXDataRouteTrack route)
+        public static TimeSpan ParseNaismith(string? time)
         {
-            var p = new PositionHandler();
-
-            //For displaying purposes, convert class to include DistanceToStart
-            var r = new GPXDataRouteTrackExtended
+            if (string.IsNullOrWhiteSpace(time))
             {
-                Id = route.Id,
-                GPXType = route.GPXType,
-                Name = route.Name,
-                Distance = route.Distance,
-                Ascent = route.Ascent,
-                Descent = route.Descent,
-                Description = route.Description,
-                GPX = route.GPX,
-                ImageBase64String = route.ImageBase64String,
-                NaismithTravelTime = route.NaismithTravelTime,
-                ShenandoahsScale = route.ShenandoahsScale,
-                GPXStartLocation = route.GPXStartLocation,
-                DistanceToStart = p.CalculateDistance(route.GPXStartLocation, LocationForegroundService.GetLocation(), DistanceType.Meters)
+                return TimeSpan.MaxValue; // Sort null/blank to end
+            }
+
+            //Written as hours:minutes, where hours can be more than 24 for long routes
+            string[] parts = time.Split(':');
+            if (parts.Length == 2 &&
+                int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int hours) &&
+                int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minutes))
+            {
+                return new TimeSpan(hours, minutes, 0);
+            }
+
+            return TimeSpan.MaxValue;
+        }
+
+        private static List<GPXDataRouteTrackExtended> Sort(List<GPXDataRouteTrack> records, SortOption option)
+        {
+            switch (option)
+            {
+                case SortOption.DistanceFromHere:
+                    List<GPXDataRouteTrackExtended>? byLocation = SortByLocation(records);
+                    if (byLocation != null)
+                    {
+                        return byLocation;
+                    }
+
+                    //No location, fall back to the name
+                    break;
+                case SortOption.DateAdded:
+                    //The ID increases with each record. Newest first
+                    return Extend(records.OrderByDescending(item => item.Id));
+                case SortOption.Name:
+                    break;
+                case SortOption.Length:
+                    return Extend(records.OrderBy(item => item.Distance));
+                case SortOption.Difficulty:
+                    return Extend(records.OrderBy(item => item.ShenandoahsScale));
+                case SortOption.Ascent:
+                    return Extend(records.OrderBy(item => item.Ascent));
+                case SortOption.NaismithTime:
+                    return Extend(records.OrderBy(item => ParseNaismith(item.NaismithTravelTime)));
+                default:
+                    Serilog.Log.Warning("GpxData - Unknown sorting choice {Option}", option);
+                    break;
+            }
+
+            return Extend(records.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase));
+        }
+
+        /// <summary>
+        /// Sorts by the distance from the current location, nearest first.
+        /// </summary>
+        /// <returns>The sorted list, or <c>null</c> if the current location is not known.</returns>
+        private static List<GPXDataRouteTrackExtended>? SortByLocation(List<GPXDataRouteTrack> records)
+        {
+            //If we don't have a current location, we can't calculate the distances
+            var currentLocation = LocationForegroundService.GetLocation();
+            if (currentLocation == null)
+            {
+                Serilog.Log.Warning("GpxData - No location data to calculate the distance from here");
+                return null;
+            }
+
+            var positionHandler = new PositionHandler();
+
+            return records
+                .Select(item => ToExtended(item, positionHandler.CalculateDistance(item.GPXStartLocation, currentLocation, DistanceType.Meters)))
+                .OrderBy(item => item.DistanceToStart)
+                .ToList();
+        }
+
+        private static List<GPXDataRouteTrackExtended> Extend(IEnumerable<GPXDataRouteTrack> items)
+        {
+            return items.Select(item => ToExtended(item)).ToList();
+        }
+
+        //For displaying purposes, convert class to include DistanceToStart
+        private static GPXDataRouteTrackExtended ToExtended(GPXDataRouteTrack item, double? distanceToStart = null)
+        {
+            return new GPXDataRouteTrackExtended
+            {
+                Id = item.Id,
+                GPXType = item.GPXType,
+                Name = item.Name,
+                Distance = item.Distance,
+                Ascent = item.Ascent,
+                Descent = item.Descent,
+                Description = item.Description,
+                GPX = item.GPX,
+                ImageBase64String = item.ImageBase64String,
+                NaismithTravelTime = item.NaismithTravelTime,
+                ShenandoahsScale = item.ShenandoahsScale,
+                GPXStartLocation = item.GPXStartLocation,
+                DistanceToStart = distanceToStart ?? 0,
             };
-
-            gpx?.Insert(0, r);
-            Fragment_gpx.mAdapter.UpdateItems(route.GPXType);
-
-            return gpx.Count;
-
         }
     }
 
@@ -325,20 +185,19 @@ namespace hajk
         public ImageView? TrackRouteMap { get; set; }
         public PlotView? TrackRouteElevation { get; set; }
 
+        /// <param name="listener">Not used: clicks on a row are not handled.</param>
         public GPXViewHolder(Android.Views.View itemview, Action<int> listener) : base(itemview)
         {
-            GPXTypeLogo = itemview?.FindViewById<ImageView>(Resource.Id.GPXTypeLogo);
-            Name = itemview?.FindViewById<TextView>(Resource.Id.Name);
-            Distance = itemview?.FindViewById<TextView>(Resource.Id.Distance);
-            Ascent = itemview?.FindViewById<TextView>(Resource.Id.Ascent);
-            Descent = itemview?.FindViewById<TextView>(Resource.Id.Descent);
-            NaismithTravelTime = itemview?.FindViewById<TextView>(Resource.Id.NaismithTravelTime);
-            ShenandoahsHikingDifficulty = itemview?.FindViewById<TextView>(Resource.Id.ShenandoahsHikingDifficulty);
-            Img_more = itemview?.FindViewById<TextView>(Resource.Id.textViewOptions);
-            TrackRouteMap = itemview?.FindViewById<ImageView>(Resource.Id.TrackRouteMap);
-            TrackRouteElevation = itemview?.FindViewById<PlotView>(Resource.Id.TrackRouteElevation);
-
-            //itemview.Click += (sender, e) => listener(Position);
+            GPXTypeLogo = itemview.FindViewById<ImageView>(Resource.Id.GPXTypeLogo);
+            Name = itemview.FindViewById<TextView>(Resource.Id.Name);
+            Distance = itemview.FindViewById<TextView>(Resource.Id.Distance);
+            Ascent = itemview.FindViewById<TextView>(Resource.Id.Ascent);
+            Descent = itemview.FindViewById<TextView>(Resource.Id.Descent);
+            NaismithTravelTime = itemview.FindViewById<TextView>(Resource.Id.NaismithTravelTime);
+            ShenandoahsHikingDifficulty = itemview.FindViewById<TextView>(Resource.Id.ShenandoahsHikingDifficulty);
+            Img_more = itemview.FindViewById<TextView>(Resource.Id.textViewOptions);
+            TrackRouteMap = itemview.FindViewById<ImageView>(Resource.Id.TrackRouteMap);
+            TrackRouteElevation = itemview.FindViewById<PlotView>(Resource.Id.TrackRouteElevation);
         }
     }
 }

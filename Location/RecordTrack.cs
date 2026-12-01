@@ -85,8 +85,8 @@ namespace hajk
                 //Clear ActiveRoute
                 MainActivity.ActiveRoute = null;
 
-                Show_Dialog msg1 = new(Platform.CurrentActivity);
-                if (await msg1.ShowDialog($"Track", $"Save Track ?", Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.YES, Show_Dialog.MessageResult.NO) == Show_Dialog.MessageResult.NO)
+                MessageDialog msg1 = new(Platform.CurrentActivity);
+                if (await msg1.ShowAsync($"Track", $"Save Track ?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No) == MessageDialog.MessageResult.No)
                 {
                     return false;
                 }
@@ -131,7 +131,7 @@ namespace hajk
                 (int travel_hours, int travel_min) = Naismith.CalculateTime(mapDistance_m / 1000, Fragment_Preferences.naismith_speed_kmh, ascent, descent);
 
                 //Thumbnail
-                string? ImageBase64String = DisplayMapItems.CreateThumbnail(GPXType.Track, track);
+                string? ImageBase64String = await DisplayMapItems.CreateThumbnailAsync(GPXType.Track, track);
 
                 //Add to routetrack DB
                 GPXDataRouteTrack r = new()
@@ -265,8 +265,8 @@ namespace hajk
                         var b = Platform.CurrentActivity?.Resources?.GetString(Resource.String.IgnoreAlarmFor);
                         var c = Platform.CurrentActivity?.Resources?.GetString(Resource.String.Minutes);
 
-                        Show_Dialog msg1 = new(Platform.CurrentActivity);
-                        if (await msg1.ShowDialog(a, b + " " + OffTrackRouteSnooze_m.ToString() + " " + c, Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.YES, Show_Dialog.MessageResult.NO) == Show_Dialog.MessageResult.YES)
+                        MessageDialog msg1 = new(Platform.CurrentActivity);
+                        if (await msg1.ShowAsync(a, b + " " + OffTrackRouteSnooze_m.ToString() + " " + c, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No) == MessageDialog.MessageResult.Yes)
                         {
                             int freq_s = int.Parse(Preferences.Get("freq", Fragment_Preferences.freq_s.ToString()));
                             RecordTrack.Timer_WarnIfOffRoute.Change(OffTrackRouteSnooze_m * 60 * 1000, freq_s * 1000);
@@ -510,8 +510,8 @@ namespace hajk
 
                 Task.Run(async () =>
                 {
-                    Show_Dialog msg1 = new(Platform.CurrentActivity);
-                    if (await msg1.ShowDialog($"Recording", $"Load checkpoint file?", Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.YES, Show_Dialog.MessageResult.NO) == Show_Dialog.MessageResult.NO)
+                    MessageDialog msg1 = new(Platform.CurrentActivity);
+                    if (await msg1.ShowAsync($"Recording", $"Load checkpoint file?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No) == MessageDialog.MessageResult.No)
                     {
                         Serilog.Log.Debug("Deleting checkpoint file");
                         File.Delete(Fragment_Preferences.CheckpointGPX);

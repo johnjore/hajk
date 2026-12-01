@@ -64,7 +64,7 @@ namespace hajk.Fragments
 
                             if (Data.POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult() > 0)
                             {
-                                DisplayMapItems.AddPOIToMap();
+                                _ = DisplayMapItems.AddPOIToMapAsync();
                                 Toast.MakeText(Android.App.Application.Context, $"Added POI {c}", ToastLength.Short)?.Show();
                             }
                             else

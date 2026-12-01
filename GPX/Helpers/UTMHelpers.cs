@@ -25,7 +25,7 @@ namespace hajk.GPX
             };
 
             int result = POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult();
-            DisplayMapItems.AddPOIToMap();
+            _ = DisplayMapItems.AddPOIToMapAsync();
 
             return result;
         }

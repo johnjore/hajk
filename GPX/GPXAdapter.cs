@@ -1,4 +1,5 @@
-﻿using Android.Views;
+﻿using Android.Graphics;
+using Android.Views;
 using Android.Widget;
 using AndroidX.RecyclerView.Widget;
 using hajk.Data;
@@ -10,115 +11,129 @@ namespace hajk.Adapter
 {
     public class GpxAdapter : RecyclerView.Adapter
     {
-        public event EventHandler<int> ItemClick;
-        public static GpxData? mGpxData;
+        private const string TravelTimeSymbol = "\u23f1";
 
-        public GpxAdapter(GpxData? gpxData)
+        public event EventHandler<int>? ItemClick;
+
+        /// <summary>
+        /// The routes or tracks currently listed.
+        /// </summary>
+        public GpxData Data { get; private set; }
+
+        public GpxAdapter(GpxData data)
         {
-            mGpxData = gpxData;
+            Data = data;
         }
 
-        public override int ItemCount
-        {
-            get { return mGpxData.NumGpx; }
-        }
+        public override int ItemCount => Data.NumGpx;
 
-        public override void OnBindViewHolder(AndroidX.RecyclerView.Widget.RecyclerView.ViewHolder holder, int position)
+        public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
         {
             try
             {
-                GPXViewHolder? vh = holder as GPXViewHolder;
-
-                if (vh == null || vh.Name == null || vh.Distance == null || vh.Ascent == null || vh.Descent == null || vh.GPXTypeLogo == null || vh.TrackRouteMap == null || vh.TrackRouteElevation == null || vh.NaismithTravelTime == null)
+                if (holder is not GPXViewHolder vh || vh.Name == null || vh.Distance == null || vh.Ascent == null || vh.Descent == null ||
+                    vh.GPXTypeLogo == null || vh.TrackRouteMap == null || vh.TrackRouteElevation == null || vh.NaismithTravelTime == null)
+                {
                     return;
+                }
 
-                vh.Id = mGpxData[position].Id;
-                vh.GPXType = mGpxData[position].GPXType;
-                vh.Name.Text = mGpxData[position].Name;
-                vh.Distance.Text = "Length: " + (mGpxData[position].Distance).ToString("N1") + "km";
+                GPXDataRouteTrack item = Data[position];
+                string notAvailable = holder.ItemView.Context?.GetString(Resource.String.NA) ?? "N/A";
+
+                vh.Id = item.Id;
+                vh.GPXType = item.GPXType;
+                vh.Name.Text = item.Name;
+                vh.Distance.Text = $"Length: {item.Distance:N1}km";
 
                 //Ascent / Descent fields
-                vh.Ascent.Text = "Ascent: ";
-                vh.Descent.Text = "Descent: ";
-                var a = (mGpxData[position].Ascent);
-                var d = (mGpxData[position].Descent);
-
-                if (a == 0 && d == 0)
+                if (item.Ascent == 0 && item.Descent == 0)
                 {
-                    vh.Ascent.Text += Platform.CurrentActivity.GetString(Resource.String.NA);
-                    vh.Descent.Text += Platform.CurrentActivity.GetString(Resource.String.NA);
+                    vh.Ascent.Text = $"Ascent: {notAvailable}";
+                    vh.Descent.Text = $"Descent: {notAvailable}";
                 }
                 else
                 {
-                    vh.Ascent.Text += a.ToString() + "m";
-                    vh.Descent.Text += d.ToString() + "m";
+                    vh.Ascent.Text = $"Ascent: {item.Ascent}m";
+                    vh.Descent.Text = $"Descent: {item.Descent}m";
                 }
 
-                if (vh.GPXType == GPXType.Route)
+                if (item.GPXType == GPXType.Route)
                 {
                     vh.GPXTypeLogo.SetImageResource(Resource.Drawable.route);
                 }
-                else if (vh.GPXType == GPXType.Track)
+                else if (item.GPXType == GPXType.Track)
                 {
                     vh.GPXTypeLogo.SetImageResource(Resource.Drawable.track);
                 }
                 else
                 {
-                    Serilog.Log.Fatal("GPXType must be a route or track");
+                    Serilog.Log.Error("GpxAdapter - GPXType must be a route or track, not {GpxType}", item.GPXType);
                 }
 
                 //Naismith Travel Time
-                if (mGpxData[position].NaismithTravelTime != null)
-                {
-                    vh.NaismithTravelTime.Text = $"{'\u23f1'} {mGpxData[position].NaismithTravelTime}";
-                }
-                else
-                {
-                    vh.NaismithTravelTime.Text = $"{'\u23f1'} N/A";
-                }
+                vh.NaismithTravelTime.Text = $"{TravelTimeSymbol} {item.NaismithTravelTime ?? notAvailable}";
 
                 //Shenandoah's Hiking Difficulty
-                float ShenandoahsHikingDifficultyScale = mGpxData[position].ShenandoahsScale;
-                string ShenandoahsHikingDifficultyRating = ShenandoahsHikingDifficulty.CalculateRating(ShenandoahsHikingDifficultyScale);
-                ShenandoahsHikingDifficulty.UpdateTextField(vh?.ShenandoahsHikingDifficulty, ShenandoahsHikingDifficultyScale, ShenandoahsHikingDifficultyRating);
+                string rating = ShenandoahsHikingDifficulty.CalculateRating(item.ShenandoahsScale);
+                ShenandoahsHikingDifficulty.UpdateTextField(vh.ShenandoahsHikingDifficulty, item.ShenandoahsScale, rating);
 
-                //Set default view for map and elevation
+                //Set default view for map and elevation. The views are reused, so clear what the previous item left in them
                 vh.TrackRouteMap.Visibility = ViewStates.Visible;
                 vh.TrackRouteElevation.Visibility = ViewStates.Gone;
+                vh.TrackRouteMap.SetImageResource(0);
+                vh.TrackRouteElevation.Model = null;
 
-                //We now need the full record of the item for the remaining items
-                var routetrackInfo = RouteDatabase.GetRouteTrackAsync(mGpxData[position].Id).Result;
-                vh?.TrackRouteMap.SetImageResource(0);   //Clear it, as it's reused
-                if (routetrackInfo != null)
+                //The thumbnail and elevation plot need the full record, which is slow to load
+                _ = BindDetailsAsync(vh, item.Id);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "GpxAdapter - OnBindViewHolder()");
+            }
+        }
+
+        /// <summary>
+        /// Loads the thumbnail and elevation plot without blocking the UI thread.
+        /// </summary>
+        private static async Task BindDetailsAsync(GPXViewHolder vh, int id)
+        {
+            try
+            {
+                GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
+                if (record == null)
                 {
-                    //Map Thumbprint of route / track
-                    if (routetrackInfo.ImageBase64String != null && routetrackInfo.ImageBase64String.Length > 0)
-                    {
-                        string ImageBase64String = routetrackInfo.ImageBase64String;
-                        if (ImageBase64String != null)
-                        {
-                            var bitmap = Utils.Misc.ConvertStringToBitmap(ImageBase64String);
-                            if (bitmap != null)
-                            {
-                                vh?.TrackRouteMap.SetImageBitmap(bitmap);
-                            }
-                        }
-                    }
+                    return;
+                }
 
-                    //Elevation plot
-                    if (routetrackInfo.GPX != null && routetrackInfo.GPX.Length > 0)
-                    {
-                        var elevationModel = GPX.Helpers.CreatePlotModel(GpxClass.FromXml(routetrackInfo.GPX));
-                        if (elevationModel != null)
-                        {
-                            vh.TrackRouteElevation.Model = elevationModel;
-                        }
-                    }
+                Bitmap? thumbnail = null;
+                if (!string.IsNullOrEmpty(record.ImageBase64String))
+                {
+                    thumbnail = await Task.Run(() => Utils.Misc.ConvertStringToBitmap(record.ImageBase64String));
+                }
+
+                var elevationModel = string.IsNullOrEmpty(record.GPX)
+                    ? null
+                    : await Task.Run(() => GPX.Helpers.CreatePlotModel(GpxClass.FromXml(record.GPX)));
+
+                //The view could have been reused for another route or track while loading
+                if (vh.Id != id)
+                {
+                    return;
+                }
+
+                if (thumbnail != null)
+                {
+                    vh.TrackRouteMap?.SetImageBitmap(thumbnail);
+                }
+
+                if (elevationModel != null && vh.TrackRouteElevation != null)
+                {
+                    vh.TrackRouteElevation.Model = elevationModel;
                 }
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"GpxAdapter - OnBindViewHolder()");
+                Serilog.Log.Error(ex, "GpxAdapter - BindDetailsAsync() for {Id}", id);
             }
         }
 
@@ -126,98 +141,119 @@ namespace hajk.Adapter
         {
             try
             {
-                Android.Views.View? itemView = LayoutInflater.From(parent.Context).Inflate(Resource.Layout.activity_gpx, parent, false);
-                GPXViewHolder vh = new(itemView, OnClick);
-
-                if (vh == null)
+                if (parent?.Context == null)
                 {
                     return null;
                 }
 
+                Android.Views.View? itemView = LayoutInflater.From(parent.Context)?.Inflate(Resource.Layout.activity_gpx, parent, false);
+                if (itemView == null)
+                {
+                    return null;
+                }
+
+                GPXViewHolder vh = new(itemView, OnClick);
+
                 //Toggle between map and elevation profile
                 if (vh.TrackRouteMap != null && vh.TrackRouteElevation != null)
                 {
-                    vh.TrackRouteMap.Click += (o, e) => ToggleMapElevationProfile(vh);
-                    vh.TrackRouteElevation.Click += (o, e) => ToggleMapElevationProfile(vh);
+                    vh.TrackRouteMap.Click += (_, _) => ToggleMapElevationProfile(vh);
+                    vh.TrackRouteElevation.Click += (_, _) => ToggleMapElevationProfile(vh);
                 }
 
                 //Popup menu
                 if (vh.Img_more != null)
                 {
-                    vh.Img_more.Click += (o, e) =>
-                    {
-                        PopupMenu popup = new(parent.Context, vh.Img_more);
-                        popup?.Inflate(Resource.Menu.menu_gpx);
-
-                        if (popup == null || popup.Menu == null)
-                        {
-                            return;
-                        }
-
-                        //Fix menu text
-                        if (vh.GPXType == GPXType.Track)
-                        {
-                            popup?.Menu?.FindItem(Resource.Id.gpx_menu_followroute)?.SetTitle(Resource.String.follow_track);
-                            popup?.Menu?.FindItem(Resource.Id.gpx_menu_deleteroute)?.SetTitle(Resource.String.delete_track);
-                            popup?.Menu?.FindItem(Resource.Id.gpx_menu_reverseroute)?.SetTitle(Resource.String.Reverse_track);
-                        }
-
-                        popup.MenuItemClick += async (s, args) =>
-                        {
-                            switch (args?.Item?.ItemId)
-                            {
-                                case var value when value == Resource.Id.gpx_menu_followroute:
-                                    Menus.FollowRoute(vh, parent);
-
-                                    break;
-                                case var value when value == Resource.Id.gpx_menu_showonmap:
-                                    Menus.ShowOnMap(vh, parent);
-
-                                    break;
-                                case var value when value == Resource.Id.gpx_menu_deleteroute:
-                                    await Menus.DeleteRoute(vh);
-
-                                    break;
-                                case var value when value == Resource.Id.gpx_menu_reverseroute:
-                                    Menus.ReverseRoute(vh);
-
-                                    break;
-                                case var value when value == Resource.Id.gpx_menu_exportgpx:
-                                    Menus.ExportGPX(vh, parent);
-
-                                    break;
-                                case var value when value == Resource.Id.gpx_menu_exportmap:
-                                    Menus.ExportMap(vh, parent);
-
-                                    break;
-                                case var value when value == Resource.Id.gpx_menu_saveofflinemap:
-                                    await Menus.Download_And_Save_Offline_Map(vh, parent, args.Item.ItemId);
-
-                                    break;
-                            }
-                        };
-
-                        popup.Show();
-                    };
+                    vh.Img_more.Click += (_, _) => ShowPopupMenu(vh, parent);
                 }
 
                 return vh;
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"GpxAdapter - RecylerView.ViewHolder()");
+                Serilog.Log.Error(ex, "GpxAdapter - OnCreateViewHolder()");
             }
 
             return null;
         }
 
+        private static void ShowPopupMenu(GPXViewHolder vh, ViewGroup parent)
+        {
+            try
+            {
+                PopupMenu popup = new(parent.Context, vh.Img_more);
+                popup.Inflate(Resource.Menu.menu_gpx);
+
+                if (popup.Menu == null)
+                {
+                    return;
+                }
+
+                //Fix menu text
+                if (vh.GPXType == GPXType.Track)
+                {
+                    popup.Menu.FindItem(Resource.Id.gpx_menu_followroute)?.SetTitle(Resource.String.follow_track);
+                    popup.Menu.FindItem(Resource.Id.gpx_menu_deleteroute)?.SetTitle(Resource.String.delete_track);
+                    popup.Menu.FindItem(Resource.Id.gpx_menu_reverseroute)?.SetTitle(Resource.String.Reverse_track);
+                }
+
+                popup.MenuItemClick += async (_, args) => await HandleMenuItemAsync(args?.Item?.ItemId, vh, parent);
+                popup.Show();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "GpxAdapter - ShowPopupMenu()");
+            }
+        }
+
+        private static async Task HandleMenuItemAsync(int? itemId, GPXViewHolder vh, ViewGroup parent)
+        {
+            try
+            {
+                switch (itemId)
+                {
+                    case var id when id == Resource.Id.gpx_menu_followroute:
+                        Menus.FollowRoute(vh, parent);
+                        break;
+                    case var id when id == Resource.Id.gpx_menu_showonmap:
+                        Menus.ShowOnMap(vh, parent);
+                        break;
+                    case var id when id == Resource.Id.gpx_menu_deleteroute:
+                        await Menus.DeleteRoute(vh);
+                        break;
+                    case var id when id == Resource.Id.gpx_menu_reverseroute:
+                        Menus.ReverseRoute(vh);
+                        break;
+                    case var id when id == Resource.Id.gpx_menu_exportgpx:
+                        Menus.ExportGPX(vh, parent);
+                        break;
+                    case var id when id == Resource.Id.gpx_menu_exportmap:
+                        Menus.ExportMap(vh, parent);
+                        break;
+                    case var id when id == Resource.Id.gpx_menu_saveofflinemap:
+                        await Menus.Download_And_Save_Offline_Map(vh, parent, itemId.Value);
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                //This is an event handler: an exception here would crash the app
+                Serilog.Log.Error(ex, "GpxAdapter - HandleMenuItemAsync() for item {ItemId}", itemId);
+            }
+        }
+
         private static void ToggleMapElevationProfile(GPXViewHolder vh)
         {
+            if (vh.TrackRouteMap == null || vh.TrackRouteElevation == null)
+            {
+                return;
+            }
+
             vh.TrackRouteElevation.SetMinimumHeight(vh.TrackRouteMap.Height);
 
             if (vh.TrackRouteMap.Visibility == ViewStates.Visible)
             {
-                vh.TrackRouteMap.Visibility = ViewStates.Gone; //Renitialize the object?
+                vh.TrackRouteMap.Visibility = ViewStates.Gone;
                 vh.TrackRouteElevation.Visibility = ViewStates.Visible;
             }
             else
@@ -225,27 +261,21 @@ namespace hajk.Adapter
                 vh.TrackRouteMap.Visibility = ViewStates.Visible;
                 vh.TrackRouteElevation.Visibility = ViewStates.Gone;
             }
-
         }
 
-        private void OnClick(int obj)
+        private void OnClick(int position)
         {
-            ItemClick?.Invoke(this, obj);
+            ItemClick?.Invoke(this, position);
         }
 
-        public void UpdateItems(GPXType gpxtype)
+        /// <summary>
+        /// Reloads the list from the database. Call on the UI thread.
+        /// </summary>
+        public void UpdateItems(GPXType gpxType)
         {
-            mGpxData = new GpxData(gpxtype);
+            Data = new GpxData(gpxType);
 
             NotifyDataSetChanged();
         }
-
-        /*
-        public static void MAdapter_ItemClick(object sender, int e)
-        {
-            int gpxNum = e + 1;
-            Toast.MakeText(Platform.AppContext, "This is route/track number " + gpxNum, ToastLength.Short).Show();
-        }
-        */
     }
 }
