@@ -14,7 +14,7 @@ namespace hajk
 {
     internal static class DownloadRasterImageMap
     {
-        /// <summary>Id used when downloading tiles for a POI. These tiles are not linked to a GPX, so no reference is stored.</summary>
+        /// <summary>Reference stored on the tiles downloaded for a POI. No GPX has this id, so deleting a GPX never removes them, and they are not purged as stale.</summary>
         internal const int PoiReferenceId = 999999;
 
         private const int MaxDownloadAttempts = 3;
@@ -222,7 +222,7 @@ namespace hajk
                 changed = true;
             }
 
-            if (id != PoiReferenceId && TileReferences.Add(maptile, id))
+            if (TileReferences.Add(maptile, id))
             {
                 changed = true;
             }
