@@ -87,7 +87,7 @@ namespace hajk.Adapter
                 vh.TrackRouteElevation.Visibility = ViewStates.Gone;
 
                 //We now need the full record of the item for the remaining items
-                var routetrackInfo = RouteDatabase.GetRouteAsync(mGpxData[position].Id).Result;
+                var routetrackInfo = RouteDatabase.GetRouteTrackAsync(mGpxData[position].Id).Result;
                 vh?.TrackRouteMap.SetImageResource(0);   //Clear it, as it's reused
                 if (routetrackInfo != null)
                 {

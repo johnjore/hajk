@@ -302,7 +302,7 @@ namespace hajk
                         Lon = (decimal)CurrentLocation.Longitude,
                     };
 
-                    if (POIDatabase.SavePOI(p) > 0)
+                    if (POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult() > 0)
                     {
                         DisplayMapItems.AddPOIToMap();
                     }
@@ -348,7 +348,7 @@ namespace hajk
             }
             else if (id == Resource.Id.ExportRogainingPOI)
             {
-                Export.ExportPOI("Rogaining");
+                _ = GpxExporter.ExportPOIAsync("Rogaining");
             }
             else if (id == Resource.Id.action_clearmap)
             {

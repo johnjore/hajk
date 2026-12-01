@@ -62,7 +62,7 @@ namespace hajk.Fragments
                                 Lon = (decimal)c.Longitude.DecimalDegree,
                             };
 
-                            if (Data.POIDatabase.SavePOI(p) > 0)
+                            if (Data.POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult() > 0)
                             {
                                 DisplayMapItems.AddPOIToMap();
                                 Toast.MakeText(Android.App.Application.Context, $"Added POI {c}", ToastLength.Short)?.Show();

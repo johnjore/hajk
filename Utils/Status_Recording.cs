@@ -35,7 +35,7 @@ namespace hajk
                 }
                 else
                 {
-                    GPXDataRouteTrack GPXRouteTrack = Task.Run(() => RouteDatabase.GetRouteAsync((int)Id)).GetAwaiter().GetResult();
+                    GPXDataRouteTrack GPXRouteTrack = Task.Run(() => RouteDatabase.GetRouteTrackAsync((int)Id)).GetAwaiter().GetResult();
                     if (GPXRouteTrack == null)
                         return;
 
@@ -105,7 +105,7 @@ namespace hajk
             try
             {
                 //Get the route or track from database
-                GPXDataRouteTrack GPXRouteTrack = Task.Run(() => RouteDatabase.GetRouteAsync((int)Id)).GetAwaiter().GetResult();
+                GPXDataRouteTrack GPXRouteTrack = Task.Run(() => RouteDatabase.GetRouteTrackAsync((int)Id)).GetAwaiter().GetResult();
                 if (GPXRouteTrack == null)
                     return;
 

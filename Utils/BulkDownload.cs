@@ -130,7 +130,7 @@ namespace hajk.Utilities
             {
                 await Task.Run(async () =>
                 {
-                    List<GPXDataPOI> POIs = POIDatabase.GetPOIAsync().Result;
+                    List<GPXDataPOI> POIs = await POIDatabase.GetAllPOIsAsync();
 
                     foreach (GPXDataPOI POI in POIs)
                     {

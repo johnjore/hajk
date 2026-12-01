@@ -24,7 +24,7 @@ namespace hajk.GPX
                 Lon = (decimal)c.Longitude.ToDouble()
             };
 
-            int result = POIDatabase.SavePOI(p);
+            int result = POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult();
             DisplayMapItems.AddPOIToMap();
 
             return result;
