@@ -119,7 +119,7 @@ namespace hajk.GPX
 
             //Create / Update thumbsize map
             Toast.MakeText(Platform.AppContext, "Creating new overview image", ToastLength.Short)?.Show();
-            string? ImageBase64String = DisplayMapItems.CreateThumbnail(vh.GPXType, gpx_to_download);
+            string? ImageBase64String = await DisplayMapItems.CreateThumbnailAsync(vh.GPXType, gpx_to_download);
             if (ImageBase64String != null)
             {
                 route_to_download.ImageBase64String = ImageBase64String;

@@ -4,74 +4,116 @@ using hajk.Data;
 using hajk.Models;
 using Serilog;
 using SharpGPX;
+using SharpGPX.GPX1_1;
+using System.Globalization;
 
 namespace hajk.GPX
 {
     partial class Menus
     {
+        private const string GpxExtension = ".gpx";
+        private const string GpxMimeType = "application/gpx+xml";
+        private const string FallbackExportFileName = "export";
+
+        /// <summary>
+        /// Asks for a file name, then shares the route or track as a GPX file.
+        /// </summary>
         public static void ExportGPX(GPXViewHolder? vh, ViewGroup parent)
         {
             if (vh == null || parent?.Context == null)
+            {
                 return;
+            }
 
-            Log.Information($"Export route '{vh?.Name?.Text}'");
+            Log.Information("Menus - Export route or track '{Name}'", vh.Name?.Text);
 
-            Android.Views.View? view = LayoutInflater.From(parent?.Context).Inflate(Resource.Layout.get_userinput, parent, false);
-            AndroidX.AppCompat.App.AlertDialog.Builder? alertbuilder = new(parent?.Context);
-            alertbuilder.SetView(view);
-            EditText? userdata = view?.FindViewById<EditText>(Resource.Id.editText);
+            Android.Views.View? view = LayoutInflater.From(parent.Context)?.Inflate(Resource.Layout.get_userinput, parent, false);
+            EditText? userData = view?.FindViewById<EditText>(Resource.Id.editText);
+            if (view == null || userData == null)
+            {
+                Log.Error("Menus - The dialog to enter the file name could not be created");
+                return;
+            }
 
             //Suggested sanitized filename
-            userdata.Text = FileNameSanitizer.Sanitize(DateTime.Now.ToString("yyMMdd") + "-" + vh?.Name?.Text);
+            userData.Text = FileNameSanitizer.Sanitize(DateTime.Now.ToString("yyMMdd", CultureInfo.InvariantCulture) + "-" + vh.Name?.Text);
 
-            alertbuilder?.SetCancelable(false)
-            .SetPositiveButton(Resource.String.Submit, delegate
+            var builder = new AndroidX.AppCompat.App.AlertDialog.Builder(parent.Context);
+            builder.SetView(view);
+            builder.SetCancelable(false)
+                .SetPositiveButton(Resource.String.Submit, async (_, _) => await ExportGpxFileAsync(vh, userData.Text))
+                .SetNegativeButton(Resource.String.Cancel, (_, _) => { });
+
+            builder.Create()?.Show();
+        }
+
+        private static async Task ExportGpxFileAsync(GPXViewHolder vh, string? requestedName)
+        {
+            try
             {
-                //Make sure folder exists
-                if (Directory.Exists(Fragment_Preferences.ShareFolder) == false)
+                GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(vh.Id);
+                if (record?.GPX == null)
+                {
+                    Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", vh.Id);
+                    ShowExportToast("Unable to export, the route or track was not found");
+                    return;
+                }
+
+                if (record.GPXType != GPXType.Route && record.GPXType != GPXType.Track)
+                {
+                    Log.Error("Menus - GPXType not supported: {GpxType}", record.GPXType);
+                    ShowExportToast("Unable to export, unknown type");
+                    return;
+                }
+
+                string fileName = CreateExportFileName(requestedName, vh.Name?.Text);
+
+                string fileToShare = await Task.Run(() =>
+                {
+                    GpxClass gpx = GpxClass.FromXml(record.GPX);
+
+                    //Clear some fields as they are internal use only
+                    IEnumerable<wptType> points = record.GPXType == GPXType.Track
+                        ? gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt)
+                        : gpx.Routes.SelectMany(route => route.rtept);
+
+                    foreach (wptType point in points)
+                    {
+                        point.src = "";
+                        point.cmt = "";
+                    }
+
                     Directory.CreateDirectory(Fragment_Preferences.ShareFolder);
+                    string path = Path.Combine(Fragment_Preferences.ShareFolder, fileName);
+                    gpx.ToFile(path);
 
-                //Get the route
-                var route_to_export = RouteDatabase.GetRouteTrackAsync(vh.Id).Result;
-                GpxClass gpx_to_export = GpxClass.FromXml(route_to_export.GPX);
+                    return path;
+                });
 
-                if (vh.GPXType == GPXType.Track)
-                {
-                    //Clear some fields as they are internal use only
-                    for (int i = 0; i < gpx_to_export.Tracks[0].trkseg[0].trkpt.Count; i++)
-                    {
-                        gpx_to_export.Tracks[0].trkseg[0].trkpt[i].src = "";
-                        gpx_to_export.Tracks[0].trkseg[0].trkpt[i].cmt = "";
-                    }
-                }
-                else if (vh.GPXType == GPXType.Route)
-                {
-                    //Clear some fields as they are internal use only
-                    for (int i = 0; i < gpx_to_export.Routes[0].rtept.Count; i++)
-                    {
-                        gpx_to_export.Routes[0].rtept[i].src = "";
-                        gpx_to_export.Routes[0].rtept[i].cmt = "";
-                    }
-                }
-                else
-                {
-                    Log.Fatal($"GPXType not supported");
-                }
-
-                //Sanitize the filename
-                string safeName = FileNameSanitizer.Sanitize(FileNameSanitizer.RemoveExtension(userdata.Text, ".gpx"));
-                string? fileToShare = Path.Combine(Fragment_Preferences.ShareFolder, safeName + ".gpx");
-
-                gpx_to_export.ToFile(fileToShare);
-                Share.ShareFile(Android.App.Application.Context, fileToShare, "application/gpx+xml");
-            })
-            .SetNegativeButton(Resource.String.Cancel, delegate
+                Share.ShareFile(Android.App.Application.Context, fileToShare, GpxMimeType);
+            }
+            catch (Exception ex)
             {
-                alertbuilder.Dispose();
-            });
+                Log.Error(ex, "Menus - Failed to export route or track {Id}", vh.Id);
+                ShowExportToast("Failed to export");
+            }
+        }
 
-            AndroidX.AppCompat.App.AlertDialog dialog = alertbuilder?.Create();
-            dialog?.Show();
+        /// <summary>
+        /// Sanitizes the name the user entered. Only a trailing ".gpx" is removed, as a name such as "Mt. Buller" contains a dot.
+        /// </summary>
+        private static string CreateExportFileName(string? requestedName, string? routeName)
+        {
+            string name = FileNameSanitizer.RemoveExtension(requestedName?.Trim(), GpxExtension);
+            string fallback = FileNameSanitizer.Sanitize(routeName, FallbackExportFileName);
+
+            return FileNameSanitizer.Sanitize(name, fallback) + GpxExtension;
+        }
+
+        //Only called from the UI thread
+        private static void ShowExportToast(string message)
+        {
+            Toast.MakeText(Platform.AppContext, message, ToastLength.Long)?.Show();
         }
     }
 }

@@ -132,13 +132,13 @@ namespace hajk.Fragments
                 Serilog.Log.Information($"Import POIs");
                 if (Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b))
                 {
-                    Task.Run(() => DisplayMapItems.AddPOIToMap());
+                    _ = DisplayMapItems.AddPOIToMapAsync();
                 }
 
                 Serilog.Log.Information($"Show All Tracks on Map");
                 if (Preferences.Get("DrawTracksOnGui", Fragment_Preferences.DrawTracksOnGui_b))
                 {
-                    Task.Run(() => DisplayMapItems.AddAllTracksToMap());
+                    _ = DisplayMapItems.AddAllTracksToMapAsync();
                 }
 
                 mapControl.Info += MapOnInfo;
@@ -233,7 +233,7 @@ namespace hajk.Fragments
                     p.Description = newDescription;
 
                 var r = await POIDatabase.SavePOIAsync(p);
-                DisplayMapItems.AddPOIToMap();
+                await DisplayMapItems.AddPOIToMapAsync();
             }
             catch (Exception ex)
             {
@@ -307,7 +307,7 @@ namespace hajk.Fragments
                             };
 
                             var r = await POIDatabase.SavePOIAsync(p);
-                            DisplayMapItems.AddPOIToMap();
+                            await DisplayMapItems.AddPOIToMapAsync();
                         }
 
                         return;
@@ -345,13 +345,13 @@ namespace hajk.Fragments
                             CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLontoUTM(lonLat.lat, lonLat.lon);
                             text += ($"\nUTM: {utm?.LongZone}{utm?.LatZone} {utm?.Easting.ToString("0")} E {utm?.Northing.ToString("0")} N");
 
-                            Show_Dialog msg = new(Platform.CurrentActivity);
-                            var result = await msg.ShowDialog("Delete POI?", text, Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.YES, Show_Dialog.MessageResult.NO);
-                            if (result == Show_Dialog.MessageResult.YES)
+                            MessageDialog msg = new(Platform.CurrentActivity);
+                            var result = await msg.ShowAsync("Delete POI?", text, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
+                            if (result == MessageDialog.MessageResult.Yes)
                             {
                                 Serilog.Log.Debug($"Deleting {poiId} from POI DB and MemoryLayer");
                                 var r = await POIDatabase.DeletePOIAsync((int)poiId);
-                                DisplayMapItems.AddPOIToMap();
+                                await DisplayMapItems.AddPOIToMapAsync();
                             }
                         });
                     }
@@ -413,7 +413,7 @@ namespace hajk.Fragments
                                         if (changed)
                                         {
                                             _ = await POIDatabase.SavePOIAsync(current);
-                                            DisplayMapItems.AddPOIToMap();
+                                            await DisplayMapItems.AddPOIToMapAsync();
                                         }
                                     }
                                 }

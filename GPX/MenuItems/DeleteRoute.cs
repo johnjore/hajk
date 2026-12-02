@@ -16,8 +16,8 @@ namespace hajk.GPX
         {
             Log.Information($"Delete route '{vh.Name.Text}'");
 
-            Show_Dialog msg1 = new(Platform.CurrentActivity);
-            if (await msg1.ShowDialog($"Delete", $"Delete '{vh.Name.Text}' ?", Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.YES, Show_Dialog.MessageResult.NO) == Show_Dialog.MessageResult.YES)
+            MessageDialog msg1 = new(Platform.CurrentActivity);
+            if (await msg1.ShowAsync($"Delete", $"Delete '{vh.Name.Text}' ?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No) == MessageDialog.MessageResult.Yes)
             {
                 //Get the GPX information
                 var route_to_delete = RouteDatabase.GetRouteTrackAsync(vh.Id).Result;
@@ -75,8 +75,8 @@ namespace hajk.GPX
                 await RouteDatabase.DeleteRouteTrackAsync(vh.Id);
 
                 //Remove from GUI
-                Adapter.GpxAdapter.mGpxData.RemoveAt(vh.AdapterPosition);
-                Fragment_gpx.mAdapter.NotifyDataSetChanged();
+                Fragment_gpx.mAdapter?.Data.RemoveAt(vh.AdapterPosition);
+                Fragment_gpx.mAdapter?.NotifyDataSetChanged();
             }
         }
     }

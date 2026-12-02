@@ -256,8 +256,8 @@ namespace hajk
                 {
                     if (Platform.CurrentActivity != null)
                     {
-                        Show_Dialog? msg = new(Platform.CurrentActivity);
-                        _ = msg.ShowDialog("Failed", "Could not create backup", Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.NONE, Show_Dialog.MessageResult.OK);
+                        MessageDialog msg = new(Platform.CurrentActivity);
+                        _ = msg.ShowAsync("Failed", "Could not create backup", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.None, MessageDialog.MessageResult.Ok);
                         return false;
                     }
                 }

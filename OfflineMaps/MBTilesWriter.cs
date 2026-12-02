@@ -139,8 +139,8 @@ namespace hajk
 
                 await MainThread.InvokeOnMainThreadAsync(async () =>
                 {
-                    Show_Dialog msg = new Show_Dialog(Platform.CurrentActivity);
-                    await msg.ShowDialog(TileCache.GetString(Resource.String.Done), TileCache.GetString(Resource.String.MapTilesImported), Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.NONE, Show_Dialog.MessageResult.OK);
+                    MessageDialog msg = new MessageDialog(Platform.CurrentActivity);
+                    await msg.ShowAsync(TileCache.GetString(Resource.String.Done), TileCache.GetString(Resource.String.MapTilesImported), Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.None, MessageDialog.MessageResult.Ok);
                 });
             }
             catch (Exception ex)

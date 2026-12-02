@@ -9,112 +9,109 @@ using Mapsui.Layers;
 using Mapsui.Nts;
 using Mapsui.Nts.Extensions;
 using Mapsui.Projections;
+using Mapsui.Rendering.Skia;
 using Mapsui.Styles;
 using NetTopologySuite.Geometries;
 using SharpGPX;
+using SharpGPX.GPX1_1;
 
 namespace hajk
 {
     /// <summary>
     /// Static utility class for displaying POIs, routes, and tracks on the map.
     /// </summary>
-    internal class DisplayMapItems
+    internal static class DisplayMapItems
     {
+        //Workaround for https://github.com/Mapsui/Mapsui/issues/3048: the extent must be at least this big
+        private const double MinimumExtentMeters = 1500;
+        private const int ThumbnailViewportHeight = 1000;
+        private const int LayerBusyPollMilliseconds = 10;
+        private static readonly TimeSpan LayerBusyTimeout = TimeSpan.FromSeconds(10);
+
+        //Map resolution limits for when the route and track symbols are visible
+        private const float EndMarkerMaxVisible = 2.0f;
+        private const float WaypointMaxVisible = 1.5f;
+
         /// <summary>
         /// Adds POIs stored in the database to the map as a MemoryLayer.
         /// </summary>
-        public static void AddPOIToMap()
+        public static async Task AddPOIToMapAsync()
         {
             try
             {
-                List<GPXDataPOI> POIs = POIDatabase.GetAllPOIsAsync().Result;
-                if (POIs == null || POIs.Count == 0) return;
+                List<GPXDataPOI> pois = await POIDatabase.GetAllPOIsAsync();
 
-                var poiLayer = Fragment_map.map.Layers.FindLayer(Fragment_Preferences.Layer_Poi).FirstOrDefault();
-                if (poiLayer != null)
-                    Fragment_map.map.Layers.Remove(poiLayer);
+                //Remove the old layer first, or deleted POIs stay on the map when there are none left
+                foreach (ILayer layer in Fragment_map.map.Layers.FindLayer(Fragment_Preferences.Layer_Poi).ToList())
+                {
+                    Fragment_map.map.Layers.Remove(layer);
+                }
 
-                var POILayer = new MemoryLayer
+                if (pois.Count == 0)
+                {
+                    return;
+                }
+
+                var poiLayer = new MemoryLayer
                 {
                     Name = Fragment_Preferences.Layer_Poi,
                     Tag = Fragment_Preferences.Layer_Poi,
                     Enabled = true,
-                    Features = ConvertListToFeatures(POIs),
+                    Features = ConvertListToFeatures(pois),
                     Style = new SymbolStyle { Enabled = false },
                 };
 
-                foreach (ILayer layer in Fragment_map.map.Layers)
-                    while (layer.Busy) Thread.Sleep(1);
-
-                Fragment_map.map.Layers.Add(POILayer);
+                await WaitForLayersAsync();
+                Fragment_map.map.Layers.Add(poiLayer);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "DisplayMapItems - AddPOIToMap");
+                Serilog.Log.Error(ex, "DisplayMapItems - AddPOIToMapAsync");
             }
         }
 
         /// <summary>
         /// Adds a GPX route or track to the map, optionally updating UI and zooming.
         /// </summary>
-        public static void AddRouteTrackToMap(GPXDataRouteTrack routetrack, bool UpdateMenu, string? name, bool ZoomAndCenter)
+        public static void AddRouteTrackToMap(GPXDataRouteTrack routeTrack, bool updateMenu, string? name, bool zoomAndCenter)
         {
             try
             {
-                GpxClass? gpx = null;
-                var alreadyExists = Fragment_map.map.Layers.FirstOrDefault(x => x.Name == name);
+                bool alreadyOnMap = Fragment_map.map.Layers.Any(layer => layer.Name == name);
 
-                if (alreadyExists == null)
+                //The GPX is also needed to zoom, even if the layer is on the map already
+                if (!alreadyOnMap || zoomAndCenter)
                 {
-                    gpx = GPXOptimize.Optimize(GpxClass.FromXml(routetrack.GPX));
-                    Coordinate[]? coords = null;
-                    MemoryLayer? lineStringLayer = null;
+                    GpxClass? gpx = LoadOptimizedGpx(routeTrack);
 
-                    if (routetrack.GPXType == GPXType.Track)
+                    if (gpx != null && !alreadyOnMap)
                     {
-                        coords = gpx?.Tracks?.FirstOrDefault()?.trkseg?.FirstOrDefault()?.trkpt
-                            .Select(p => new Coordinate(SphericalMercator.FromLonLat((double)p.lon, (double)p.lat).ToCoordinate())).ToArray();
-                        lineStringLayer = CreateRouteandTrackLayer(coords, Mapsui.Styles.Color.Red, CreateStyle("Red"));
-                    }
-                    else if (routetrack.GPXType == GPXType.Route)
-                    {
-                        coords = gpx?.Routes?.FirstOrDefault()?.rtept
-                            .Select(p => new Coordinate(SphericalMercator.FromLonLat((double)p.lon, (double)p.lat).ToCoordinate())).ToArray();
-                        lineStringLayer = CreateRouteandTrackLayer(coords, Mapsui.Styles.Color.Blue, CreateStyle("Blue"));
-                    }
-                    else
-                    {
-                        Serilog.Log.Fatal($"GPXType not supported: {routetrack.GPXType}");
-                        return;
+                        MemoryLayer? layer = CreateLayer(gpx, routeTrack.GPXType);
+                        if (layer == null)
+                        {
+                            return;
+                        }
+
+                        layer.Enabled = true;
+                        layer.Tag = routeTrack.GPXType == GPXType.Route ? Fragment_Preferences.Layer_Route : Fragment_Preferences.Layer_Track;
+                        layer.Name = name ?? string.Empty;
+                        Fragment_map.map.Layers.Add(layer);
                     }
 
-                    if (lineStringLayer == null) return;
-
-                    lineStringLayer.Enabled = true;
-                    lineStringLayer.Tag = routetrack.GPXType == GPXType.Route ? Fragment_Preferences.Layer_Route : Fragment_Preferences.Layer_Track;
-                    lineStringLayer.Name = name ?? string.Empty;
-                    Fragment_map.map.Layers.Add(lineStringLayer);
-                }
-
-                if (ZoomAndCenter && gpx != null)
-                {
-                    var bounds = gpx.GetBounds();
-                    if (bounds?.maxlon != null && bounds?.minlat != null && bounds?.minlon != null && bounds?.maxlat != null)
+                    if (gpx != null && zoomAndCenter)
                     {
-                        var (min_x, min_y) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
-                        var (max_x, max_y) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
-                        Fragment_map.mapControl?.Map.Navigator.ZoomToBox(new MRect(min_x, min_y, max_x, max_y), MBoxFit.Fit);
+                        ZoomToGpx(gpx);
                     }
                 }
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "DisplayMapItems - AddRouteToMap()");
+                Serilog.Log.Error(ex, "DisplayMapItems - AddRouteTrackToMap()");
             }
 
             try
             {
-                if (UpdateMenu && Platform.CurrentActivity != null)
+                if (updateMenu && Platform.CurrentActivity != null)
                 {
                     var toolbar = Platform.CurrentActivity.FindViewById<AndroidX.AppCompat.Widget.Toolbar>(Resource.Id.toolbar);
                     toolbar?.Menu?.FindItem(Resource.Id.action_clearmap)?.SetEnabled(true);
@@ -122,193 +119,92 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "DisplayMapItems - AddRouteToMap() - Menu Update");
+                Serilog.Log.Error(ex, "DisplayMapItems - AddRouteTrackToMap() - Menu Update");
             }
         }
 
         /// <summary>
         /// Loads and displays all saved tracks on the map.
         /// </summary>
-        public static void AddAllTracksToMap()
+        public static async Task AddAllTracksToMapAsync()
         {
             try
             {
-                var tracks = RouteDatabase.GetTracksAsync()?.Result;
-                if (tracks == null || tracks.Count == 0) return;
+                List<GPXDataRouteTrack> tracks = await RouteDatabase.GetTracksAsync();
 
-                foreach (var track in tracks)
+                foreach (GPXDataRouteTrack track in tracks)
                 {
-                    string? layerName = track.Name + "|" + track.Id;
-                    AddRouteTrackToMap(track, false, layerName, false);
+                    AddRouteTrackToMap(track, false, $"{track.Name}|{track.Id}", false);
                 }
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "DisplayMapItems - AddTracksToMap()");
+                Serilog.Log.Error(ex, "DisplayMapItems - AddAllTracksToMapAsync()");
             }
         }
 
         /// <summary>
         /// Creates a map thumbnail for a given route or track.
         /// </summary>
-        public static string? CreateThumbnail(GPXType? gpxtype, GpxClass? gpx)
+        /// <returns>The thumbnail as a Base64 string, or <c>null</c> if it could not be created.</returns>
+        public static async Task<string?> CreateThumbnailAsync(GPXType? gpxType, GpxClass? gpx)
         {
+            if (gpx == null)
+            {
+                return null;
+            }
+
+            var hiddenLayers = new List<ILayer>();
+            MemoryLayer? routeLayer = null;
+
             try
             {
-                if (gpx == null) return null;
-
-                List<ILayer> enabledLayers = [];
-                foreach (var layer in Fragment_map.map.Layers)
+                //Only the tiles and the route or track are wanted in the thumbnail
+                foreach (ILayer layer in Fragment_map.map.Layers.ToList())
                 {
                     if (layer.Enabled && layer.Name != Fragment_Preferences.TileLayerName)
                     {
                         layer.Enabled = false;
-                        enabledLayers.Add(layer);
+                        hiddenLayers.Add(layer);
                     }
                 }
 
-                var gpxOptimized = GPXOptimize.Optimize(gpx);
-                Coordinate[]? coords = null;
-                MemoryLayer? lineStringLayer = null;
-
-                if (gpxtype == GPXType.Track)
+                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), gpxType);
+                if (routeLayer == null)
                 {
-                    coords = gpxOptimized?.Tracks?.FirstOrDefault()?.trkseg?.FirstOrDefault()?.trkpt
-                        .Select(p => new Coordinate(SphericalMercator.FromLonLat((double)p.lon, (double)p.lat).ToCoordinate())).ToArray();
-                    lineStringLayer = CreateRouteandTrackLayer(coords, Mapsui.Styles.Color.Red, CreateStyle("Red"));
-                }
-                else if (gpxtype == GPXType.Route)
-                {
-                    coords = gpxOptimized?.Routes?.FirstOrDefault()?.rtept
-                        .Select(p => new Coordinate(SphericalMercator.FromLonLat((double)p.lon, (double)p.lat).ToCoordinate())).ToArray();
-                    lineStringLayer = CreateRouteandTrackLayer(coords, Mapsui.Styles.Color.Blue, CreateStyle("Blue"));
-                }
-                else
-                {
-                    Serilog.Log.Fatal($"GPXType not supported: {gpxtype}");
                     return null;
                 }
 
-                if (lineStringLayer == null) return null;
+                routeLayer.Enabled = true;
+                Fragment_map.map.Layers.Add(routeLayer);
 
-                lineStringLayer.Enabled = true;
-                Fragment_map.map.Layers.Add(lineStringLayer);
-                string? imageBase64 = Import.CreateThumbprintMap(gpx);
-                Fragment_map.map.Layers.Remove(lineStringLayer);
-
-                foreach (var layer in enabledLayers)
-                    layer.Enabled = true;
-
-                return imageBase64;
+                return await RenderThumbnailAsync(gpx);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "DisplayMapItems - CreateThumbnail");
+                Serilog.Log.Error(ex, "DisplayMapItems - CreateThumbnailAsync");
                 return null;
             }
-        }
-
-        private static MemoryLayer? CreateRouteandTrackLayer(Coordinate[]? coords, Mapsui.Styles.Color sColor, IStyle? style = null)
-        {
-            if (coords == null || coords.Length < 1)
+            finally
             {
-                return null;
-            }
-
-            var features = new List<IFeature>();
-
-            try
-            {
-                //Lines between each waypoint
-                var geometryFactory = NetTopologySuite.NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
-                LineString? lineString = geometryFactory.CreateLineString(coords);
-
-                features.Add(new GeometryFeature { Geometry = lineString });
-
-                //End of route
-                var FeatureEnd = new GeometryFeature { Geometry = lineString.EndPoint };
-                FeatureEnd.Styles.Add(new SymbolStyle
+                //Always restore the map, even if rendering failed
+                if (routeLayer != null)
                 {
-                    SymbolScale = 1.5f,
-                    MaxVisible = 2.0f,
-                    MinVisible = 0.0f,
-                    RotateWithMap = true,
-                    SymbolType = SymbolType.Ellipse,
-                    Fill = new Mapsui.Styles.Brush { FillStyle = FillStyle.Cross, Color = Mapsui.Styles.Color.Red, Background = Mapsui.Styles.Color.Transparent },
-                    Outline = new Pen { Color = Mapsui.Styles.Color.Red, Width = 1.5f }
-                });
-                features.Add(FeatureEnd);
+                    Fragment_map.map.Layers.Remove(routeLayer);
+                }
 
-                //Start of route
-                var FeatureStart = new GeometryFeature { Geometry = lineString.StartPoint };
-                FeatureStart.Styles.Add(new SymbolStyle
+                foreach (ILayer layer in hiddenLayers)
                 {
-                    SymbolScale = 1.5f,
-                    MaxVisible = 2.0f,
-                    MinVisible = 0.0f,
-                    RotateWithMap = true,
-                    SymbolType = SymbolType.Ellipse,
-                    Fill = new Mapsui.Styles.Brush { FillStyle = FillStyle.Cross, Color = Mapsui.Styles.Color.Green, Background = Mapsui.Styles.Color.Transparent },
-                    Outline = new Pen { Color = Mapsui.Styles.Color.Green, Width = 1.5f }
-                });
-                features.Add(FeatureStart);
-
-                //Add arrow halfway between waypoints and highlight routing points
-                for (int i = 0; i < lineString.NumPoints - 1; i++)
-                {
-                    //End points for line
-                    GPXUtils.Position p1 = new(lineString.Coordinates[i].X, lineString.Coordinates[i].Y, 0, false, null);
-                    GPXUtils.Position p2 = new(lineString.Coordinates[i + 1].X, lineString.Coordinates[i + 1].Y, 0, false, null);
-
-                    //Quarter point on line for arrow
-                    MPoint p_quarter = Utils.Misc.CalculateQuarter(lineString.Coordinates[i].Y, lineString.Coordinates[i].X, lineString.Coordinates[i + 1].Y, lineString.Coordinates[i + 1].X);
-
-                    var FeatureArrow = new PointFeature(new MPoint(p_quarter));
-                    FeatureArrow.Styles.Add(new ImageStyle
-                    {
-                        Image = "embedded://hajk.Images.Arrow-up.png",
-                        SymbolScale = 0.3f,
-                        MaxVisible = 2.0f,
-                        MinVisible = 0.0f,
-                        RotateWithMap = true,
-                        SymbolRotation = new PositionHandler().CalculateProjectedBearing(p1, p2),
-                        Offset = new Offset(0, 0),
-                    });
-                    features.Add(FeatureArrow);
-
-                    //Waypoints
-                    var FeatureWaypoint = new GeometryFeature { Geometry = lineString.Coordinates[i].ToPoint() };
-                    FeatureWaypoint.Styles.Add(new SymbolStyle
-                    {
-                        SymbolScale = 0.7f,
-                        MaxVisible = 1.5f,
-                        MinVisible = 0.0f,
-                        RotateWithMap = true,
-                        SymbolRotation = 0,
-                        SymbolType = SymbolType.Ellipse,
-                        Fill = new Mapsui.Styles.Brush { FillStyle = FillStyle.Hollow, Color = Mapsui.Styles.Color.Transparent, Background = Mapsui.Styles.Color.Transparent },
-                        Outline = new Pen { Color = sColor, Width = 1.5f },
-                    });
-                    features.Add(FeatureWaypoint);
+                    layer.Enabled = true;
                 }
             }
-            catch (Exception ex)
-            {
-                Serilog.Log.Fatal(ex, $"DisplayMapItems - CreateRouteAndTrackLayer()");
-            }
-
-            return new MemoryLayer
-            {
-                Features = features,
-                Style = style
-            };
         }
 
         public static IStyle? CreateStyle(string? colour)
         {
             if (colour == null)
             {
-                Serilog.Log.Fatal("Do not call CreateStyle without a 'colour'");
+                Serilog.Log.Error("DisplayMapItems - Do not call CreateStyle without a 'colour'");
                 return null;
             }
 
@@ -325,32 +221,238 @@ namespace hajk
             };
         }
 
-        private static List<IFeature> ConvertListToFeatures(List<GPXDataPOI>? POIs)
+        /// <summary>
+        /// Zooms the map to the extent of a GPX, then renders the map to an image.
+        /// </summary>
+        private static async Task<string?> RenderThumbnailAsync(GpxClass gpx)
         {
-            if (POIs == null || POIs.Count == 0)
+            boundsType? bounds = gpx.GetBounds();
+            if (bounds == null)
+            {
+                Serilog.Log.Warning("DisplayMapItems - The GPX has no bounds, no thumbnail created");
+                return null;
+            }
+
+            int? widthPixels = Platform.CurrentActivity?.Resources?.DisplayMetrics?.WidthPixels;
+            if (widthPixels != null)
+            {
+                Fragment_map.mapControl?.Map.Navigator.SetViewport(new Viewport() { Width = widthPixels.Value, Height = ThumbnailViewportHeight });
+            }
+
+            var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
+            var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
+            (minX, maxX) = ExpandToMinimumExtent(minX, maxX);
+            (minY, maxY) = ExpandToMinimumExtent(minY, maxY);
+
+            Fragment_map.mapControl?.Map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
+            Fragment_map.mapControl?.Map.Navigator.RotateTo(0.0);
+
+            //Wait for the tiles
+            await WaitForLayersAsync();
+
+            var renderer = new MapRenderer();
+            using var bitmap = renderer.RenderToBitmapStream(Fragment_map.map);
+            bitmap.Position = 0;
+
+            return Convert.ToBase64String(bitmap.ToArray());
+        }
+
+        private static (double Min, double Max) ExpandToMinimumExtent(double min, double max)
+        {
+            double extent = Math.Abs(max - min);
+            if (extent >= MinimumExtentMeters)
+            {
+                return (min, max);
+            }
+
+            double adjustment = (MinimumExtentMeters - extent) / 2.0;
+
+            return min > max ? (min + adjustment, max - adjustment) : (min - adjustment, max + adjustment);
+        }
+
+        private static void ZoomToGpx(GpxClass gpx)
+        {
+            boundsType? bounds = gpx.GetBounds();
+            if (bounds == null)
+            {
+                return;
+            }
+
+            var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
+            var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
+            Fragment_map.mapControl?.Map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
+        }
+
+        /// <summary>
+        /// Waits until no layer is busy, for at most <see cref="LayerBusyTimeout"/>.
+        /// </summary>
+        private static async Task WaitForLayersAsync()
+        {
+            DateTime deadline = DateTime.UtcNow + LayerBusyTimeout;
+
+            foreach (ILayer layer in Fragment_map.map.Layers.ToList())
+            {
+                while (layer.Busy)
+                {
+                    if (DateTime.UtcNow > deadline)
+                    {
+                        Serilog.Log.Warning("DisplayMapItems - Layer '{Layer}' is still busy, continuing anyway", layer.Name);
+                        return;
+                    }
+
+                    await Task.Delay(LayerBusyPollMilliseconds);
+                }
+            }
+        }
+
+        private static GpxClass? LoadOptimizedGpx(GPXDataRouteTrack routeTrack)
+        {
+            if (string.IsNullOrEmpty(routeTrack.GPX))
+            {
+                Serilog.Log.Error("DisplayMapItems - Route or track {Id} has no GPX data", routeTrack.Id);
+                return null;
+            }
+
+            return GPXOptimize.Optimize(GpxClass.FromXml(routeTrack.GPX));
+        }
+
+        private static MemoryLayer? CreateLayer(GpxClass? gpx, GPXType? gpxType)
+        {
+            switch (gpxType)
+            {
+                case GPXType.Track:
+                    //All segments are drawn as one line
+                    Coordinate[]? trackCoordinates = gpx?.Tracks.FirstOrDefault()?.trkseg.SelectMany(segment => segment.trkpt).Select(ToMercator).ToArray();
+                    return CreateRouteTrackLayer(trackCoordinates, Mapsui.Styles.Color.Red, CreateStyle("Red"));
+                case GPXType.Route:
+                    Coordinate[]? routeCoordinates = gpx?.Routes.FirstOrDefault()?.rtept.Select(ToMercator).ToArray();
+                    return CreateRouteTrackLayer(routeCoordinates, Mapsui.Styles.Color.Blue, CreateStyle("Blue"));
+                default:
+                    Serilog.Log.Error("DisplayMapItems - GPXType not supported: {GpxType}", gpxType);
+                    return null;
+            }
+        }
+
+        private static Coordinate ToMercator(wptType point)
+        {
+            return new Coordinate(SphericalMercator.FromLonLat((double)point.lon, (double)point.lat).ToCoordinate());
+        }
+
+        private static MemoryLayer? CreateRouteTrackLayer(Coordinate[]? coords, Mapsui.Styles.Color color, IStyle? style = null)
+        {
+            if (coords == null || coords.Length < 1)
+            {
+                return null;
+            }
+
+            var features = new List<IFeature>();
+
+            try
+            {
+                //Lines between each waypoint
+                var geometryFactory = NetTopologySuite.NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
+                LineString lineString = geometryFactory.CreateLineString(coords);
+
+                features.Add(new GeometryFeature { Geometry = lineString });
+                features.Add(CreateEndMarker(lineString.EndPoint, Mapsui.Styles.Color.Red));
+                features.Add(CreateEndMarker(lineString.StartPoint, Mapsui.Styles.Color.Green));
+
+                //Add arrow halfway between waypoints and highlight routing points
+                var positionHandler = new PositionHandler();
+
+                for (int i = 0; i < coords.Length - 1; i++)
+                {
+                    Coordinate current = coords[i];
+                    Coordinate next = coords[i + 1];
+
+                    //End points for line
+                    GPXUtils.Position p1 = new(current.X, current.Y, 0, false, null);
+                    GPXUtils.Position p2 = new(next.X, next.Y, 0, false, null);
+
+                    //Quarter point on line for arrow
+                    MPoint quarter = Utils.Misc.CalculateQuarter(current.Y, current.X, next.Y, next.X);
+
+                    var arrow = new PointFeature(new MPoint(quarter));
+                    arrow.Styles.Add(new ImageStyle
+                    {
+                        Image = "embedded://hajk.Images.Arrow-up.png",
+                        SymbolScale = 0.3f,
+                        MaxVisible = EndMarkerMaxVisible,
+                        MinVisible = 0.0f,
+                        RotateWithMap = true,
+                        SymbolRotation = positionHandler.CalculateProjectedBearing(p1, p2),
+                        Offset = new Offset(0, 0),
+                    });
+                    features.Add(arrow);
+
+                    //Waypoints
+                    var waypoint = new GeometryFeature { Geometry = current.ToPoint() };
+                    waypoint.Styles.Add(new SymbolStyle
+                    {
+                        SymbolScale = 0.7f,
+                        MaxVisible = WaypointMaxVisible,
+                        MinVisible = 0.0f,
+                        RotateWithMap = true,
+                        SymbolRotation = 0,
+                        SymbolType = SymbolType.Ellipse,
+                        Fill = new Mapsui.Styles.Brush { FillStyle = FillStyle.Hollow, Color = Mapsui.Styles.Color.Transparent, Background = Mapsui.Styles.Color.Transparent },
+                        Outline = new Pen { Color = color, Width = 1.5f },
+                    });
+                    features.Add(waypoint);
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "DisplayMapItems - CreateRouteTrackLayer()");
+            }
+
+            return new MemoryLayer
+            {
+                Features = features,
+                Style = style
+            };
+        }
+
+        private static GeometryFeature CreateEndMarker(Geometry geometry, Mapsui.Styles.Color color)
+        {
+            var feature = new GeometryFeature { Geometry = geometry };
+            feature.Styles.Add(new SymbolStyle
+            {
+                SymbolScale = 1.5f,
+                MaxVisible = EndMarkerMaxVisible,
+                MinVisible = 0.0f,
+                RotateWithMap = true,
+                SymbolType = SymbolType.Ellipse,
+                Fill = new Mapsui.Styles.Brush { FillStyle = FillStyle.Cross, Color = color, Background = Mapsui.Styles.Color.Transparent },
+                Outline = new Pen { Color = color, Width = 1.5f }
+            });
+
+            return feature;
+        }
+
+        private static List<IFeature> ConvertListToFeatures(List<GPXDataPOI>? pois)
+        {
+            if (pois == null || pois.Count == 0)
             {
                 return [];
             }
 
             var features = new List<IFeature>();
 
-            foreach (GPXDataPOI POI in POIs)
+            foreach (GPXDataPOI poi in pois)
             {
-                var mpoint = SphericalMercator.FromLonLat((double)POI.Lon, (double)POI.Lat).ToMPoint();
+                var mpoint = SphericalMercator.FromLonLat((double)poi.Lon, (double)poi.Lat).ToMPoint();
                 var feature = new PointFeature(mpoint);
-                feature["name"] = POI.Name;
-                feature["description"] = POI.Description;
-                feature["id"] = POI.Id;
+                feature["name"] = poi.Name;
+                feature["description"] = poi.Description;
+                feature["id"] = poi.Id;
 
-                //Icon
-                string icon = POISymbols.GetIcon(POI.Symbol);
-
-                //Style
+                //Icon and style
                 feature.Styles.Add(new ImageStyle
                 {
                     SymbolScale = 1.0f,
                     RotateWithMap = true,
-                    Image = "embedded://" + icon,
+                    Image = "embedded://" + POISymbols.GetIcon(poi.Symbol),
                     MaxVisible = 30.0f,
                     MinVisible = 0.0f,
                 });

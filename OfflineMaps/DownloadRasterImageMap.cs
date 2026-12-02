@@ -15,7 +15,7 @@ namespace hajk
     internal static class DownloadRasterImageMap
     {
         /// <summary>Id used when downloading tiles for a POI. These tiles are not linked to a GPX, so no reference is stored.</summary>
-        private const int PoiReferenceId = 999999;
+        internal const int PoiReferenceId = 999999;
 
         private const int MaxDownloadAttempts = 3;
         private const int RetryDelayMilliseconds = 1000;

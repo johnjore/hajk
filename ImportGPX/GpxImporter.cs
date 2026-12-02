@@ -1,0 +1,763 @@
+﻿using Android.Content;
+using Android.Widget;
+using AndroidX.Fragment.App;
+using GPXUtils;
+using hajk.Data;
+using hajk.Fragments;
+using hajk.Models;
+using Serilog;
+using SharpGPX;
+using SharpGPX.Extensions.Garmin;
+using SharpGPX.GPX1_1;
+using System.Globalization;
+using System.Xml;
+
+namespace hajk
+{
+    /// <summary>
+    /// Imports routes, tracks and POIs from GPX files, and keeps imported routes and tracks up to date
+    /// (elevation, offline maps, travel time, difficulty and thumbnail).
+    /// </summary>
+    public static class GpxImporter
+    {
+        private const string GpxNamespace10 = "http://www.topografix.com/GPX/1/0";
+        private const string GpxNamespace11 = "http://www.topografix.com/GPX/1/1";
+
+        //Elevation used for positions where the elevation is not known
+        private const double MissingElevation = -99999;
+
+        /// <summary>The distance and the positions of a route or track. Positions include the extra points added for the elevation lookup.</summary>
+        private sealed record ParsedRoute(float DistanceMeters, List<Position> Positions);
+
+        #region Entry points
+
+        /// <summary>
+        /// Asks for one or more GPX files, validates them, and imports the contents the user confirms.
+        /// </summary>
+        public static async Task ImportFromFilePickerAsync()
+        {
+            try
+            {
+                GpxClass? gpx = await PickGpxAsync();
+                if (gpx == null)
+                {
+                    return;
+                }
+
+                bool downloadOfflineMap = await AskAsync("Offline Map", "Download map for offline usage?");
+
+                //Importing is CPU heavy, so keep it off the UI thread
+                await Task.Run(() => ImportAsync(gpx, downloadOfflineMap));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "GpxImporter - ImportFromFilePickerAsync()");
+                ShowToast("Failed to import the GPX file");
+            }
+        }
+
+        /// <summary>
+        /// Imports the GPX file another app has asked us to open (a VIEW intent with a content:// address).
+        /// </summary>
+        public static async Task ImportFromIntentAsync(Intent? intent)
+        {
+            try
+            {
+                if (intent == null || intent.Action != Intent.ActionView || intent.Scheme != ContentResolver.SchemeContent ||
+                    intent.Type == null || intent.Data?.Path == null || string.IsNullOrEmpty(intent.DataString))
+                {
+                    return;
+                }
+
+                Android.Net.Uri uri = intent.Data;
+                Log.Debug("GpxImporter - Content intent detected: {Action} : {Data} : {Type} : {Path}", intent.Action, intent.DataString, intent.Type, uri.Path);
+
+                string? contents = await ReadContentAsync(uri);
+                if (string.IsNullOrEmpty(contents))
+                {
+                    Log.Error("GpxImporter - The content of '{Uri}' is empty or could not be read", uri);
+                    return;
+                }
+
+                string fileName = uri.LastPathSegment ?? "GPX file";
+                GpxClass? gpx = ParseGpx(contents);
+                if (gpx == null)
+                {
+                    await ShowMessageAsync($"'{fileName}'", "is not a valid GPX file. Unable to import file.");
+                    return;
+                }
+
+                if (!await ConfirmImportAsync(fileName, gpx))
+                {
+                    return;
+                }
+
+                bool downloadOfflineMap = await AskAsync("Offline Map", "Download map for offline usage?");
+                await Task.Run(() => ImportAsync(gpx, downloadOfflineMap));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "GpxImporter - ImportFromIntentAsync()");
+                ShowToast("Failed to import the GPX file");
+            }
+        }
+
+        #endregion
+
+        #region Reading and validating files
+
+        /// <summary>
+        /// Lets the user pick GPX files, and asks for each valid one whether to import it.
+        /// </summary>
+        /// <returns>The confirmed routes, tracks and POIs of all files, or <c>null</c> if there is nothing to import.</returns>
+        private static async Task<GpxClass?> PickGpxAsync()
+        {
+            var options = new PickOptions()
+            {
+                PickerTitle = "Select GPX file to import",
+                FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>
+                {
+                    { DevicePlatform.Android, new[] { "application/gpx", "application/gpx+xml", "application/octet-stream" } }
+                })
+            };
+
+            IEnumerable<FileResult>? files = await FilePicker.PickMultipleAsync(options);
+            if (files == null || !files.Any())
+            {
+                Log.Information("GpxImporter - No files selected");
+                return null;
+            }
+
+            var selected = new GpxClass();
+
+            foreach (FileResult file in files)
+            {
+                GpxClass? gpx = await ReadGpxAsync(file);
+                if (gpx == null)
+                {
+                    await ShowMessageAsync($"'{file.FileName}'", "is not a valid GPX file. Unable to import file.");
+                    continue;
+                }
+
+                if (await ConfirmImportAsync(file.FileName, gpx))
+                {
+                    Merge(selected, gpx);
+                }
+            }
+
+            //The user could have declined everything
+            return HasContent(selected) ? selected : null;
+        }
+
+        private static async Task<GpxClass?> ReadGpxAsync(FileResult file)
+        {
+            try
+            {
+                using Stream stream = await file.OpenReadAsync();
+                using var reader = new StreamReader(stream);
+                return ParseGpx(await reader.ReadToEndAsync());
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "GpxImporter - Failed to read '{FileName}'", file.FileName);
+                return null;
+            }
+        }
+
+        private static async Task<string?> ReadContentAsync(Android.Net.Uri uri)
+        {
+            Context context = Platform.CurrentActivity ?? Platform.AppContext;
+
+            using Stream? stream = context.ContentResolver?.OpenInputStream(uri);
+            if (stream == null)
+            {
+                return null;
+            }
+
+            using var reader = new StreamReader(stream);
+            return await reader.ReadToEndAsync();
+        }
+
+        /// <summary>
+        /// Parses the contents of a GPX file.
+        /// </summary>
+        /// <returns>The parsed file, or <c>null</c> if the contents are not a valid GPX file.</returns>
+        private static GpxClass? ParseGpx(string? contents)
+        {
+            if (string.IsNullOrWhiteSpace(contents) || !HasGpxNamespace(contents))
+            {
+                return null;
+            }
+
+            try
+            {
+                return GpxClass.FromXml(contents);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "GpxImporter - The contents have a GPX namespace, but could not be parsed");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Checks that the contents are XML with a GPX 1.0 or 1.1 root element, without building a document.
+        /// </summary>
+        private static bool HasGpxNamespace(string contents)
+        {
+            try
+            {
+                var settings = new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null,
+                };
+
+                using var stringReader = new StringReader(contents);
+                using XmlReader reader = XmlReader.Create(stringReader, settings);
+
+                return reader.MoveToContent() == XmlNodeType.Element && reader.NamespaceURI is GpxNamespace10 or GpxNamespace11;
+            }
+            catch (XmlException ex)
+            {
+                Log.Debug(ex, "GpxImporter - The contents are not valid XML");
+                return false;
+            }
+        }
+
+        private static void Merge(GpxClass target, GpxClass source)
+        {
+            foreach (rteType route in source.Routes)
+            {
+                target.Routes.Add(route);
+            }
+
+            foreach (trkType track in source.Tracks)
+            {
+                target.Tracks.Add(track);
+            }
+
+            foreach (wptType waypoint in source.Waypoints)
+            {
+                target.Waypoints.Add(waypoint);
+            }
+        }
+
+        private static bool HasContent(GpxClass gpx)
+        {
+            return gpx.Routes.Count > 0 || gpx.Tracks.Count > 0 || gpx.Waypoints.Count > 0;
+        }
+
+        private static string DescribeContents(GpxClass gpx)
+        {
+            string routes = gpx.Routes.Count == 1 ? "route" : "routes";
+            string tracks = gpx.Tracks.Count == 1 ? "track" : "tracks";
+            string pois = gpx.Waypoints.Count == 1 ? "POI" : "POIs";
+
+            return $"Found {gpx.Routes.Count} {routes}, {gpx.Tracks.Count} {tracks} and {gpx.Waypoints.Count} {pois}. Import?";
+        }
+
+        #endregion
+
+        #region Dialogs and messages
+
+        private static Task<bool> ConfirmImportAsync(string fileName, GpxClass gpx)
+        {
+            return AskAsync($"'{fileName}'", DescribeContents(gpx));
+        }
+
+        private static async Task<bool> AskAsync(string title, string message)
+        {
+            //Always use the current activity, a cached one could be finishing
+            var dialog = new MessageDialog(Platform.CurrentActivity);
+            MessageDialog.MessageResult result = await dialog.ShowAsync(title, message, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
+
+            return result == MessageDialog.MessageResult.Yes;
+        }
+
+        private static Task<MessageDialog.MessageResult> ShowMessageAsync(string title, string message)
+        {
+            var dialog = new MessageDialog(Platform.CurrentActivity);
+            return dialog.ShowAsync(title, message, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Ok);
+        }
+
+        //Can be called from any thread
+        private static void ShowToast(string message)
+        {
+            MainThread.BeginInvokeOnMainThread(() => Toast.MakeText(Platform.AppContext, message, ToastLength.Short)?.Show());
+        }
+
+        #endregion
+
+        #region Importing
+
+        /// <summary>
+        /// Imports every route, track and POI in the GPX.
+        /// </summary>
+        private static async Task ImportAsync(GpxClass gpx, bool downloadOfflineMap)
+        {
+            try
+            {
+                foreach (rteType route in gpx.Routes)
+                {
+                    await ImportItemAsync(route.name, () => AddRouteAsync(route, downloadOfflineMap));
+                }
+
+                foreach (trkType track in gpx.Tracks)
+                {
+                    await ImportItemAsync(track.name, () => AddTrackAsync(track, downloadOfflineMap));
+                }
+
+                int failedPois = 0;
+                foreach (wptType waypoint in gpx.Waypoints)
+                {
+                    if (!await AddWayPointAsync(waypoint, downloadOfflineMap))
+                    {
+                        failedPois++;
+                    }
+                }
+
+                if (failedPois > 0)
+                {
+                    ShowToast($"Failed to import {failedPois} of {gpx.Waypoints.Count} POIs");
+                }
+
+                //Display imported POIs, regardless of settings. Importing with nothing visible will confuse users
+                if (gpx.Waypoints.Count > failedPois)
+                {
+                    await DisplayMapItems.AddPOIToMapAsync();
+                }
+
+                Log.Information("GpxImporter - Done importing all items in the GPX file");
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "GpxImporter - ImportAsync()");
+                ShowToast("Failed to import the GPX file");
+            }
+        }
+
+        private static async Task ImportItemAsync(string? name, Func<Task<bool>> import)
+        {
+            Log.Information("GpxImporter - Importing '{Name}'", name);
+
+            if (await import())
+            {
+                Log.Information("GpxImporter - Done importing '{Name}'", name);
+                ShowToast($"Imported '{name}'");
+            }
+            else
+            {
+                ShowToast($"Failed to import '{name}'");
+            }
+        }
+
+        private static async Task<bool> AddWayPointAsync(wptType waypoint, bool downloadOfflineMap)
+        {
+            try
+            {
+                var poi = new GPXDataPOI()
+                {
+                    Name = waypoint.name,
+                    Description = Utilities.HtmlUtils.StripHtml(waypoint.desc),
+                    Symbol = waypoint.sym,
+                    Lat = waypoint.lat,
+                    Lon = waypoint.lon,
+                };
+                await POIDatabase.SavePOIAsync(poi);
+
+                if (downloadOfflineMap)
+                {
+                    var bounds = new boundsType()
+                    {
+                        minlat = poi.Lat,
+                        maxlat = poi.Lat,
+                        minlon = poi.Lon,
+                        maxlon = poi.Lon,
+                    };
+                    await DownloadRasterImageMap.DownloadMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId);
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "GpxImporter - Failed to import POI '{Name}'", waypoint.name);
+                return false;
+            }
+        }
+
+        private static async Task<bool> AddRouteAsync(rteType route, bool downloadOfflineMap)
+        {
+            try
+            {
+                //Extract the positions, and add more where the distance between two is too great for the elevation lookup
+                ParsedRoute? parsed = Measure(GetRoutePositions(route), densify: true);
+                if (parsed == null)
+                {
+                    return false;
+                }
+
+                //Rebuild the route from the positions, as it might contain extensions
+                route.rtept.Clear();
+                foreach (Position position in parsed.Positions)
+                {
+                    route.rtept.Add(ToWaypoint(position));
+                }
+
+                GpxClass gpx = CreateGpx(route.name, route.desc);
+                gpx.Routes.Add(route);
+
+                return await SaveNewAsync(GPXType.Route, route.name, route.desc, gpx, parsed, downloadOfflineMap);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "GpxImporter - Failed to import route '{Name}'", route.name);
+                return false;
+            }
+        }
+
+        private static async Task<bool> AddTrackAsync(trkType track, bool downloadOfflineMap)
+        {
+            try
+            {
+                //All segments are merged into one
+                List<Position> positions = track.trkseg.SelectMany(segment => segment.trkpt).Select(ToPosition).ToList();
+
+                //Recorded tracks already have elevation data, so no extra points are needed to look it up
+                bool hasElevation = positions.Count > 0 && positions.All(position => position.ElevationSpecified);
+
+                ParsedRoute? parsed = Measure(positions, densify: !hasElevation);
+                if (parsed == null)
+                {
+                    return false;
+                }
+
+                //Rebuild the track as a single segment, as it might contain extensions
+                while (track.trkseg.Count > 1)
+                {
+                    track.trkseg.RemoveAt(track.trkseg.Count - 1);
+                }
+
+                track.trkseg[0].trkpt.Clear();
+                foreach (Position position in parsed.Positions)
+                {
+                    track.trkseg[0].trkpt.Add(ToWaypoint(position));
+                }
+
+                GpxClass gpx = CreateGpx(track.name, track.desc);
+                gpx.Tracks.Add(track);
+
+                return await SaveNewAsync(GPXType.Track, track.name, track.desc, gpx, parsed, downloadOfflineMap);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "GpxImporter - Failed to import track '{Name}'", track.name);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Saves a new route or track. Ascent/descent, map and thumbnail are added by <see cref="UpdateRouteTrackAsync"/>.
+        /// </summary>
+        private static async Task<bool> SaveNewAsync(GPXType type, string? name, string? description, GpxClass gpx, ParsedRoute parsed, bool downloadOfflineMap)
+        {
+            var record = new GPXDataRouteTrack()
+            {
+                GPXType = type,
+                Name = name,
+                Distance = parsed.DistanceMeters / 1000,
+                Ascent = 0,
+                Descent = 0,
+                Description = description,
+                GPX = gpx.ToXml(),
+                GPXStartLocation = FormatLocation(parsed.Positions[0]),
+            };
+            record.Id = await RouteDatabase.SaveRouteTrackAsync(record);
+
+            //The route or track is saved, so a failed download does not fail the import. The user is told about it there
+            if (downloadOfflineMap)
+            {
+                await UpdateRouteTrackAsync(record.Id);
+            }
+
+            RefreshList(type);
+
+            return true;
+        }
+
+        private static GpxClass CreateGpx(string? name, string? description)
+        {
+            return new GpxClass()
+            {
+                Metadata = new metadataType()
+                {
+                    name = name,
+                    desc = description,
+                },
+            };
+        }
+
+        #endregion
+
+        #region Updating
+
+        /// <summary>
+        /// Downloads the elevation data and map tiles for a route or track, and updates its ascent, descent, travel time,
+        /// difficulty and thumbnail. The elevation of a track is only looked up if the track does not have it already.
+        /// </summary>
+        /// <returns><c>true</c> if the route or track was updated.</returns>
+        public static async Task<bool> UpdateRouteTrackAsync(int id)
+        {
+            GPXDataRouteTrack? record = null;
+
+            try
+            {
+                record = await RouteDatabase.GetRouteTrackAsync(id);
+                if (record?.GPX == null)
+                {
+                    Log.Error("GpxImporter - Route or track {Id} does not exist, or has no GPX data", id);
+                    ShowToast("Unable to update, the route or track was not found");
+                    return false;
+                }
+
+                GpxClass gpx = GpxClass.FromXml(record.GPX);
+
+                boundsType? bounds = gpx.GetBounds();
+                if (bounds == null)
+                {
+                    Log.Error("GpxImporter - Unable to get the bounds of route or track {Id}", id);
+                    ShowToast($"Unable to update '{record.Name}'");
+                    return false;
+                }
+
+                //Get tiles (elevation and map)
+                bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
+                if (lookupElevation && !await Elevation.DownloadElevationData(gpx))
+                {
+                    Log.Warning("GpxImporter - Not all elevation data was downloaded for route or track {Id}", id);
+                }
+
+                await DownloadRasterImageMap.DownloadMapAsync(bounds, id);
+
+                //Update with elevation data
+                GPXDataRouteTrack current = record;
+                if (!await Task.Run(() => UpdateElevation(current, gpx, lookupElevation)))
+                {
+                    ShowToast($"Unable to update '{record.Name}'");
+                    return false;
+                }
+
+                //Naismith travel time
+                (int travelHours, int travelMinutes) = Naismith.CalculateTime(record.Distance, Fragment_Preferences.naismith_speed_kmh, record.Ascent, record.Descent);
+                record.NaismithTravelTime = $"{travelHours:D2}:{travelMinutes:D2}";
+
+                //Shenandoah's hiking difficulty
+                record.ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(record.Distance, record.Ascent);
+
+                record.GPX = gpx.ToXml();
+
+                //Save now, creating the thumbnail is the part most likely to fail
+                await RouteDatabase.SaveRouteTrackAsync(record);
+
+                ShowToast("Creating new overview image");
+                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, gpx);
+                if (thumbnail != null)
+                {
+                    record.ImageBase64String = thumbnail;
+                    await RouteDatabase.SaveRouteTrackAsync(record);
+                }
+
+                ShowToast($"Finished downloads for '{record.Name}'");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "GpxImporter - Failed to update route or track {Id}", id);
+                ShowToast($"Failed to update '{record?.Name}'");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Routes never have elevation data, so it is always looked up. A track is only looked up if one or more points have no elevation.
+        /// </summary>
+        private static bool NeedsElevationLookup(GPXType type, GpxClass gpx)
+        {
+            if (type != GPXType.Track)
+            {
+                return true;
+            }
+
+            List<wptType> points = gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).ToList();
+            return points.Count == 0 || points.Any(point => !point.eleSpecified);
+        }
+
+        /// <summary>
+        /// Looks up the elevation data (if needed), and calculates the ascent and descent from the result.
+        /// </summary>
+        private static bool UpdateElevation(GPXDataRouteTrack record, GpxClass gpx, bool lookupElevation)
+        {
+            switch (record.GPXType)
+            {
+                case GPXType.Route:
+                    {
+                        rteType? route = gpx.Routes.FirstOrDefault();
+                        rteType? updated = lookupElevation ? Elevation.LookupElevationData(route) : route;
+                        if (updated == null)
+                        {
+                            Log.Error("GpxImporter - Route {Id} has no route to update", record.Id);
+                            return false;
+                        }
+
+                        gpx.Routes.Clear();
+                        gpx.Routes.Add(updated);
+                        (record.Ascent, record.Descent) = Elevation.CalculateAscentDescent(updated);
+                        return true;
+                    }
+
+                case GPXType.Track:
+                    {
+                        trkType? track = gpx.Tracks.FirstOrDefault();
+                        trkType? updated = lookupElevation ? Elevation.LookupElevationData(track) : track;
+                        if (updated == null)
+                        {
+                            Log.Error("GpxImporter - Track {Id} has no track to update", record.Id);
+                            return false;
+                        }
+
+                        gpx.Tracks.Clear();
+                        gpx.Tracks.Add(updated);
+                        (record.Ascent, record.Descent) = Elevation.CalculateAscentDescent(updated);
+                        return true;
+                    }
+
+                default:
+                    Log.Error("GpxImporter - Unknown and unhandled GPXType {GpxType}", record.GPXType);
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Shows the new route or track in the list, if it is displayed.
+        /// </summary>
+        private static void RefreshList(GPXType type)
+        {
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                var activity = Platform.CurrentActivity as FragmentActivity;
+                if (activity?.SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_GPX) != null && Fragment_gpx.GPXDisplay == type)
+                {
+                    Fragment_gpx.mAdapter?.UpdateItems(type);
+                }
+            });
+        }
+
+        #endregion
+
+        #region Positions
+
+        /// <summary>
+        /// Calculates the distance of the positions, and optionally adds extra positions to legs that are longer than the elevation lookup distance.
+        /// </summary>
+        /// <returns>The result, or <c>null</c> if there are too few positions or they have no distance.</returns>
+        private static ParsedRoute? Measure(List<Position>? positions, bool densify)
+        {
+            if (positions == null || positions.Count <= 1)
+            {
+                Log.Information("GpxImporter - Unable to extract positions, there are none or only one");
+                return null;
+            }
+
+            var positionHandler = new PositionHandler();
+            double maxDistance = Fragment_Preferences.ElevationDistanceLookup; //Divvy up the leg in sections
+            float distanceMeters = 0.0f;
+            var result = new List<Position>(positions.Count);
+
+            for (int i = 1; i < positions.Count; i++)
+            {
+                Position p1 = positions[i - 1];
+                Position p2 = positions[i];
+
+                //Add elements 0 to n-1
+                result.Add(p1);
+
+                float legMeters = (float)positionHandler.CalculateDistance(p1, p2, DistanceType.Meters);
+                distanceMeters += legMeters;
+
+                if (densify && maxDistance > 0 && legMeters > maxDistance)
+                {
+                    int chunks = (int)Math.Ceiling(legMeters / maxDistance);
+
+                    for (int j = 1; j < chunks; j++)
+                    {
+                        var p3 = Utils.Misc.CalculateNofM(p1, p2, legMeters, (double)legMeters / chunks * j);
+                        result.Add(new Position(p3.X, p3.Y, MissingElevation, false, null));
+                    }
+                }
+            }
+
+            //Add last item
+            result.Add(positions[^1]);
+
+            if (distanceMeters <= 0.0f)
+            {
+                Log.Information("GpxImporter - The distance is 0m");
+                return null;
+            }
+
+            return new ParsedRoute(distanceMeters, result);
+        }
+
+        /// <summary>
+        /// Gets the positions of a route, including the shaping points in Garmin extensions.
+        /// </summary>
+        private static List<Position> GetRoutePositions(rteType route)
+        {
+            var positions = new List<Position>();
+
+            foreach (wptType point in route.rtept)
+            {
+                positions.Add(ToPosition(point));
+
+                RoutePointExtension? extension = point.extensions?.Get<RoutePointExtension>();
+                if (extension?.rpt == null)
+                {
+                    continue;
+                }
+
+                Log.Debug("GpxImporter - Route '{Name}' has Garmin extension. Adding additional route points", route.name);
+
+                foreach (var shapingPoint in extension.rpt)
+                {
+                    positions.Add(new Position((double)shapingPoint.lat, (double)shapingPoint.lon, 0, false, null));
+                }
+            }
+
+            return positions;
+        }
+
+        private static Position ToPosition(wptType point)
+        {
+            return new Position((double)point.lat, (double)point.lon, (double)point.ele, point.eleSpecified, null);
+        }
+
+        private static wptType ToWaypoint(Position position)
+        {
+            return new wptType()
+            {
+                lat = (decimal)position.Latitude,
+                lon = (decimal)position.Longitude,
+                ele = (decimal)position.Elevation,
+                eleSpecified = position.ElevationSpecified,
+            };
+        }
+
+        private static string FormatLocation(Position position)
+        {
+            return $"{position.Latitude.ToString(CultureInfo.InvariantCulture)},{position.Longitude.ToString(CultureInfo.InvariantCulture)}";
+        }
+
+        #endregion
+    }
+}

@@ -134,8 +134,8 @@ namespace hajk
                     case TileServerStatus.TokenRequired:
                         await MainThread.InvokeOnMainThreadAsync(async () =>
                         {
-                            Show_Dialog dialog = new Show_Dialog(Platform.CurrentActivity);
-                            await dialog.ShowDialog("Token Required", $"{lookup.SourceName} requires the token to be set", Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.CANCEL, Show_Dialog.MessageResult.NONE);
+                            MessageDialog dialog = new MessageDialog(Platform.CurrentActivity);
+                            await dialog.ShowAsync("Token Required", $"{lookup.SourceName} requires the token to be set", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Cancel, MessageDialog.MessageResult.None);
                         });
                         break;
 

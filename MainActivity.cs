@@ -304,7 +304,7 @@ namespace hajk
 
                     if (POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult() > 0)
                     {
-                        DisplayMapItems.AddPOIToMap();
+                        _ = DisplayMapItems.AddPOIToMapAsync();
                     }
                     else
                     {
@@ -376,7 +376,7 @@ namespace hajk
             Log.Information($"OnStart()");
 
             //Check if passed GPX file as intent
-            Import.GPXImportfromIntent(Intent);
+            _ = GpxImporter.ImportFromIntentAsync(Intent);
 
             base.OnStart();
         }
@@ -475,7 +475,7 @@ namespace hajk
             if (id == Resource.Id.nav_import)
             {
                 //Import GPX file (routes, tracks and POI), save to SQLite DB
-                Import.ImportGPX();
+                _ = GpxImporter.ImportFromFilePickerAsync();
             }
             else if (id == Resource.Id.nav_offlinemap)
             {

@@ -220,8 +220,8 @@ namespace hajk.Fragments
                         //Show we are done
                         if (Platform.CurrentActivity != null)
                         {
-                            Show_Dialog msg = new(Platform.CurrentActivity);
-                            msg.ShowDialog(Platform.CurrentActivity.GetString(Resource.String.Done), "Restore completed", Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.NONE, Show_Dialog.MessageResult.OK);
+                            MessageDialog msg = new(Platform.CurrentActivity);
+                            _ = msg.ShowAsync(Platform.CurrentActivity.GetString(Resource.String.Done), "Restore completed", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.None, MessageDialog.MessageResult.Ok);
                         }
                     }
                     catch (Exception ex)
@@ -363,7 +363,7 @@ namespace hajk.Fragments
                     ImportDB.Close();
 
                     //Show POI's on screen
-                    DisplayMapItems.AddPOIToMap();
+                    _ = DisplayMapItems.AddPOIToMapAsync();
                 }
             }
             catch (Exception ex)

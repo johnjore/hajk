@@ -84,7 +84,7 @@ namespace hajk.Utilities
                     {
                         Serilog.Log.Information($"Processing '{mGpxData[i].Name}'");
 
-                        if (await Import.UpdateRouteOrTrack(mGpxData[i].Id) == false)
+                        if (await GpxImporter.UpdateRouteTrackAsync(mGpxData[i].Id) == false)
                         {
                             Serilog.Log.Information($"Failed to update '{mGpxData[i].Name}'");
                             Toast.MakeText(Platform.AppContext, $"Failed to update '{mGpxData[i].Name}'", ToastLength.Short)?.Show();
@@ -112,7 +112,7 @@ namespace hajk.Utilities
                     {
                         Serilog.Log.Information($"Processing '{mGpxData[i].Name}'");
 
-                        if (await Import.UpdateRouteOrTrack(mGpxData[i].Id) == false)
+                        if (await GpxImporter.UpdateRouteTrackAsync(mGpxData[i].Id) == false)
                         {
                             Serilog.Log.Information($"Failed to update '{mGpxData[i].Name}'");
                             Toast.MakeText(Platform.AppContext, $"Failed to update '{mGpxData[i].Name}'", ToastLength.Short)?.Show();
@@ -151,7 +151,7 @@ namespace hajk.Utilities
                         var bounds = gpx.Waypoints.GetBounds();
 
                         //Get all missing tiles
-                        await DownloadRasterImageMap.DownloadMapAsync(bounds, 999999);
+                        await DownloadRasterImageMap.DownloadMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId);
                     }
                 });
             }

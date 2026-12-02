@@ -66,7 +66,7 @@ namespace hajk.GPX
             }
 
             Log.Debug($"Generate new thumbnail");
-            string? ImageBase64String = DisplayMapItems.CreateThumbnail(
+            string? ImageBase64String = await DisplayMapItems.CreateThumbnailAsync(
                 routeToReverse?.GPXType,
                 gpxToReverse
             );
@@ -91,8 +91,7 @@ namespace hajk.GPX
             });
 
             // Update UI: add the new route to the adapter and refresh the RecyclerView
-            Adapter.GpxAdapter.mGpxData?.Insert(routeToReverse);
-            Fragment_gpx.mAdapter?.NotifyDataSetChanged();
+            Fragment_gpx.mAdapter?.UpdateItems(routeToReverse.GPXType);
         }
     }
 }
