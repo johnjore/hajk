@@ -12,7 +12,6 @@ using Serilog;
 
 namespace hajk
 {
-    [Activity(Label = "preferences")]
     public class Fragment_Preferences : PreferenceFragmentCompat, ISharedPreferencesOnSharedPreferenceChangeListener
     {
         //Fragment names
@@ -27,31 +26,31 @@ namespace hajk
 
         //GeoTiff
         public const string COGGeoTiffServer = "https://s3.amazonaws.com/elevation-tiles-prod/v2/geotiff/"; //V2 of Cloud Optimized GeoTiff Server
-        public readonly static int Elevation_Tile_Zoom = 14;            //Best AWS bucket has
-        public readonly static double ElevationDistanceLookup = 90.0;   //Add additional waypoints every n meters
+        public static readonly int Elevation_Tile_Zoom = 14;            //Best AWS bucket has
+        public static readonly double ElevationDistanceLookup = 90.0;   //Add additional waypoints every n meters
 
         //Settings
-        public readonly static int freq_s = 5;                          //How often do we get/save current position for track recordings
-        public readonly static bool DrawTrackOnGui_b = true;            //Draw recorded track on screen, or not
-        public readonly static bool EnableOffRouteWarning = true;       //Enable warning if Off-Route
-        public readonly static int OffTrackDistanceWarning_m = 100;     //Warn if distance from route is greater than n meters
-        public readonly static int freq_OffRoute_s = 60;                //How often to check if OffRoute
-        public readonly static int OffRouteSnooze_m = 5;                //Default alarm snooze in minutes
-        public readonly static bool DrawPOIonGui_b = true;              //Draw POI on GUI at Startup
-        public readonly static bool DrawTracksOnGui_b = true;           //Draw Tracks on GUI at Startup
-        public readonly static bool DisableMapRotate_b = false;         //Disable Map Rotate. Lock North up
-        public readonly static int KeepNBackups = 10;                   //Backup copies to keep
-        public readonly static bool EnableBackupAtStartup = true;       //Enable backup when starting app (once per day)
-        public readonly static bool EnableWakeLock = true;              //Enable the usage of wakelock to get GPS data?
+        public static readonly int freq_s = 5;                          //How often do we get/save current position for track recordings
+        public static readonly bool DrawTrackOnGui_b = true;            //Draw recorded track on screen, or not
+        public static readonly bool EnableOffRouteWarning = true;       //Enable warning if Off-Route
+        public static readonly int OffTrackDistanceWarning_m = 100;     //Warn if distance from route is greater than n meters
+        public static readonly int freq_OffRoute_s = 60;                //How often to check if OffRoute
+        public static readonly int OffRouteSnooze_m = 5;                //Default alarm snooze in minutes
+        public static readonly bool DrawPOIonGui_b = true;              //Draw POI on GUI at Startup
+        public static readonly bool DrawTracksOnGui_b = true;           //Draw Tracks on GUI at Startup
+        public static readonly bool DisableMapRotate_b = false;         //Disable Map Rotate. Lock North up
+        public static readonly int KeepNBackups = 10;                   //Backup copies to keep
+        public static readonly bool EnableBackupAtStartup = true;       //Enable backup when starting app (once per day)
+        public static readonly bool EnableWakeLock = true;              //Enable the usage of wakelock to get GPS data?
         public const int WakeLockInterval = 300;                        //How long before each wakelock requests
 
         //GPX Routes / Tracks Sorting Values
-        public readonly static SortOrder GPXSortingOrder = SortOrder.Ascending; //Sort list in ascending or descending order
-        public readonly static string[] SortByOrder = [                //GPX Sorting Options - Do NOT change the order
+        public static readonly SortOrder GPXSortingOrder = SortOrder.Ascending; //Sort list in ascending or descending order
+        public static readonly string[] SortByOrder = [                //GPX Sorting Options - Do NOT change the order
             "Ascending",
             "Descending"];
-        public readonly static int GPXSortingChoice = 0;                //Default sorting option for GPX routes/tracks
-        public readonly static string[] SortByOptions = [               //GPX Sorting Options - Do NOT change the order
+        public static readonly int GPXSortingChoice = 0;                //Default sorting option for GPX routes/tracks
+        public static readonly string[] SortByOptions = [               //GPX Sorting Options - Do NOT change the order
             "Distance from here",
             "Date Added",
             "Name",
@@ -67,21 +66,20 @@ namespace hajk
         public const string logFile = "walkabout_.txt";                 //Log file
         public const string GeoTiffFolder = "GeoTiff";                  //Folder for all GeoTiff Files
         public const string TileLayerName = "OSM";                      //Name of Tilelayer
-        public readonly static string rootPath = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Personal);
-        public readonly static string LiveData = rootPath + "/" + "LiveData";   //Live Data
-        public readonly static string? DownloadFolder = Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryDownloads)?.AbsolutePath;
-        public readonly static string Backups = rootPath + "/" + "Backups";                 //Working folder Backups
-        public readonly static string MapFolder = LiveData + "/" + "MapTiles";              //Folder to store offline tiles (one file per MapSource)
-        public readonly static string CheckpointGPX = LiveData + "/" + "Checkpoint.gpx";    //Checkpoint file for GPX recordings
-        public readonly static string ShareFolder = Path.Combine(rootPath, "Sharing");      //Folder for sharing files - Cleaned up app at startup
+        public static readonly string rootPath = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Personal);
+        public static readonly string LiveData = rootPath + "/" + "LiveData";   //Live Data
+        public static readonly string Backups = rootPath + "/" + "Backups";                 //Working folder Backups
+        public static readonly string MapFolder = LiveData + "/" + "MapTiles";              //Folder to store offline tiles (one file per MapSource)
+        public static readonly string CheckpointGPX = LiveData + "/" + "Checkpoint.gpx";    //Checkpoint file for GPX recordings
+        public static readonly string ShareFolder = Path.Combine(rootPath, "Sharing");      //Folder for sharing files - Cleaned up app at startup
 
         public const int MinZoom = 0;                                   //MinZoom level to use
         public const int MaxZoom = 16;                                  //MaxZoom level to use
         public const int LocationTimer = 1000;                          //How often new LocationData is provided (ms)
         public const int LocationDistance = 0;                          //Minimum distance for new LocationData
-        public readonly static bool RecordingTrack = false;             //True when recording a Track
-        public readonly static bool TrackLocation = false;              //True when map is continiously moved to center on our location
-        public readonly static int OfflineMaxAge = 90;                  //Don't refresh tiles until this threashhold in days
+        public static readonly bool RecordingTrack = false;             //True when recording a Track
+        public static readonly bool TrackLocation = false;              //True when map is continiously moved to center on our location
+        public static readonly int OfflineMaxAge = 90;                  //Don't refresh tiles until this threashhold in days
         
         //Location Service
         public const int SERVICE_RUNNING_NOTIFICATION_ID = 11000;
@@ -97,7 +95,7 @@ namespace hajk
         //Tile / MapSources
         public const string TileBrowseSource = "OpenStreetMap";         //Default Tile Server
 
-        public static List<MapSource> MapSources = [
+        public static readonly List<MapSource> MapSources = [
             new MapSource("OpenStreetMap", @"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", ""),
             new MapSource("Mapbox", @"https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}?access_token=", "MapboxToken"),
             new MapSource("Thunderforest", @"https://tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=", "ThunderforestToken"),
@@ -115,36 +113,61 @@ namespace hajk
         public const decimal naismith_speed_kmh = 3.5M;                 //Walking speed in km/h
         public const decimal naismith_min_per_2hour = 15.0M;            //15min break every 2h
 
+        //Preferences that hold a server address or an access token: their value is not shown
+        //Resource ids are read when needed, not cached in a static field that is initialized with the constants above
+        private static int[] GetSensitiveKeyResources()
+        {
+            return
+            [
+                Resource.String.StadiaToken,
+                Resource.String.MapboxToken,
+                Resource.String.ThunderforestToken,
+                Resource.String.CustomServerURL,
+                Resource.String.CustomToken,
+            ];
+        }
+
         public override void OnCreatePreferences(Bundle? savedInstanceState, string? rootKey)
         {
             //Load Preference layout
             SetPreferencesFromResource(Resource.Xml.Preferences, rootKey);
 
             //Select Backup Folder
-            SetSummary((Preference)FindPreference(Platform.CurrentActivity?.GetString(Resource.String.BackupFolderKey)), SafServices.PrefKeySafFolderUri);
-            Preference? backupPref = (Preference)FindPreference(Platform.CurrentActivity?.GetString(Resource.String.BackupFolderKey));
-            backupPref.PreferenceClick += (sender, e) =>
+            Preference? backupPref = FindPreferenceByResource(Resource.String.BackupFolderKey);
+            SetSummary(backupPref, SafServices.PrefKeySafFolderUri);
+            if (backupPref != null)
             {
-                // Call SAF folder picker
-                SafServices.RequestFolderSelection(Platform.CurrentActivity);
-            };
+                backupPref.PreferenceClick += (sender, e) =>
+                {
+                    // Call SAF folder picker
+                    if (Platform.CurrentActivity != null)
+                    {
+                        SafServices.RequestFolderSelection(Platform.CurrentActivity);
+                    }
+                };
+            }
 
             //Populate the ListPreference's
-            CreateArrayList((ListPreference)FindPreference(Platform.CurrentActivity?.GetString(Resource.String.OSM_Browse_Source)));
+            CreateArrayList(FindPreferenceByResource(Resource.String.OSM_Browse_Source) as ListPreference);
 
             //Set Summary to "Not Set" or "Hidden" for sensitive fields
-            SetSummary((EditTextPreference)FindPreference(Platform.CurrentActivity?.GetString(Resource.String.StadiaToken)));
-            SetSummary((EditTextPreference)FindPreference(Platform.CurrentActivity?.GetString(Resource.String.MapboxToken)));
-            SetSummary((EditTextPreference)FindPreference(Platform.CurrentActivity?.GetString(Resource.String.ThunderforestToken)));
-            SetSummary((EditTextPreference)FindPreference(Platform.CurrentActivity?.GetString(Resource.String.CustomServerURL)));
-            SetSummary((EditTextPreference)FindPreference(Platform.CurrentActivity?.GetString(Resource.String.CustomToken)));
+            foreach (int keyResource in GetSensitiveKeyResources())
+            {
+                SetSummary(FindPreferenceByResource(keyResource) as EditTextPreference);
+            }
 
             //Hide FloatingActionButton
-            Platform.CurrentActivity.FindViewById<FloatingActionButton>(Resource.Id.fabCompass).Visibility = ViewStates.Invisible;
-            Platform.CurrentActivity.FindViewById<FloatingActionButton>(Resource.Id.fabCamera).Visibility = ViewStates.Invisible;
+            SetFloatingActionButtonsVisibility(ViewStates.Invisible);
 
             //Create callback for when a setting is changed
             PreferenceManager.GetDefaultSharedPreferences(Platform.AppContext)?.RegisterOnSharedPreferenceChangeListener(this);
+        }
+
+        private Preference? FindPreferenceByResource(int keyResource)
+        {
+            string? key = Context?.GetString(keyResource);
+
+            return string.IsNullOrEmpty(key) ? null : FindPreference(key);
         }
 
         private static void CreateArrayList(ListPreference? lp)
@@ -158,33 +181,16 @@ namespace hajk
             lp.SetEntries(entries);
             lp.SetEntryValues(entries);
             lp.SetDefaultValue(MapSources[0].Name);
-
-            /*
-            //Using app:useSimpleSummaryProvider="true" instead
-            var prefs = PreferenceManager.GetDefaultSharedPreferences(Application.Context);
-            if (prefs != null && prefs.Contains(lp.DialogTitle))
-            {
-                lp.Summary = prefs.GetString(lp.DialogTitle, MapSources[0].Name);
-            }
-            */
         }
 
         private static void SetSummary(EditTextPreference? etp)
         {
-            var prefs = PreferenceManager.GetDefaultSharedPreferences(Android.App.Application.Context);
-            if (prefs == null || etp == null)
+            if (etp == null)
             {
                 return;
             }
 
-            if (etp.Text == null || etp.Text == string.Empty || etp.Text == "")
-            {
-                etp.Summary = Platform.CurrentActivity?.GetString(Resource.String.NotSet);
-            }
-            else
-            {
-                etp.Summary = Platform.CurrentActivity?.GetString(Resource.String.Hidden);
-            }
+            etp.Summary = Platform.CurrentActivity?.GetString(string.IsNullOrEmpty(etp.Text) ? Resource.String.NotSet : Resource.String.Hidden);
         }
 
         private static void SetSummary(Preference? pref, string Key)
@@ -216,52 +222,57 @@ namespace hajk
             //Update Summary
             if (key.Equals(SafServices.PrefKeySafFolderUri))
             {
-                SetSummary((Preference)FindPreference(Platform.CurrentActivity?.GetString(Resource.String.BackupFolderKey)), SafServices.PrefKeySafFolderUri);
+                SetSummary(FindPreferenceByResource(Resource.String.BackupFolderKey), SafServices.PrefKeySafFolderUri);
             }
 
-            Preference? pref = FindPreference(key);
-
-            /*if (pref is ListPreference)
+            //The value of a token or server address is hidden. A cleared value (the key is removed) must show "Not Set" again
+            if (FindPreference(key) is EditTextPreference editTextPref && (key.Contains("Token") || key.Contains("CustomServerURL")))
             {
-                ListPreference listPref = (ListPreference)pref;
-                listPref.Summary = listPref.Entry;
-            }*/
-            if (pref is EditTextPreference)
-            {
-                EditTextPreference editTextPref = (EditTextPreference)pref;
-
-                if (prefs.Contains(key) && key.Contains("Token") || key.Contains("CustomServerURL"))
-                {
-                    var preference_setting = prefs.GetString(key, "");
-                    if (preference_setting == string.Empty || preference_setting == "")
-                    {
-                        editTextPref.Summary = Platform.CurrentActivity?.GetString(Resource.String.NotSet);
-                    }
-                    else
-                    {
-                        editTextPref.Summary = Platform.CurrentActivity?.GetString(Resource.String.Hidden);
-                    }
-                }
+                string setting = prefs.GetString(key, "") ?? "";
+                editTextPref.Summary = Platform.CurrentActivity?.GetString(setting.Length == 0 ? Resource.String.NotSet : Resource.String.Hidden);
             }
-
         }
 
         public override void OnDestroy()
         {
-            //
-            bool LockMapRotation = Preferences.Get("MapLockNorth", false);
-            if (LockMapRotation)
+            //Stop listening, or this fragment is kept alive by the preferences
+            PreferenceManager.GetDefaultSharedPreferences(Platform.AppContext)?.UnregisterOnSharedPreferenceChangeListener(this);
+
+            bool lockMapRotation = Preferences.Get("MapLockNorth", false);
+            if (Fragment_map.map != null)
             {
-                Fragment_map.map.Navigator.RotateTo(0, 0);
+                if (lockMapRotation)
+                {
+                    Fragment_map.map.Navigator.RotateTo(0, 0);
+                }
+
+                Fragment_map.map.Navigator.RotationLock = lockMapRotation;
             }
-            Fragment_map.map.Navigator.RotationLock = LockMapRotation;
-            Log.Verbose($"Set map rotation (lock or not):" + LockMapRotation.ToString());
+
+            Log.Verbose("Set map rotation (lock or not): {LockMapRotation}", lockMapRotation);
 
             //Show FloatingActionButton
-            Platform.CurrentActivity.FindViewById<FloatingActionButton>(Resource.Id.fabCompass).Visibility = ViewStates.Visible;
-            Platform.CurrentActivity.FindViewById<FloatingActionButton>(Resource.Id.fabCamera).Visibility = ViewStates.Visible;
+            SetFloatingActionButtonsVisibility(ViewStates.Visible);
 
             base.OnDestroy();
+        }
+
+        private static void SetFloatingActionButtonsVisibility(ViewStates visibility)
+        {
+            Activity? activity = Platform.CurrentActivity;
+            if (activity == null)
+            {
+                return;
+            }
+
+            foreach (int buttonId in new[] { Resource.Id.fabCompass, Resource.Id.fabCamera })
+            {
+                FloatingActionButton? button = activity.FindViewById<FloatingActionButton>(buttonId);
+                if (button != null)
+                {
+                    button.Visibility = visibility;
+                }
+            }
         }
     }
 }

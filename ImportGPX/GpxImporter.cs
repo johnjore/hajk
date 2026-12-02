@@ -548,6 +548,18 @@ namespace hajk
                     return false;
                 }
 
+                //Records saved before the start location was stored
+                if (string.IsNullOrEmpty(record.GPXStartLocation))
+                {
+                    wptType? firstPoint = record.GPXType == GPXType.Track
+                        ? gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).FirstOrDefault()
+                        : gpx.Routes.SelectMany(route => route.rtept).FirstOrDefault();
+                    if (firstPoint != null)
+                    {
+                        record.GPXStartLocation = FormatLocation(ToPosition(firstPoint));
+                    }
+                }
+
                 //Naismith travel time
                 (int travelHours, int travelMinutes) = Naismith.CalculateTime(record.Distance, Fragment_Preferences.naismith_speed_kmh, record.Ascent, record.Descent);
                 record.NaismithTravelTime = $"{travelHours:D2}:{travelMinutes:D2}";

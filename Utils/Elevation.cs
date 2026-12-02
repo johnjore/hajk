@@ -1,5 +1,4 @@
-﻿using Android.OS;
-using Android.Widget;
+﻿using Android.Widget;
 using GeoTiffCOG;
 using GPXUtils;
 using Mapsui.Projections;
@@ -9,611 +8,420 @@ using System.Net;
 
 namespace hajk
 {
-    internal class Elevation
+    /// <summary>
+    /// Downloads elevation data (Cloud Optimized GeoTiff files) and uses them to look up elevations, ascent and descent.
+    /// </summary>
+    internal static class Elevation
     {
+        //Elevation used for positions where the elevation is not known
+        private const decimal MissingElevation = -99999;
+
+        //Returned by LookupElevationData(Position) when the elevation could not be found
+        private const decimal LookupFailed = -2;
+
+        //Lower values are errors in the elevation data
+        private const decimal LowestPlausibleElevation = -100;
+
+        private const int MaxDownloadAttempts = 10;
+        private const string PlaceholderExtension = ".hajk";
+        private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(60);
+        private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(250);
+
+        //One client for all downloads. The server certificate is validated
+        private static readonly HttpClient DownloadClient = new() { Timeout = DownloadTimeout };
+
+        private enum DownloadResult
+        {
+            Downloaded,
+            NoData,
+            Failed,
+        }
+
+        private static string GeoTiffFolder => Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder);
+
+        #region Download
+
         /// <summary>
         /// Download Elevation data files (GeoTiff) from AWS S3 bucket
         /// </summary>
+        /// <returns><c>true</c> if all the tiles are available. <c>false</c> if the tiles could not be determined, or some failed to download.</returns>
         public static async Task<bool> DownloadElevationData(GpxClass gpx)
         {
             try
             {
-                string GeoTiffFolder = Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder + "/";
-
-                //Make sure GeoTiff folder exists 
-                if (!Directory.Exists(GeoTiffFolder))
-                {
-                    Directory.CreateDirectory(GeoTiffFolder);
-                }
-
-                //Current contents
-                /*
-                Serilog.Log.Debug("Current files in GeoTiff Folder:");
-                foreach (string fileName in Directory.GetFiles(GeoTiffFolder))
-                    Serilog.Log.Debug(fileName);
-                */
+                Directory.CreateDirectory(GeoTiffFolder);
 
                 //Range of tiles
                 AwesomeTiles.TileRange? tiles = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, gpx);
-
-                //Tiles to process?
                 if (tiles == null)
                 {
                     return false;
                 }
 
-                //Count missing tiles
-                int intMissingTiles = 0;
-                foreach (var tile in tiles)
-                {
-                    var LocalFileName = $"{tile.Zoom}-{tile.X}-{tile.Y}.tif";
-                    var FullFileName = Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder + "/" + LocalFileName;
-                    if (Downloaded(FullFileName) == false)
-                    {
-                        Serilog.Log.Information($"Need to download elevation tile: '{LocalFileName}'");
-                        intMissingTiles++;
-                    }
-                }
-                Serilog.Log.Information($"Need to download '{intMissingTiles}' elevation tiles");
+                List<AwesomeTiles.Tile> missingTiles = tiles.Where(tile => !IsDownloaded(GetTileFileName(tile))).ToList();
+                Serilog.Log.Information("Need to download {Count} elevation tiles", missingTiles.Count);
 
                 //Nothing to download?
-                if (intMissingTiles == 0)
+                if (missingTiles.Count == 0)
                 {
-                    if (Looper.MyLooper() == null)
-                    {
-                        Looper.Prepare();
-                    }
-
-                    Toast.MakeText(Platform.AppContext, "Elevation tiles already downloaded", ToastLength.Short)?.Show();
+                    ShowToast("Elevation tiles already downloaded", ToastLength.Short);
                     return true;
                 }
 
-                //Download elevation tiles
-                (List<string>? FileNames, int MissingTilesCounter) = await DownloadElevationTilesAsync(tiles, intMissingTiles);
-                if (MissingTilesCounter > 0)
+                int failedTiles = await DownloadElevationTilesAsync(missingTiles);
+                if (failedTiles > 0)
                 {
-                    if (Looper.MyLooper() == null)
-                    {
-                        Looper.Prepare();
-                    }
-
-                    Toast.MakeText(Platform.AppContext, $"{MissingTilesCounter} elevation tiles failed to download", ToastLength.Long)?.Show();
+                    ShowToast($"{failedTiles} elevation tiles failed to download", ToastLength.Long);
                 }
 
-                //Current contents
-                /*Serilog.Log.Debug("Files in GeoTiff Folder (after downloads):");
-                foreach (string fileName in Directory.GetFiles(GeoTiffFolder))
-                    Serilog.Log.Debug(fileName);
-                */
+                return failedTiles == 0;
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"COGGeoTIFF - GetElevationData()");
+                Serilog.Log.Error(ex, "Elevation - DownloadElevationData()");
                 return false;
             }
-
-            return true;
         }
 
-        /// <summary>
-        /// Lookup elevation data from a List of Position and return same list with Elevation field populated
-        /// </summary>
-        /*
-        public static async Task<List<Position>?>? LookupElevationData(List<Position>? ListLatLon)
+        /// <returns>The number of tiles that failed to download</returns>
+        private static async Task<int> DownloadElevationTilesAsync(List<AwesomeTiles.Tile> tiles)
         {
-            //Any data to process?
-            if (ListLatLon == null)
-                return null;
-
-            //Progressbar
             int doneCount = 0;
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                _ = Progressbar.UpdateProgressBar.CreateGUIAsync($"Looking up elevation data");
-                Progressbar.UpdateProgressBar.Progress = 0;
-                Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {ListLatLon.Count * 2}";
-            });
+            int failedCount = 0;
 
-            await Task.Run(() =>
-            {
-                //Add the GeoTiffFile name to the GPS position
-                for (int i = 0; i < ListLatLon.Count; i++)
-                {
-                    //Data
-                    AwesomeTiles.Tile? tmp1 = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, new Position(ListLatLon[i].Latitude, ListLatLon[i].Longitude, 0, false, null))?.FirstOrDefault();
-                    ListLatLon[i].GeoTiffFileName = Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder + "/" + $"{Fragment_Preferences.Elevation_Tile_Zoom}-{tmp1?.X}-{tmp1?.Y}.tif";
+            //Progress bar
+            _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Downloading elevation tiles");
+            Progressbar.UpdateProgressBar.Progress = 0;
+            Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {tiles.Count}";
 
-                    //Update progress bar
-                    Progressbar.UpdateProgressBar.Progress = (int)Math.Floor((decimal)++doneCount * 100 / (ListLatLon.Count * 2));
-                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {ListLatLon.Count * 2}";
-
-                    //Thread.Sleep(200);
-                }
-
-                //Unique filenames
-                var FileNames = ListLatLon.Select(x => x.GeoTiffFileName).Distinct().Order();
-
-                //Loop through each filename and extract the relevant elvation data
-                foreach (var FileName in FileNames)
-                {
-                    if (FileName == null || File.Exists(FileName) == false)
-                    {
-                        Serilog.Log.Error($"COGGeoTIFF - FileName is Null, or does not exist: '{FileName}'");
-                        throw new InvalidOperationException("Filename is null, or does not exist");
-                    }
-
-                    //Loop through identical FileNames
-                    var geoTiff = new GeoTiff(FileName);
-
-                    foreach (var e in ListLatLon.Where(p => (p.GeoTiffFileName == FileName)))
-                    {
-                        var (y, x) = SphericalMercator.FromLonLat((double)e.Longitude, (double)e.Latitude);
-
-                        try
-                        {
-                            var tmpElevationData = geoTiff.GetElevationAtLatLon(x, y);
-
-                            if (tmpElevationData > -100)
-                            {
-                                e.Elevation = tmpElevationData;
-                                e.ElevationSpecified = true;
-
-                                //Serilog.Log.Debug($"Elevation at lat:{e.Latitude:N4}, lon:{e.Longitude:N4} is '{e.Elevation}' meters");
-                            }
-                            else
-                            {
-                                e.Elevation = 0;
-                                e.ElevationSpecified = false;
-                                Serilog.Log.Error($"Elevation data is lower than -100m for x:{x} and y:{y} in {FileName}");
-                                //Serilog.Log.Debug($"Elevation at lat:{e.Latitude:N4}, lon:{e.Longitude:N4} is '{e.Elevation}' meters");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Serilog.Log.Error(ex, $"Failed to lookup ElevationData for x:{x} and y:{y} in {FileName}");
-                            e.Elevation = 0;
-                            e.ElevationSpecified = false;
-                        }
-
-                        //Update progress bar
-                        Progressbar.UpdateProgressBar.Progress = (int)Math.Floor((decimal)++doneCount * 100 / (ListLatLon.Count * 2));
-                        Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {ListLatLon.Count * 2}";
-
-                        //Thread.Sleep(200);
-                    }
-
-                    geoTiff.Dispose();
-                }
-            });
-
-            Progressbar.UpdateProgressBar.Dismiss();
-
-            return ListLatLon;
-        }
-        */
-
-        /// <summary>
-        /// Lookup elevation data from a route and return same route with Elevation field populated
-        /// </summary>
-        public static rteType? LookupElevationData(rteType? route)
-        {
             try
             {
-                //Any data to process?
-                if (route == null)
+                foreach (AwesomeTiles.Tile tile in tiles)
                 {
-                    return null;
-                }
-
-                //Progressbar
-                int doneCount = 0;
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    _ = Progressbar.UpdateProgressBar.CreateGUIAsync($"Looking up elevation data");
-                    Progressbar.UpdateProgressBar.Progress = 0;
-                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {route.rtept.Count}";
-                });
-
-                //Add the GeoTiffFile name to the GPS position
-                for (int i = 0; i < route.rtept.Count; i++)
-                {
-                    //Data
-                    AwesomeTiles.Tile? tmp1 = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, new Position((double)route.rtept[i].lat, (double)route.rtept[i].lon, 0, false, null))?.FirstOrDefault();
-                    route.rtept[i].src = Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder + "/" + $"{Fragment_Preferences.Elevation_Tile_Zoom}-{tmp1?.X}-{tmp1?.Y}.tif";
-                }
-
-                //Unique filenames
-                var FileNames = route.rtept.Select(x => x.src).Distinct().Order();
-
-                //Loop through each filename and extract the relevant elvation data
-                foreach (var FileName in FileNames)
-                {
-                    if (FileName == null || File.Exists(FileName) == false)
+                    DownloadResult result = await DownloadTileAsync(tile, GetTileFileName(tile));
+                    if (result == DownloadResult.Failed)
                     {
-                        Serilog.Log.Error($"COGGeoTIFF - FileName is Null, or does not exist: '{FileName}'");
-                        throw new InvalidOperationException("Filename is null, or does not exist");
+                        failedCount++;
+                        Serilog.Log.Warning("Failed to download elevation tile x/y: {X}/{Y}, id: {Id}", tile.X, tile.Y, tile.Id);
+                    }
+                    else
+                    {
+                        doneCount++;
                     }
 
-                    //Loop through identical FileNames
-                    Serilog.Log.Information($"Looking Up Elevation Data in '{FileName}'");
-                    var geoTiff = new GeoTiff(FileName);
-
-                    foreach (var e in route.rtept.Where(p => (p.src == FileName)))
-                    {
-                        var (y, x) = SphericalMercator.FromLonLat((double)e.lon, (double)e.lat);
-                        try
-                        {
-                            var tmpElevationData = Convert.ToDecimal(geoTiff.GetElevationAtLatLon(x, y));
-
-                            if (tmpElevationData > -100)
-                            {
-                                e.ele = tmpElevationData;
-                                e.eleSpecified = true;
-                                //Serilog.Log.Debug($"Elevation at lat:{e.Latitude:N4}, lon:{e.Longitude:N4} is '{e.Elevation}' meters");
-                            }
-                            else
-                            {
-                                e.ele = -99999;
-                                e.eleSpecified = false;
-                                Serilog.Log.Error($"Elevation data is lower than -100m, {tmpElevationData}, for x:{x} and y:{y} in {FileName}");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Serilog.Log.Error(ex, $"Failed to lookup ElevationData for x:{x}, y{y} in {FileName}");
-                            e.ele = -99999;
-                            e.eleSpecified = false;
-                        }
-                        finally
-                        {
-                            //Update progress bar
-                            Progressbar.UpdateProgressBar.Progress = (int)Math.Floor((decimal)++doneCount * 100 / (route.rtept.Count));
-                            Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {route.rtept.Count}";
-                        }
-                    }
-
-                    geoTiff.Dispose();
+                    //Update progress bar
+                    Progressbar.UpdateProgressBar.Progress = (int)Math.Floor((decimal)(doneCount + failedCount) * 100 / tiles.Count);
+                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount + failedCount} of {tiles.Count}";
                 }
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to updated GPX with elevation data");
+                Serilog.Log.Error(ex, "Elevation - DownloadElevationTilesAsync()");
+
+                //The tiles that were not reached did not download
+                failedCount = tiles.Count - doneCount;
             }
             finally
             {
                 Progressbar.UpdateProgressBar.Dismiss();
+            }
+
+            return failedCount;
+        }
+
+        private static async Task<DownloadResult> DownloadTileAsync(AwesomeTiles.Tile tile, string fileName)
+        {
+            string url = $"{Fragment_Preferences.COGGeoTiffServer}{tile.Zoom}/{tile.X}/{tile.Y}.tif";
+
+            for (int attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
+            {
+                try
+                {
+                    using HttpResponseMessage response = await DownloadClient.GetAsync(url);
+
+                    if (response.StatusCode == HttpStatusCode.OK)
+                    {
+                        WriteFile(fileName, await response.Content.ReadAsByteArrayAsync());
+                        Serilog.Log.Information("Downloaded elevation tile x/y: {X}/{Y}, id: {Id} from '{Url}'", tile.X, tile.Y, tile.Id, url);
+                        return DownloadResult.Downloaded;
+                    }
+
+                    if (response.StatusCode == HttpStatusCode.NotFound)
+                    {
+                        //The server has no data for this tile. Leave a placeholder, so it is not asked for again
+                        File.WriteAllBytes(fileName + PlaceholderExtension, Array.Empty<byte>());
+                        Serilog.Log.Information("No elevation data for tile x/y: {X}/{Y}, id: {Id}", tile.X, tile.Y, tile.Id);
+                        return DownloadResult.NoData;
+                    }
+
+                    Serilog.Log.Information("Failed to download elevation tile x/y: {X}/{Y} on attempt {Attempt}, status {Status}", tile.X, tile.Y, attempt, response.StatusCode);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+                {
+                    Serilog.Log.Information(ex, "Failed to download elevation tile x/y: {X}/{Y} on attempt {Attempt}", tile.X, tile.Y, attempt);
+                }
+
+                if (attempt < MaxDownloadAttempts)
+                {
+                    await Task.Delay(RetryDelay);
+                }
+            }
+
+            return DownloadResult.Failed;
+        }
+
+        //A file is only visible under its final name when it is complete
+        private static void WriteFile(string fileName, byte[] data)
+        {
+            string temporaryFileName = fileName + ".tmp";
+            File.WriteAllBytes(temporaryFileName, data);
+            File.Move(temporaryFileName, fileName, overwrite: true);
+        }
+
+        //Only if the file or the placeholder does not exist, do we need to download
+        private static bool IsDownloaded(string fileName)
+        {
+            return File.Exists(fileName) || File.Exists(fileName + PlaceholderExtension);
+        }
+
+        private static string GetTileFileName(AwesomeTiles.Tile tile)
+        {
+            return Path.Combine(GeoTiffFolder, $"{tile.Zoom}-{tile.X}-{tile.Y}.tif");
+        }
+
+        private static AwesomeTiles.Tile? GetTile(double latitude, double longitude)
+        {
+            var position = new Position(latitude, longitude, 0, false, null);
+            return GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, position)?.FirstOrDefault();
+        }
+
+        #endregion
+
+        #region Lookup
+
+        /// <summary>
+        /// Lookup elevation data for a route and return the same route with the elevation fields populated
+        /// </summary>
+        public static rteType? LookupElevationData(rteType? route)
+        {
+            if (route != null)
+            {
+                LookupElevations(route.rtept);
             }
 
             return route;
         }
 
         /// <summary>
-        /// Lookup elevation data from a track and return same trac with Elevation field populated
+        /// Lookup elevation data for a track (all of its segments) and return the same track with the elevation fields populated
         /// </summary>
         public static trkType? LookupElevationData(trkType? track)
         {
-            try
+            if (track != null)
             {
-                //Any data to process?
-                if (track == null)
-                {
-                    return null;
-                }
-
-                //Progressbar
-                int doneCount = 0;
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    _ = Progressbar.UpdateProgressBar.CreateGUIAsync($"Looking up elevation data");
-                    Progressbar.UpdateProgressBar.Progress = 0;
-                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {track.trkseg[0].trkpt.Count}";
-                });
-
-                //Add the GeoTiffFile name to the GPS position
-                for (int i = 0; i < track.trkseg[0].trkpt.Count; i++)
-                {
-                    //Data
-                    AwesomeTiles.Tile? tmp1 = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, new Position((double)track.trkseg[0].trkpt[i].lat, (double)track.trkseg[0].trkpt[i].lon, 0, false, null))?.FirstOrDefault();
-                    track.trkseg[0].trkpt[i].src = Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder + "/" + $"{Fragment_Preferences.Elevation_Tile_Zoom}-{tmp1?.X}-{tmp1?.Y}.tif";
-                }
-
-                //Unique filenames
-                var FileNames = track.trkseg[0].trkpt.Select(x => x.src).Distinct().Order();
-
-                //Loop through each filename and extract the relevant elvation data
-                foreach (var FileName in FileNames)
-                {
-                    if (FileName == null || File.Exists(FileName) == false)
-                    {
-                        Serilog.Log.Error($"COGGeoTIFF - FileName is Null, or does not exist: '{FileName}'");
-                        throw new InvalidOperationException("Filename is null, or does not exist");
-                    }
-
-                    //Loop through identical FileNames
-                    var geoTiff = new GeoTiff(FileName);
-
-                    foreach (var e in track.trkseg[0].trkpt.Where(p => (p.src == FileName)))
-                    {
-                        var (y, x) = SphericalMercator.FromLonLat((double)e.lon, (double)e.lat);
-
-                        try
-                        {
-                            var tmpElevationData = Convert.ToDecimal(geoTiff.GetElevationAtLatLon(x, y));
-
-                            if (tmpElevationData > -100)
-                            {
-                                e.ele = tmpElevationData;
-                                e.eleSpecified = true;
-                                //Serilog.Log.Debug($"Elevation at lat:{e.Latitude:N4}, lon:{e.Longitude:N4} is '{e.Elevation}' meters");
-                            }
-                            else
-                            {
-                                e.ele = 0;
-                                e.eleSpecified = false;
-                                Serilog.Log.Error($"Elevation data is lower than -100m for x:{x} and y:{y} in {FileName}");
-                                //Serilog.Log.Debug($"Elevation at lat:{e.Latitude:N4}, lon:{e.Longitude:N4} is '{e.Elevation}' meters");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Serilog.Log.Error(ex, $"Failed to lookup ElevationData for x:{x}, y{y} in {FileName}");
-                            e.ele = 0;
-                            e.eleSpecified = false;
-                        }
-                        finally
-                        {
-                            //Update progress bar
-                            Progressbar.UpdateProgressBar.Progress = (int)Math.Floor((decimal)++doneCount * 100 / (track.trkseg[0].trkpt.Count));
-                            Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {track.trkseg[0].trkpt.Count}";
-                        }
-                    }
-
-                    geoTiff.Dispose();
-                }
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "Failed to updated GPX with elevation data");
-            }
-            finally
-            {
-                Progressbar.UpdateProgressBar.Dismiss();
+                LookupElevations(track.trkseg.SelectMany(segment => segment.trkpt));
             }
 
             return track;
         }
 
+        /// <summary>
+        /// Lookup the elevation at a position, downloading the elevation tile if needed. Blocks while downloading.
+        /// </summary>
+        /// <returns>The elevation in meters, or -2 if it could not be found</returns>
         public static decimal LookupElevationData(Position position)
         {
             try
             {
-                //Get elevation tile to use
-                AwesomeTiles.Tile? tile = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, position)?.FirstOrDefault();
-                var COGfileName = Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder + "/" + $"{Fragment_Preferences.Elevation_Tile_Zoom}-{tile?.X}-{tile?.Y}.tif";
+                AwesomeTiles.Tile? tile = GetTile(position.Latitude, position.Longitude);
+                if (tile == null)
+                {
+                    return LookupFailed;
+                }
 
                 //Do we have the tile?
-                if (File.Exists(COGfileName) == false)
+                string fileName = GetTileFileName(tile);
+                if (!File.Exists(fileName) && DownloadTileAsync(tile, fileName).GetAwaiter().GetResult() != DownloadResult.Downloaded)
                 {
-                    //Get the tile?
-                    var url = Fragment_Preferences.COGGeoTiffServer + $"{tile?.Zoom}/{tile?.X}/{tile?.Y}.tif";
-                    var data = DownloadImageAsync(url);
-                    WriteCOGGeoTiff(COGfileName, data);
+                    return LookupFailed;
                 }
 
                 //Lookup elevation at that location
-                var geoTiff = new GeoTiff(COGfileName);
-                var (y, x) = SphericalMercator.FromLonLat((double)position.Longitude, (double)position.Latitude);
-                var elevation = Convert.ToDecimal(geoTiff.GetElevationAtLatLon(x, y));
-                return elevation;
+                using var geoTiff = new GeoTiff(fileName);
+                var (easting, northing) = SphericalMercator.FromLonLat(position.Longitude, position.Latitude);
+                return Convert.ToDecimal(geoTiff.GetElevationAtLatLon(northing, easting));
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, $"Failed to get elevation data for position {position}");
-                return -2;
+                Serilog.Log.Error(ex, "Elevation - Failed to get elevation data for position {Position}", position);
+                return LookupFailed;
             }
         }
 
-
-        /// <summary>
-        /// Loop through a list of Positions with elevation data and calculate how much ascent and descent
-        /// </summary>
-        /// <param name="LatLonEle"></param>
-        /// <returns>ascent and descent in meters</returns>
-        public static (int ascent, int descent) CalculateAscentDescent(List<Position> positions)
+        private static void LookupElevations(IEnumerable<wptType> pointsToLookup)
         {
-            var filtered = positions.Where(x => x.ElevationSpecified).ToList();
-            return CalculateAscentDescentCore(filtered, x => (decimal)x.Elevation);
-        }
-
-        /// <summary>
-        /// Loop through a route with elevation data and calculate how much ascent and descent
-        /// </summary>
-        /// <param name="route"></param>
-        /// <returns>ascent and descent in meters</returns>
-        public static (int ascent, int descent) CalculateAscentDescent(rteType route)
-        {
-            var filtered = route.rtept.Where(x => x.eleSpecified).ToList();
-            return CalculateAscentDescentCore(filtered, x => x.ele);
-        }
-
-        /// <summary>
-        /// Loop through a route with elevation data and calculate how much ascent and descent
-        /// </summary>
-        /// <param name="track"></param>
-        /// <returns>ascent and descent in meters</returns>
-        public static (int ascent, int descent) CalculateAscentDescent(trkType track)
-        {
-            var filtered = track.trkseg.FirstOrDefault().trkpt.Where(x => x.eleSpecified).ToList();
-            return CalculateAscentDescentCore(filtered, x => x.ele);
-        }
-
-        private static (int ascent, int descent) CalculateAscentDescentCore<T>(List<T> filteredList, Func<T, decimal> getElevation)
-        {
-            /**///List of Positions needs slicing to make more granular
-
-            RollingElevationAnalyzer.Initialize(smoothingWindow: 3, noiseBand: 0.35, minimumGain: 4.0);
-
-            try
-            {
-                for (int i = 0; i < filteredList.Count - 1; i++)
-                {
-                    double elevation = (double)getElevation(filteredList[i]);
-                    double smoothed = RollingElevationAnalyzer.AddElevation(elevation); //Smoothed
-
-                    Serilog.Log.Debug($"Raw: {smoothed:F2}, Smoothed: {smoothed:F2}, Ascent: {RollingElevationAnalyzer.TotalAscent:F2}, Descent: {RollingElevationAnalyzer.TotalDescent:F2}");
-                }
-
-                return ((int)RollingElevationAnalyzer.TotalAscent, (int)RollingElevationAnalyzer.TotalDescent);
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Fatal(ex, $"CalculateAscentDescentCore");
-                return (0, 0);
-            }
-        }
-
-        private static async Task<(List<string>?, int)>? DownloadElevationTilesAsync(AwesomeTiles.TileRange? range, int intMissingtiles)
-        {
-            if (range == null)
-            {
-                return ([], -1);
-            }
-
-            //Misc
-            List<string> FileNames = [];
-            string COGGeoTiffServer = Fragment_Preferences.COGGeoTiffServer;
-            int doneCount = 0;
-            int FailedtoDownloadTilesCounter = 0;
-
-            //Progress bar
-            _ = Progressbar.UpdateProgressBar.CreateGUIAsync($"Downloading elevation tiles");
-            Progressbar.UpdateProgressBar.Progress = 0;
-            Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {intMissingtiles}";
-
-            await Task.Run(() =>
-            {
-                try
-                {
-                    foreach (var tile in range)
-                    {
-                        var LocalFileName = Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder + "/" + $"{tile.Zoom}-{tile.X}-{tile.Y}.tif";
-
-                        if (Downloaded(LocalFileName) == false)
-                        {
-                            Serilog.Log.Information($"Going to download {LocalFileName}");
-                            byte[]? data = null;
-                            for (int i = 0; i < 10; i++)
-                            {
-                                var url = COGGeoTiffServer + $"{tile.Zoom}/{tile.X}/{tile.Y}.tif";
-                                data = DownloadImageAsync(url);
-
-                                if (data != null)
-                                {
-                                    Serilog.Log.Information($"Downloaded Elevation Tile: x/y: {tile.X}/{tile.Y}, ID: {tile.Id} from '{url}'");
-
-                                    FileNames.Add(LocalFileName);
-                                    WriteCOGGeoTiff(LocalFileName, data);
-
-                                    //Update progress bar
-                                    Progressbar.UpdateProgressBar.Progress = (int)Math.Floor((decimal)++doneCount * 100 / intMissingtiles);
-                                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {intMissingtiles}";
-
-                                    break;
-                                }
-                                else
-                                {
-                                    Serilog.Log.Information($"Failed to download Elevation Tile: x/y: {tile.X}/{tile.Y}, ID: {tile.Id} on attempt '{i}'");
-                                    if (i == 9)
-                                    {
-                                        FailedtoDownloadTilesCounter++;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    ;
-                }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Fatal(ex, $"COGGeoTIFF - DownloadElevationTiles()");
-                }
-                finally
-                {
-                    Progressbar.UpdateProgressBar.Dismiss();
-                }
-            });
-
-            return (FileNames, FailedtoDownloadTilesCounter);
-        }
-
-        private static void WriteCOGGeoTiff(string? imageUrl, byte[]? data)
-        {
-            if (data == null || imageUrl == null)
+            List<wptType> points = pointsToLookup.ToList();
+            if (points.Count == 0)
             {
                 return;
             }
 
+            int doneCount = 0;
+            int lastPercent = -1;
+
+            //Progressbar
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Looking up elevation data");
+                Progressbar.UpdateProgressBar.Progress = 0;
+                Progressbar.UpdateProgressBar.MessageBody = $"0 of {points.Count}";
+            });
+
+            //Only update the progress bar when the percentage changes
+            void ReportProgress()
+            {
+                doneCount++;
+                int percent = (int)Math.Floor((decimal)doneCount * 100 / points.Count);
+                if (percent != lastPercent)
+                {
+                    lastPercent = percent;
+                    Progressbar.UpdateProgressBar.Progress = percent;
+                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {points.Count}";
+                }
+            }
+
             try
             {
-                Serilog.Log.Information($"Saving: {imageUrl}");
-                System.IO.File.WriteAllBytes(imageUrl, data);
+                //Open each elevation tile once, and look up all of its points
+                IEnumerable<IGrouping<string?, wptType>> pointsPerFile = points
+                    .GroupBy(point => GetTile((double)point.lat, (double)point.lon) is { } tile ? GetTileFileName(tile) : null)
+                    .OrderBy(group => group.Key);
+
+                foreach (IGrouping<string?, wptType> group in pointsPerFile)
+                {
+                    if (group.Key == null || !File.Exists(group.Key))
+                    {
+                        Serilog.Log.Warning("Elevation tile is missing, no elevation for {Count} points: '{FileName}'", group.Count(), group.Key);
+                        foreach (wptType point in group)
+                        {
+                            SetMissing(point);
+                            ReportProgress();
+                        }
+
+                        continue;
+                    }
+
+                    Serilog.Log.Information("Looking up elevation data in '{FileName}'", group.Key);
+                    using var geoTiff = new GeoTiff(group.Key);
+
+                    foreach (wptType point in group)
+                    {
+                        SetElevation(point, geoTiff, group.Key);
+                        ReportProgress();
+                    }
+                }
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"COGGeoTIFF - WriteCOGGeoTiff()");
+                Serilog.Log.Error(ex, "Elevation - Failed to update GPX with elevation data");
+            }
+            finally
+            {
+                Progressbar.UpdateProgressBar.Dismiss();
             }
         }
 
-        private static bool Downloaded(string imageUrl)
+        private static void SetElevation(wptType point, GeoTiff geoTiff, string fileName)
         {
+            var (easting, northing) = SphericalMercator.FromLonLat((double)point.lon, (double)point.lat);
+
             try
             {
-                Serilog.Log.Debug($"Checking if '{imageUrl}' exists");
+                decimal elevation = Convert.ToDecimal(geoTiff.GetElevationAtLatLon(northing, easting));
 
-                // Only if file or placeholder does not exist
-                if (File.Exists(imageUrl) || File.Exists(imageUrl + ".hajk"))
+                if (elevation > LowestPlausibleElevation)
                 {
-                    Serilog.Log.Debug("File exists. Return true");
-                    return true;
+                    point.ele = elevation;
+                    point.eleSpecified = true;
                 }
                 else
                 {
-                    Serilog.Log.Debug("File does not exist");
-                    return false;
+                    SetMissing(point);
+                    Serilog.Log.Warning("Elevation data is lower than -100m, {Elevation}, for x:{X} and y:{Y} in {FileName}", elevation, easting, northing, fileName);
                 }
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "COGGeoTIFF - Downloaded() Failed");
-                return false;
+                Serilog.Log.Error(ex, "Failed to lookup elevation data for x:{X} and y:{Y} in {FileName}", easting, northing, fileName);
+                SetMissing(point);
             }
         }
 
-        private static byte[]? DownloadImageAsync(string imageUrl)
+        private static void SetMissing(wptType point)
         {
-            var clientHandler = new HttpClientHandler
-            {
-                ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => { return true; }
-            };
-            var _httpClient = new HttpClient(clientHandler)
-            {
-                Timeout = TimeSpan.FromSeconds(60)
-            };
+            point.ele = MissingElevation;
+            point.eleSpecified = false;
+        }
 
+        #endregion
+
+        #region Ascent and descent
+
+        /// <summary>
+        /// Loop through a list of Positions with elevation data and calculate how much ascent and descent
+        /// </summary>
+        /// <returns>ascent and descent in meters</returns>
+        public static (int ascent, int descent) CalculateAscentDescent(List<Position> positions)
+        {
+            return CalculateAscentDescent(positions.Where(position => position.ElevationSpecified).Select(position => (double)position.Elevation));
+        }
+
+        /// <summary>
+        /// Loop through a route with elevation data and calculate how much ascent and descent
+        /// </summary>
+        /// <returns>ascent and descent in meters</returns>
+        public static (int ascent, int descent) CalculateAscentDescent(rteType route)
+        {
+            return CalculateAscentDescent(route.rtept.Where(point => point.eleSpecified).Select(point => (double)point.ele));
+        }
+
+        /// <summary>
+        /// Loop through a track (all of its segments) with elevation data and calculate how much ascent and descent
+        /// </summary>
+        /// <returns>ascent and descent in meters</returns>
+        public static (int ascent, int descent) CalculateAscentDescent(trkType track)
+        {
+            return CalculateAscentDescent(track.trkseg.SelectMany(segment => segment.trkpt).Where(point => point.eleSpecified).Select(point => (double)point.ele));
+        }
+
+        private static (int ascent, int descent) CalculateAscentDescent(IEnumerable<double> elevations)
+        {
             try
             {
-                using var httpResponse = _httpClient.GetAsync(imageUrl).Result;
-                if (httpResponse.StatusCode == HttpStatusCode.OK)
+                //Own analyzer: the one used while recording a track must not be reset by this calculation
+                var analyzer = new ElevationAnalyzer();
+
+                foreach (double elevation in elevations)
                 {
-                    return httpResponse.Content.ReadAsByteArrayAsync().Result;
+                    double smoothed = analyzer.AddElevation(elevation);
+                    Serilog.Log.Verbose("Raw: {Raw:F2}, Smoothed: {Smoothed:F2}, Ascent: {Ascent:F2}, Descent: {Descent:F2}", elevation, smoothed, analyzer.TotalAscent, analyzer.TotalDescent);
                 }
+
+                return ((int)analyzer.TotalAscent, (int)analyzer.TotalDescent);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"COGGeoTIFF - DownloadImageAsync()");
+                Serilog.Log.Error(ex, "Elevation - CalculateAscentDescent()");
+                return (0, 0);
             }
+        }
 
-            return null;
+        #endregion
+
+        //Can be called from any thread
+        private static void ShowToast(string message, ToastLength length)
+        {
+            MainThread.BeginInvokeOnMainThread(() => Toast.MakeText(Platform.AppContext, message, length)?.Show());
         }
     }
 }
