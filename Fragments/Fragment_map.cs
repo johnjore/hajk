@@ -208,7 +208,16 @@ namespace hajk.Fragments
                 MovingPOIName = null;
                 MovingPOIDescription = null;
 
-                GPXDataPOI p = await POIDatabase.GetPOIAsync(movingId);
+                if (movingId == null)
+                    return;
+
+                GPXDataPOI? p = await POIDatabase.GetPOIAsync((int)movingId.Value);
+                if (p == null)
+                {
+                    Serilog.Log.Error($"POI {movingId} to move was not found");
+                    return;
+                }
+
                 var latLon = SphericalMercator.ToLonLat(worldX, worldY);
                 p.Lat = (decimal)latLon.lat;
                 p.Lon = (decimal)latLon.lon;
@@ -223,7 +232,7 @@ namespace hajk.Fragments
                 if (newDescription != null)
                     p.Description = newDescription;
 
-                var r = POIDatabase.SavePOI(p);
+                var r = await POIDatabase.SavePOIAsync(p);
                 DisplayMapItems.AddPOIToMap();
             }
             catch (Exception ex)
@@ -297,7 +306,7 @@ namespace hajk.Fragments
                                 Lon = (decimal)lonLat.lon,
                             };
 
-                            var r = POIDatabase.SavePOI(p);
+                            var r = await POIDatabase.SavePOIAsync(p);
                             DisplayMapItems.AddPOIToMap();
                         }
 
@@ -341,7 +350,7 @@ namespace hajk.Fragments
                             if (result == Show_Dialog.MessageResult.YES)
                             {
                                 Serilog.Log.Debug($"Deleting {poiId} from POI DB and MemoryLayer");
-                                var r = await POIDatabase.DeletePOIAsync(poiId);
+                                var r = await POIDatabase.DeletePOIAsync((int)poiId);
                                 DisplayMapItems.AddPOIToMap();
                             }
                         });
@@ -360,7 +369,7 @@ namespace hajk.Fragments
                             try
                             {
                                 //Current values, so the dialog starts on them
-                                var current = await POIDatabase.GetPOIAsync(poiId);
+                                var current = await POIDatabase.GetPOIAsync((int)poiId);
 
                                 Show_POI_Dialog msg = new(Platform.CurrentActivity);
                                 var result = await msg.ShowPoiDialog("Move / Edit POI?", text, current?.Symbol, editing: true, positiveText: "MOVE", negativeText: "CANCEL", neutralText: "SAVE", initialName: current?.Name, initialDescription: current?.Description);
@@ -403,7 +412,7 @@ namespace hajk.Fragments
 
                                         if (changed)
                                         {
-                                            _ = POIDatabase.SavePOI(current);
+                                            _ = await POIDatabase.SavePOIAsync(current);
                                             DisplayMapItems.AddPOIToMap();
                                         }
                                     }

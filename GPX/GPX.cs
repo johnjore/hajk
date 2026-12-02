@@ -19,7 +19,7 @@ namespace hajk
         //Returns list of all items in list
         public GpxData(GPXType gpxtype)
         {
-            List<GPXDataRouteTrack>? queryResult = RouteDatabase.GetSelectedDataAsync(gpxtype).Result;
+            List<GPXDataRouteTrack>? queryResult = RouteDatabase.GetSummariesAsync(gpxtype).Result;
             var GPXSortingChoice = Preferences.Get("GPXSortingChoice", Fragment_Preferences.GPXSortingChoice);
 
             //Must match Fragment_Preferences.SortByOptions

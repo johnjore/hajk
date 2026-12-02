@@ -1,121 +1,156 @@
 ﻿using hajk.Models;
 using SQLite;
 
-//https://docs.microsoft.com/en-us/xamarin/get-started/quickstarts/database?pivots=windows
-
 namespace hajk.Data
 {
-    public class RouteDatabase
+    /// <summary>
+    /// Storage for routes and tracks.
+    /// The database is essential to the app, so a failure to open it is logged and rethrown.
+    /// </summary>
+    public static class RouteDatabase
     {
-        readonly static SQLiteAsyncConnection? database;
+        private const string GpxTypeIndexName = "GPXType_index";
+
+        // Every column except the large GPX and ImageBase64String ones (loading those takes too long for list views)
+        private const string SummaryQuery =
+            $"SELECT {nameof(GPXDataRouteTrack.Id)}, {nameof(GPXDataRouteTrack.GPXType)}, {nameof(GPXDataRouteTrack.Name)}, " +
+            $"{nameof(GPXDataRouteTrack.Distance)}, {nameof(GPXDataRouteTrack.Ascent)}, {nameof(GPXDataRouteTrack.Descent)}, " +
+            $"{nameof(GPXDataRouteTrack.Description)}, {nameof(GPXDataRouteTrack.NaismithTravelTime)}, " +
+            $"{nameof(GPXDataRouteTrack.ShenandoahsScale)}, {nameof(GPXDataRouteTrack.GPXStartLocation)} " +
+            $"FROM {nameof(GPXDataRouteTrack)} WHERE {nameof(GPXDataRouteTrack.GPXType)} = ?";
+
+        private static readonly string _databasePath;
+        private static readonly SQLiteAsyncConnection _database;
 
         static RouteDatabase()
         {
             try
             {
-                string dbPath = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.RouteDB);
-                database = new SQLiteAsyncConnection(dbPath);
-                database.CreateTableAsync<GPXDataRouteTrack>().Wait();
-                database.CreateIndexAsync("GPXType_index", "GPXDataRouteTrack", "GPXType").Wait();
+                Directory.CreateDirectory(Fragment_Preferences.LiveData);
+                _databasePath = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.RouteDB);
+
+                // Create/upgrade the schema synchronously so no thread has to block on an async call
+                using (var connection = new SQLiteConnection(_databasePath))
+                {
+                    connection.CreateTable<GPXDataRouteTrack>();
+                    connection.CreateIndex(GpxTypeIndexName, nameof(GPXDataRouteTrack), nameof(GPXDataRouteTrack.GPXType));
+                }
+
+                _database = new SQLiteAsyncConnection(_databasePath);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"RouteDatabase - RouteDatabase()");
+                Serilog.Log.Fatal(ex, "RouteDatabase - Failed to initialise the route and track database");
+                throw;
             }
         }
 
-        public static async Task<bool> ReplaceDBAsync(string dbPath)
+        /// <summary>
+        /// Replaces the database file with <paramref name="sourcePath"/>, then brings the schema and index up to date.
+        /// </summary>
+        /// <returns><c>true</c> if the database was replaced.</returns>
+        public static async Task<bool> ReplaceDBAsync(string sourcePath)
         {
             try
             {
-                if (database != null)
+                if (!File.Exists(sourcePath))
                 {
-                    await database.CloseAsync();
+                    Serilog.Log.Error("RouteDatabase - Replacement database '{SourcePath}' does not exist", sourcePath);
+                    return false;
                 }
 
-                File.Copy(dbPath, Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.RouteDB), true);
+                // The connection is reopened automatically on next use
+                await _database.CloseAsync();
+                File.Copy(sourcePath, _databasePath, overwrite: true);
+
+                // The replacement may come from an older version of the app
+                await _database.CreateTableAsync<GPXDataRouteTrack>();
+                await _database.CreateIndexAsync(GpxTypeIndexName, nameof(GPXDataRouteTrack), nameof(GPXDataRouteTrack.GPXType));
+
+                return true;
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to replace route and track database file");
+                Serilog.Log.Error(ex, "RouteDatabase - Failed to replace the route and track database file");
                 return false;
             }
-
-            return true;
         }
 
-        public static Task<List<GPXDataRouteTrack>>? GetRoutesAsync()
+        /// <summary>
+        /// Gets all routes, including the GPX and thumbnail columns.
+        /// </summary>
+        public static Task<List<GPXDataRouteTrack>> GetRoutesAsync()
         {
-            //Get all routes
-            return database.Table<GPXDataRouteTrack>().Where(i => i.GPXType == GPXType.Route).ToListAsync();
+            return _database.Table<GPXDataRouteTrack>().Where(r => r.GPXType == GPXType.Route).ToListAsync();
         }
 
-        public static Task<List<GPXDataRouteTrack>>? GetSelectedDataAsync(GPXType gpxtype)
+        /// <summary>
+        /// Gets all tracks, including the GPX and thumbnail columns.
+        /// </summary>
+        public static Task<List<GPXDataRouteTrack>> GetTracksAsync()
         {
-            //Get all field, except GPX or Image (takes too long)
-            switch (gpxtype)
+            return _database.Table<GPXDataRouteTrack>().Where(r => r.GPXType == GPXType.Track).ToListAsync();
+        }
+
+        /// <summary>
+        /// Gets all routes or all tracks without the GPX and thumbnail columns (both are <c>null</c> in the result).
+        /// Do not pass these partial records to <see cref="SaveRouteTrackAsync"/>, as it would overwrite the missing columns.
+        /// </summary>
+        public static Task<List<GPXDataRouteTrack>> GetSummariesAsync(GPXType gpxType)
+        {
+            return _database.QueryAsync<GPXDataRouteTrack>(SummaryQuery, (int)gpxType);
+        }
+
+        /// <summary>
+        /// Gets a single route or track, or <c>null</c> if it does not exist.
+        /// </summary>
+        public static async Task<GPXDataRouteTrack?> GetRouteTrackAsync(int id)
+        {
+            return await _database.FindAsync<GPXDataRouteTrack>(id);
+        }
+
+        /// <summary>
+        /// Inserts a new route or track (Id is 0) or updates an existing one.
+        /// </summary>
+        /// <returns>The Id of the saved record. For a new record, it is also set on <paramref name="routeTrack"/>.</returns>
+        public static async Task<int> SaveRouteTrackAsync(GPXDataRouteTrack routeTrack)
+        {
+            ArgumentNullException.ThrowIfNull(routeTrack);
+
+            if (routeTrack.Id != 0)
             {
-                case GPXType.Route:
-                    return database?.QueryAsync<GPXDataRouteTrack>("SELECT Id, GPXType, Name, Distance, Ascent, Descent, Description, NaismithTravelTime, ShenandoahsScale, GPXStartLocation FROM GPXDataRouteTrack WHERE GPXType = 0", GPXType.Route);
-                case GPXType.Track:
-                    return database?.QueryAsync<GPXDataRouteTrack>("SELECT Id, GPXType, Name, Distance, Ascent, Descent, Description, NaismithTravelTime, ShenandoahsScale, GPXStartLocation FROM GPXDataRouteTrack WHERE GPXType = 1", GPXType.Track);
-                default:
-                    return null;
-            }
-        }
-
-        public static Task<List<GPXDataRouteTrack>>? GetTracksAsync()
-        {
-            //Get all tracks
-            return database?.Table<GPXDataRouteTrack>().Where(i => i.GPXType == GPXType.Track).ToListAsync();
-        }
-
-        public static Task<GPXDataRouteTrack>? GetRouteAsync(int id)
-        {
-            // Get a specific route or track
-            return database?.Table<GPXDataRouteTrack>().Where(i => i.Id == id).FirstOrDefaultAsync();
-        }
-
-        public static Task<int>? SaveRouteAsync(GPXDataRouteTrack route)
-        {
-            if (route.Id != 0)
-            {
-                // Update an existing route
-                return database?.UpdateAsync(route);
-            }
-            else
-            {
-                // Save a new route
-                return database?.InsertAsync(route);
-            }
-        }
-
-        public static int SaveRoute(GPXDataRouteTrack route)
-        {
-            if (route.Id != 0)
-            {
-                // Update an existing route
-                database?.UpdateAsync(route).Wait();
+                int rows = await _database.UpdateAsync(routeTrack);
+                if (rows == 0)
+                {
+                    Serilog.Log.Warning("RouteDatabase - Route or track {RouteTrackId} was not found, nothing was updated", routeTrack.Id);
+                }
             }
             else
             {
-                // Save a new route
-                database?.InsertAsync(route).Wait();
+                await _database.InsertAsync(routeTrack);
             }
 
-            return (route.Id);
+            return routeTrack.Id;
         }
 
-        public static Task<int>? DeleteRouteAsync(GPXDataRouteTrack route)
+        /// <summary>
+        /// Deletes a route or track.
+        /// </summary>
+        /// <returns>The number of rows deleted.</returns>
+        public static Task<int> DeleteRouteTrackAsync(GPXDataRouteTrack routeTrack)
         {
-            // Delete a route
-            return database?.DeleteAsync(route);
+            ArgumentNullException.ThrowIfNull(routeTrack);
+
+            return _database.DeleteAsync(routeTrack);
         }
 
-        public static Task<int>? DeleteRouteAsync(int id)
+        /// <summary>
+        /// Deletes a route or track by Id.
+        /// </summary>
+        /// <returns>The number of rows deleted (0 if it does not exist).</returns>
+        public static Task<int> DeleteRouteTrackAsync(int id)
         {
-            // Delete a route
-            return database?.DeleteAsync(database.Table<GPXDataRouteTrack>().Where(i => i.Id == id).FirstAsync().Result);
+            return _database.DeleteAsync<GPXDataRouteTrack>(id);
         }
     }
 }

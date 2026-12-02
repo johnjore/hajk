@@ -315,7 +315,7 @@ namespace hajk
                     Lat = wptType.lat,
                     Lon = wptType.lon
                 };
-                POIDatabase.SavePOI(p);
+                POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult();
 
                 if (DownloadOfflineMap)
                 {
@@ -397,7 +397,7 @@ namespace hajk
                     GPX = newGPX.ToXml(),
                     GPXStartLocation = $"{LatLon[0].Latitude.ToString(CultureInfo.InvariantCulture)},{LatLon[0].Longitude.ToString(CultureInfo.InvariantCulture)}",
                 };
-                r.Id = RouteDatabase.SaveRoute(r);
+                r.Id = RouteDatabase.SaveRouteTrackAsync(r).GetAwaiter().GetResult();
 
                 //If we are downloading GeoTiff and tiles
                 if (DownloadOfflineMap)
@@ -414,7 +414,7 @@ namespace hajk
                 {
                     MainThread.BeginInvokeOnMainThread(() =>
                     {
-                        Adapter.GpxAdapter.mGpxData.Insert(RouteDatabase.GetRouteAsync(r.Id).Result);
+                        Adapter.GpxAdapter.mGpxData.Insert(RouteDatabase.GetRouteTrackAsync(r.Id).Result);
                         Fragment_gpx.mAdapter?.NotifyDataSetChanged();
                     });
                 }
@@ -492,7 +492,7 @@ namespace hajk
                     GPX = newGPX.ToXml(),
                     GPXStartLocation = $"{LatLon[0].Latitude.ToString(CultureInfo.InvariantCulture)},{LatLon[0].Longitude.ToString(CultureInfo.InvariantCulture)}",
                 };
-                r.Id = RouteDatabase.SaveRoute(r);
+                r.Id = RouteDatabase.SaveRouteTrackAsync(r).GetAwaiter().GetResult();
 
                 //If we are downloading GeoTiff and tiles
                 if (DownloadOfflineMap)
@@ -509,7 +509,7 @@ namespace hajk
                 {
                     MainThread.BeginInvokeOnMainThread(() =>
                     {
-                        Adapter.GpxAdapter.mGpxData.Insert(RouteDatabase.GetRouteAsync(r.Id).Result);
+                        Adapter.GpxAdapter.mGpxData.Insert(RouteDatabase.GetRouteTrackAsync(r.Id).Result);
                         Fragment_gpx.mAdapter?.NotifyDataSetChanged();
                     });
                 }
@@ -775,7 +775,7 @@ namespace hajk
 
         private static async Task<bool> AddGPXToDatabase(int databaseId)
         {
-            var route_to_download = RouteDatabase.GetRouteAsync(databaseId).Result;
+            var route_to_download = RouteDatabase.GetRouteTrackAsync(databaseId).Result;
             GpxClass gpx_to_import = GpxClass.FromXml(route_to_download.GPX);
 
             //Get elevation data first
@@ -842,7 +842,7 @@ namespace hajk
             }
 
             //Save to DB
-            RouteDatabase.SaveRouteAsync(route_to_download).Wait();
+            RouteDatabase.SaveRouteTrackAsync(route_to_download).Wait();
 
             Toast.MakeText(Platform.AppContext, $"Finished downloads for '{route_to_download.Name}'", ToastLength.Short)?.Show();
             return true;
@@ -852,7 +852,7 @@ namespace hajk
         {
             try
             {
-                GPXDataRouteTrack route = RouteDatabase.GetRouteAsync(index).Result;
+                GPXDataRouteTrack route = RouteDatabase.GetRouteTrackAsync(index).Result;
                 GpxClass gpx = GpxClass.FromXml(route.GPX);
 
                 //Get tiles (Elevation and Map)
@@ -897,7 +897,7 @@ namespace hajk
                 route.GPX = gpx.ToXml();
 
                 //Update with new data
-                RouteDatabase.SaveRouteAsync(route).Wait();
+                RouteDatabase.SaveRouteTrackAsync(route).Wait();
 
                 //Create / Update thumbsize map
                 if (Looper.MyLooper() == null)
@@ -910,7 +910,7 @@ namespace hajk
                 if (ImageBase64String != null)
                 {
                     route.ImageBase64String = ImageBase64String;
-                    RouteDatabase.SaveRouteAsync(route).Wait();
+                    RouteDatabase.SaveRouteTrackAsync(route).Wait();
                 }
             }
             catch (Exception ex)

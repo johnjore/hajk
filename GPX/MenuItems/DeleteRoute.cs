@@ -20,7 +20,7 @@ namespace hajk.GPX
             if (await msg1.ShowDialog($"Delete", $"Delete '{vh.Name.Text}' ?", Android.Resource.Attribute.DialogIcon, false, Show_Dialog.MessageResult.YES, Show_Dialog.MessageResult.NO) == Show_Dialog.MessageResult.YES)
             {
                 //Get the GPX information
-                var route_to_delete = RouteDatabase.GetRouteAsync(vh.Id).Result;
+                var route_to_delete = RouteDatabase.GetRouteTrackAsync(vh.Id).Result;
                 GpxClass gpx_to_delete = GpxClass.FromXml(route_to_delete.GPX);
 
                 //Reset counters
@@ -72,7 +72,7 @@ namespace hajk.GPX
                 Log.Debug($"Done updating tiles for {vh.Id}");
 
                 //Remove from route DB
-                _ = RouteDatabase.DeleteRouteAsync(vh.Id);
+                await RouteDatabase.DeleteRouteTrackAsync(vh.Id);
 
                 //Remove from GUI
                 Adapter.GpxAdapter.mGpxData.RemoveAt(vh.AdapterPosition);

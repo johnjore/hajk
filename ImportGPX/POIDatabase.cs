@@ -1,113 +1,135 @@
 ﻿using hajk.Models;
 using SQLite;
 
-//https://docs.microsoft.com/en-us/xamarin/get-started/quickstarts/database?pivots=windows
-
 namespace hajk.Data
 {
-    public class POIDatabase
+    /// <summary>
+    /// Storage for points of interest (waypoints).
+    /// The database is essential to the app, so a failure to open it is logged and rethrown.
+    /// </summary>
+    public static class POIDatabase
     {
-        readonly static SQLiteAsyncConnection database;
+        private static readonly string _databasePath;
+        private static readonly SQLiteAsyncConnection _database;
 
         static POIDatabase()
         {
             try
             {
-                string dbPath = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.POIDB);
+                Directory.CreateDirectory(Fragment_Preferences.LiveData);
+                _databasePath = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.POIDB);
 
-                //new FileInfo(dbPath).Delete();
+                // Create/upgrade the schema synchronously so no thread has to block on an async call
+                using (var connection = new SQLiteConnection(_databasePath))
+                {
+                    connection.CreateTable<GPXDataPOI>();
+                }
 
-                database = new SQLiteAsyncConnection(dbPath);
-                database.CreateTableAsync<GPXDataPOI>().Wait();
+                _database = new SQLiteAsyncConnection(_databasePath);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"POIDatabase - POIDatabase()");
+                Serilog.Log.Fatal(ex, "POIDatabase - Failed to initialise the POI database");
+                throw;
             }
         }
 
-        //Replace existing database
-        public static async Task<bool> ReplaceDBAsync(string dbPath)
+        /// <summary>
+        /// Replaces the database file with <paramref name="sourcePath"/>, then brings the schema up to date.
+        /// </summary>
+        /// <returns><c>true</c> if the database was replaced.</returns>
+        public static async Task<bool> ReplaceDBAsync(string sourcePath)
         {
             try
             {
-                if (database != null)
+                if (!File.Exists(sourcePath))
                 {
-                    await database.CloseAsync();
+                    Serilog.Log.Error("POIDatabase - Replacement database '{SourcePath}' does not exist", sourcePath);
+                    return false;
                 }
 
-                File.Copy(dbPath, Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.POIDB), true);
+                // The connection is reopened automatically on next use
+                await _database.CloseAsync();
+                File.Copy(sourcePath, _databasePath, overwrite: true);
+
+                // The replacement may come from an older version of the app
+                await _database.CreateTableAsync<GPXDataPOI>();
+
+                return true;
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to replace POI database file");
+                Serilog.Log.Error(ex, "POIDatabase - Failed to replace the POI database file");
                 return false;
             }
-
-            return true;
         }
 
-        //Get all waypoints
-        public static Task<List<GPXDataPOI>> GetPOIAsync()
+        /// <summary>
+        /// Gets all POIs.
+        /// </summary>
+        public static Task<List<GPXDataPOI>> GetAllPOIsAsync()
         {
-            return database.Table<GPXDataPOI>().ToListAsync();
+            return _database.Table<GPXDataPOI>().ToListAsync();
         }
 
-        //Get specific names (Rogaining)
-        public static Task<List<GPXDataPOI>> GetPOIAsync(string Name)
+        /// <summary>
+        /// Gets all POIs with the given name (used for Rogaining).
+        /// </summary>
+        public static Task<List<GPXDataPOI>> GetPOIsByNameAsync(string name)
         {
-            return database.Table<GPXDataPOI>().Where(i => i.Name == Name).ToListAsync();
+            return _database.Table<GPXDataPOI>().Where(p => p.Name == name).ToListAsync();
         }
 
-
-        // Get a specific waypoint
-        public static Task<GPXDataPOI> GetPOIAsync(long? id)
+        /// <summary>
+        /// Gets a single POI, or <c>null</c> if it does not exist.
+        /// </summary>
+        public static async Task<GPXDataPOI?> GetPOIAsync(int id)
         {
-            if (id != null)
-                return database.Table<GPXDataPOI>().Where(i => i.Id == id).FirstOrDefaultAsync();
-            else return null;
+            return await _database.FindAsync<GPXDataPOI>(id);
         }
 
-        //Update or save a new waypoint
-        public static Task<int> SavePOIAsync(GPXDataPOI waypoint)
+        /// <summary>
+        /// Inserts a new POI (Id is 0) or updates an existing one.
+        /// </summary>
+        /// <returns>The Id of the saved POI. For a new POI, it is also set on <paramref name="poi"/>.</returns>
+        public static async Task<int> SavePOIAsync(GPXDataPOI poi)
         {
-            if (waypoint.Id != 0)
+            ArgumentNullException.ThrowIfNull(poi);
+
+            if (poi.Id != 0)
             {
-                // Update an existing waypoint
-                return database.UpdateAsync(waypoint);
+                int rows = await _database.UpdateAsync(poi);
+                if (rows == 0)
+                {
+                    Serilog.Log.Warning("POIDatabase - POI {PoiId} was not found, nothing was updated", poi.Id);
+                }
             }
             else
             {
-                // Save a new waypoint
-                return database.InsertAsync(waypoint);
+                await _database.InsertAsync(poi);
             }
+
+            return poi.Id;
         }
 
-        //Update or save a new waypoint
-        public static int SavePOI(GPXDataPOI waypoint)
+        /// <summary>
+        /// Deletes a POI.
+        /// </summary>
+        /// <returns>The number of rows deleted.</returns>
+        public static Task<int> DeletePOIAsync(GPXDataPOI poi)
         {
-            if (waypoint.Id != 0)
-            {
-                // Update an existing waypoint
-                return (database.UpdateAsync(waypoint).Result);
-            }
-            else
-            {
-                // Save a new waypoint
-                return (database.InsertAsync(waypoint).Result);
-            }
+            ArgumentNullException.ThrowIfNull(poi);
+
+            return _database.DeleteAsync(poi);
         }
 
-        // Delete a waypoint
-        public static Task<int> DeleteRouteAsync(GPXDataPOI waypoint)
+        /// <summary>
+        /// Deletes a POI by Id.
+        /// </summary>
+        /// <returns>The number of rows deleted (0 if the POI does not exist).</returns>
+        public static Task<int> DeletePOIAsync(int id)
         {
-            return database.DeleteAsync(waypoint);
-        }
-
-        // Delete a waypoint
-        public static Task<int> DeletePOIAsync(long? id)
-        {
-            return database.DeleteAsync(database.Table<GPXDataPOI>().Where(i => i.Id == id).FirstAsync().Result);
+            return _database.DeleteAsync<GPXDataPOI>(id);
         }
     }
 }

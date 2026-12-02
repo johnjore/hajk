@@ -32,7 +32,7 @@ namespace hajk.GPX
                     Directory.CreateDirectory(Fragment_Preferences.ShareFolder);
 
                 //Get the route
-                var route_to_export = RouteDatabase.GetRouteAsync(vh.Id).Result;
+                var route_to_export = RouteDatabase.GetRouteTrackAsync(vh.Id).Result;
                 GpxClass gpx_to_export = GpxClass.FromXml(route_to_export.GPX);
 
                 if (vh.GPXType == GPXType.Track)
@@ -59,7 +59,7 @@ namespace hajk.GPX
                 }
 
                 //Sanitize the filename
-                string safeName = FileNameSanitizer.Sanitize(Path.GetFileNameWithoutExtension(userdata.Text));
+                string safeName = FileNameSanitizer.Sanitize(FileNameSanitizer.RemoveExtension(userdata.Text, ".gpx"));
                 string? fileToShare = Path.Combine(Fragment_Preferences.ShareFolder, safeName + ".gpx");
 
                 gpx_to_export.ToFile(fileToShare);

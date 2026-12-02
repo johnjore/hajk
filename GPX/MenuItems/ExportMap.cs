@@ -32,10 +32,10 @@ namespace hajk.GPX
                     Directory.CreateDirectory(Fragment_Preferences.ShareFolder);
 
                 //Sanitize the filename
-                string safeName = FileNameSanitizer.Sanitize(Path.GetFileNameWithoutExtension(userdata.Text));
+                string safeName = FileNameSanitizer.Sanitize(FileNameSanitizer.RemoveExtension(userdata.Text, ".mbtiles"));
                 string? fileToShare = Path.Combine(Fragment_Preferences.ShareFolder, safeName + ".mbtiles");
 
-                GPXDataRouteTrack? route_to_export = RouteDatabase.GetRouteAsync(vh.Id)?.Result;
+                GPXDataRouteTrack? route_to_export = RouteDatabase.GetRouteTrackAsync(vh.Id)?.Result;
                 GpxClass gpx_to_export = GpxClass.FromXml(route_to_export?.GPX);
 
                 //Download

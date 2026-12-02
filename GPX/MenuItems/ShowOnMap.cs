@@ -13,7 +13,7 @@ namespace hajk.GPX
             Log.Information($"Show route on map '{layerName}'");
 
             //Get the route
-            var routetrack = RouteDatabase.GetRouteAsync(vh.Id).Result;
+            var routetrack = RouteDatabase.GetRouteTrackAsync(vh.Id).Result;
 
             //Add GPX to Map
             DisplayMapItems.AddRouteTrackToMap(routetrack, true, layerName, true);

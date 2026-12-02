@@ -32,7 +32,7 @@ namespace hajk.GPX
                 return;
             }
 
-            var route_to_download = RouteDatabase.GetRouteAsync(vh.Id).Result;
+            var route_to_download = RouteDatabase.GetRouteTrackAsync(vh.Id).Result;
             GpxClass gpx_to_download = GpxClass.FromXml(route_to_download.GPX);
 
             //Get map tiles
@@ -135,7 +135,7 @@ namespace hajk.GPX
             }
 
             //Save to the database
-            RouteDatabase.SaveRoute(route_to_download);
+            await RouteDatabase.SaveRouteTrackAsync(route_to_download);
 
             Toast.MakeText(Platform.AppContext, "Finished downloads", ToastLength.Short)?.Show();
 

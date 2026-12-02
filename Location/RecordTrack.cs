@@ -148,7 +148,7 @@ namespace hajk
                     NaismithTravelTime = $"{string.Format("{0:D2}", travel_hours)}:{string.Format("{0:D2}", travel_min)}",
                     GPXStartLocation = $"{track.Tracks[0].trkseg[0].trkpt[0].lat.ToString(CultureInfo.InvariantCulture)},{track.Tracks[0].trkseg[0].trkpt[0].lon.ToString(CultureInfo.InvariantCulture)}",
                 };
-                await RouteDatabase.SaveRouteAsync(r);
+                await RouteDatabase.SaveRouteTrackAsync(r);
 
                 //Remove checkpoint file
                 Serilog.Log.Debug("Deleting checkpoint file");
@@ -529,7 +529,7 @@ namespace hajk
 
                             if (iD >= 0 && trackGpx.Metadata.keywords != null)
                             {
-                                var routetrack = RouteDatabase.GetRouteAsync(iD).Result;
+                                var routetrack = RouteDatabase.GetRouteTrackAsync(iD).Result;
                                 string layerName = routetrack.Name + "|" + routetrack.Id;
 
                                 DisplayMapItems.AddRouteTrackToMap(routetrack, false, layerName, false);

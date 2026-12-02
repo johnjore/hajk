@@ -334,8 +334,7 @@ namespace hajk.Fragments
                     Serilog.Log.Debug($"ProgressBarIncrement '{ProgressBarIncrement}'");
 
                     //All Existing POIs
-                    List<GPXDataPOI> allPOIs = POIDatabase.GetPOIAsync().Result;
-                    allPOIs.AddRange(POIDatabase.GetPOIAsync().Result);
+                    List<GPXDataPOI> allPOIs = POIDatabase.GetAllPOIsAsync().GetAwaiter().GetResult();
 
                     //Import each one
                     foreach (GPXDataPOI newPOI in POIToImport)
@@ -355,7 +354,7 @@ namespace hajk.Fragments
                         if (oldPOI == null)
                         {
                             newPOI.Id = 0;
-                            POIDatabase.SavePOIAsync(newPOI);
+                            POIDatabase.SavePOIAsync(newPOI).GetAwaiter().GetResult();
                         }
 
                         //else its a duplicate, do not import                           
@@ -436,7 +435,7 @@ namespace hajk.Fragments
                         if (oldActivity == null)
                         {
                             newActivity.Id = 0;
-                            RouteDatabase.SaveRoute(newActivity);
+                            RouteDatabase.SaveRouteTrackAsync(newActivity).GetAwaiter().GetResult();
                         }
 
                         //else its a duplicate, do not import                           

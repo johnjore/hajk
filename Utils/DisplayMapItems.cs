@@ -27,7 +27,7 @@ namespace hajk
         {
             try
             {
-                List<GPXDataPOI> POIs = POIDatabase.GetPOIAsync().Result;
+                List<GPXDataPOI> POIs = POIDatabase.GetAllPOIsAsync().Result;
                 if (POIs == null || POIs.Count == 0) return;
 
                 var poiLayer = Fragment_map.map.Layers.FindLayer(Fragment_Preferences.Layer_Poi).FirstOrDefault();

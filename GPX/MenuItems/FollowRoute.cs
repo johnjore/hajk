@@ -14,7 +14,7 @@ namespace hajk.GPX
             Log.Information($"Follow route or track on map '{layerName}'");
 
             //Get the route
-            var routetrack = RouteDatabase.GetRouteAsync(vh.Id).Result;
+            var routetrack = RouteDatabase.GetRouteTrackAsync(vh.Id).Result;
 
             //Add GPX to Map
             DisplayMapItems.AddRouteTrackToMap(routetrack, true, layerName, true);

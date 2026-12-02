@@ -20,7 +20,7 @@ namespace hajk.GPX
             Log.Information($"Reverse route '{vh.Name?.Text}'");
 
             // Retrieve the route from the database
-            GPXDataRouteTrack? routeToReverse = RouteDatabase.GetRouteAsync(vh.Id)?.Result;
+            GPXDataRouteTrack? routeToReverse = RouteDatabase.GetRouteTrackAsync(vh.Id)?.Result;
             if (routeToReverse == null)
             {
                 Log.Fatal($"routetoReverse can't be null here");
@@ -82,7 +82,7 @@ namespace hajk.GPX
             routeToReverse.GPX = gpxToReverse.ToXml();
 
             Log.Debug($"Save the new route entry");
-            var dbID = RouteDatabase.SaveRoute(routeToReverse);
+            var dbID = await RouteDatabase.SaveRouteTrackAsync(routeToReverse);
 
             Log.Debug($"Update map tiles with new reference");
             await Task.Run(async () =>
