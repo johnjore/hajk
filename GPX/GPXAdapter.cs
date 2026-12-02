@@ -206,6 +206,8 @@ namespace hajk.Adapter
             }
         }
 
+        //Runs on the UI thread. The handlers must be awaited and must not block on the database (.Result / .Wait()):
+        //the awaited database call continues on the UI thread, so blocking it would deadlock and the app would hang
         private static async Task HandleMenuItemAsync(int? itemId, GPXViewHolder vh, ViewGroup parent)
         {
             try
@@ -213,16 +215,16 @@ namespace hajk.Adapter
                 switch (itemId)
                 {
                     case var id when id == Resource.Id.gpx_menu_followroute:
-                        Menus.FollowRoute(vh, parent);
+                        await Menus.FollowRoute(vh, parent);
                         break;
                     case var id when id == Resource.Id.gpx_menu_showonmap:
-                        Menus.ShowOnMap(vh, parent);
+                        await Menus.ShowOnMap(vh, parent);
                         break;
                     case var id when id == Resource.Id.gpx_menu_deleteroute:
                         await Menus.DeleteRoute(vh);
                         break;
                     case var id when id == Resource.Id.gpx_menu_reverseroute:
-                        Menus.ReverseRoute(vh);
+                        await Menus.ReverseRoute(vh);
                         break;
                     case var id when id == Resource.Id.gpx_menu_exportgpx:
                         Menus.ExportGPX(vh, parent);

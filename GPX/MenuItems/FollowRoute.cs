@@ -1,6 +1,7 @@
 ﻿using Android.Views;
 using AndroidX.Fragment.App;
 using hajk.Data;
+using hajk.Models;
 using Serilog;
 using SharpGPX;
 
@@ -8,13 +9,24 @@ namespace hajk.GPX
 {
     partial class Menus
     {
-        public static void FollowRoute(GPXViewHolder vh, ViewGroup parent)
+        /// <summary>
+        /// Shows the route or track on the map, switches to the map and starts recording.
+        /// Await it, never block on it: the UI thread must stay free for the database call to complete.
+        /// </summary>
+        public static async Task FollowRoute(GPXViewHolder vh, ViewGroup parent)
         {
-            var layerName = vh?.Name?.Text + "|" + vh?.Id;
-            Log.Information($"Follow route or track on map '{layerName}'");
+            //Read before the first await, as the view holder is reused while the list scrolls
+            int id = vh.Id;
+            string layerName = vh.Name?.Text + "|" + id;
+            Log.Information("Menus - Follow route or track on map '{LayerName}'", layerName);
 
             //Get the route
-            var routetrack = RouteDatabase.GetRouteTrackAsync(vh.Id).Result;
+            GPXDataRouteTrack? routetrack = await RouteDatabase.GetRouteTrackAsync(id);
+            if (routetrack?.GPX == null)
+            {
+                Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
+                return;
+            }
 
             //Add GPX to Map
             DisplayMapItems.AddRouteTrackToMap(routetrack, true, layerName, true);
@@ -27,7 +39,7 @@ namespace hajk.GPX
 
             //Save Route for off-route detection - Non-optimized version, so it has all waypoints
             MainActivity.ActiveRoute = GpxClass.FromXml(routetrack.GPX);
-            MainActivity.ActiveRoute.Metadata.keywords = vh.Id.ToString();
+            MainActivity.ActiveRoute.Metadata.keywords = id.ToString();
 
             //Start recording
             RecordTrack.StartTrackTimer();

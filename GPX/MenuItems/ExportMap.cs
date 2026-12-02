@@ -35,8 +35,15 @@ namespace hajk.GPX
                 string safeName = FileNameSanitizer.Sanitize(FileNameSanitizer.RemoveExtension(userdata.Text, ".mbtiles"));
                 string? fileToShare = Path.Combine(Fragment_Preferences.ShareFolder, safeName + ".mbtiles");
 
-                GPXDataRouteTrack? route_to_export = RouteDatabase.GetRouteTrackAsync(vh.Id)?.Result;
-                GpxClass gpx_to_export = GpxClass.FromXml(route_to_export?.GPX);
+                //Awaited, as blocking the UI thread here would deadlock
+                GPXDataRouteTrack? route_to_export = await RouteDatabase.GetRouteTrackAsync(vh.Id);
+                if (route_to_export?.GPX == null)
+                {
+                    Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", vh.Id);
+                    return;
+                }
+
+                GpxClass gpx_to_export = GpxClass.FromXml(route_to_export.GPX);
 
                 //Download
                 await DownloadRasterImageMap.DownloadMapAsync(gpx_to_export.GetBounds(), vh.Id);
