@@ -24,7 +24,10 @@ namespace hajk
     {
         //Workaround for https://github.com/Mapsui/Mapsui/issues/3048: the extent must be at least this big
         private const double MinimumExtentMeters = 1500;
-        private const int ThumbnailViewportHeight = 1000;
+        /// <summary>
+        /// The height in pixels of a thumbnail. The route and track lists reserve this height, so a row does not change size when its thumbnail has loaded.
+        /// </summary>
+        internal const int ThumbnailViewportHeight = 1000;
         private const int LayerBusyPollMilliseconds = 10;
         private static readonly TimeSpan LayerBusyTimeout = TimeSpan.FromSeconds(10);
 

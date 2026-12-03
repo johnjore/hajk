@@ -19,8 +19,8 @@ namespace hajk.GPX
 
             Log.Information($"Reverse route '{vh.Name?.Text}'");
 
-            // Retrieve the route from the database
-            GPXDataRouteTrack? routeToReverse = RouteDatabase.GetRouteTrackAsync(vh.Id)?.Result;
+            // Retrieve the route from the database. Awaited, as blocking the UI thread here would deadlock
+            GPXDataRouteTrack? routeToReverse = await RouteDatabase.GetRouteTrackAsync(vh.Id);
             if (routeToReverse == null)
             {
                 Log.Fatal($"routetoReverse can't be null here");

@@ -13,6 +13,10 @@ namespace hajk.Adapter
     {
         private const string TravelTimeSymbol = "\u23f1";
 
+        //The Ids of the routes and tracks that show the elevation plot instead of the map.
+        //The views are reused while scrolling, so what each item shows is kept here. Only used on the UI thread
+        private readonly HashSet<int> _showingElevation = new();
+
         public event EventHandler<int>? ItemClick;
 
         /// <summary>
@@ -77,14 +81,31 @@ namespace hajk.Adapter
                 string rating = ShenandoahsHikingDifficulty.CalculateRating(item.ShenandoahsScale);
                 ShenandoahsHikingDifficulty.UpdateTextField(vh.ShenandoahsHikingDifficulty, item.ShenandoahsScale, rating);
 
-                //Set default view for map and elevation. The views are reused, so clear what the previous item left in them
-                vh.TrackRouteMap.Visibility = ViewStates.Visible;
-                vh.TrackRouteElevation.Visibility = ViewStates.Gone;
+                //Show the map or the elevation plot, whichever this item was showing. The views are reused, so clear what the previous item left in them
+                bool showElevation = _showingElevation.Contains(item.Id);
+                vh.TrackRouteMap.Visibility = showElevation ? ViewStates.Gone : ViewStates.Visible;
+                vh.TrackRouteElevation.Visibility = showElevation ? ViewStates.Visible : ViewStates.Gone;
                 vh.TrackRouteMap.SetImageResource(0);
                 vh.TrackRouteElevation.Model = null;
 
-                //The thumbnail and elevation plot need the full record, which is slow to load
-                _ = BindDetailsAsync(vh, item.Id);
+                if (showElevation)
+                {
+                    vh.TrackRouteElevation.SetMinimumHeight(MapHeight(vh));
+                }
+
+                //Stop loading for the route or track this holder showed before. Then load what is shown for this one:
+                //the other one is loaded when it is first shown
+                vh.DetailsLoad?.Cancel();
+                vh.DetailsLoad = new CancellationTokenSource();
+
+                if (showElevation)
+                {
+                    _ = BindElevationAsync(vh, item.Id, vh.DetailsLoad.Token);
+                }
+                else
+                {
+                    _ = BindThumbnailAsync(vh, item.Id, vh.DetailsLoad.Token);
+                }
             }
             catch (Exception ex)
             {
@@ -93,47 +114,69 @@ namespace hajk.Adapter
         }
 
         /// <summary>
-        /// Loads the thumbnail and elevation plot without blocking the UI thread.
+        /// Loads the thumbnail without blocking the UI thread. Cancelled when the holder is bound to another route or track.
         /// </summary>
-        private static async Task BindDetailsAsync(GPXViewHolder vh, int id)
+        private static async Task BindThumbnailAsync(GPXViewHolder vh, int id, CancellationToken cancellationToken)
         {
             try
             {
-                GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
-                if (record == null)
+                //Only the thumbnail column: the GPX column is much larger and takes much longer to read
+                string? imageBase64 = await NewestFirstReader.ReadAsync(() => RouteDatabase.GetThumbnailAsync(id), cancellationToken);
+                if (string.IsNullOrEmpty(imageBase64))
                 {
                     return;
                 }
 
-                Bitmap? thumbnail = null;
-                if (!string.IsNullOrEmpty(record.ImageBase64String))
-                {
-                    thumbnail = await Task.Run(() => Utils.Misc.ConvertStringToBitmap(record.ImageBase64String));
-                }
+                Bitmap? thumbnail = await Task.Run(() => Utils.Misc.ConvertStringToBitmap(imageBase64), cancellationToken);
 
-                var elevationModel = string.IsNullOrEmpty(record.GPX)
-                    ? null
-                    : await Task.Run(() => GPX.Helpers.CreatePlotModel(GpxClass.FromXml(record.GPX)));
-
-                //The view could have been reused for another route or track while loading
-                if (vh.Id != id)
+                //The holder could have been bound to another route or track while loading
+                if (thumbnail == null || cancellationToken.IsCancellationRequested)
                 {
                     return;
                 }
 
-                if (thumbnail != null)
-                {
-                    vh.TrackRouteMap?.SetImageBitmap(thumbnail);
-                }
-
-                if (elevationModel != null && vh.TrackRouteElevation != null)
-                {
-                    vh.TrackRouteElevation.Model = elevationModel;
-                }
+                vh.TrackRouteMap?.SetImageBitmap(thumbnail);
+            }
+            catch (OperationCanceledException)
+            {
+                //The holder was bound to another route or track, so this thumbnail is no longer needed
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "GpxAdapter - BindDetailsAsync() for {Id}", id);
+                Serilog.Log.Error(ex, "GpxAdapter - BindThumbnailAsync() for {Id}", id);
+            }
+        }
+
+        /// <summary>
+        /// Loads the elevation plot without blocking the UI thread. Cancelled when the holder is bound to another route or track.
+        /// </summary>
+        private static async Task BindElevationAsync(GPXViewHolder vh, int id, CancellationToken cancellationToken)
+        {
+            try
+            {
+                string? gpx = await NewestFirstReader.ReadAsync(() => RouteDatabase.GetGpxAsync(id), cancellationToken);
+                if (string.IsNullOrEmpty(gpx))
+                {
+                    return;
+                }
+
+                var elevationModel = await Task.Run(() => GPX.Helpers.CreatePlotModel(GpxClass.FromXml(gpx)), cancellationToken);
+
+                //The holder could have been bound to another route or track while loading
+                if (elevationModel == null || cancellationToken.IsCancellationRequested || vh.TrackRouteElevation == null)
+                {
+                    return;
+                }
+
+                vh.TrackRouteElevation.Model = elevationModel;
+            }
+            catch (OperationCanceledException)
+            {
+                //The holder was bound to another route or track, so this elevation plot is no longer needed
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "GpxAdapter - BindElevationAsync() for {Id}", id);
             }
         }
 
@@ -157,6 +200,9 @@ namespace hajk.Adapter
                 //Toggle between map and elevation profile
                 if (vh.TrackRouteMap != null && vh.TrackRouteElevation != null)
                 {
+                    //Reserve the height of the thumbnail, so the row does not grow and push the rows below it down when the thumbnail has loaded
+                    vh.TrackRouteMap.SetMinimumHeight(DisplayMapItems.ThumbnailViewportHeight);
+
                     vh.TrackRouteMap.Click += (_, _) => ToggleMapElevationProfile(vh);
                     vh.TrackRouteElevation.Click += (_, _) => ToggleMapElevationProfile(vh);
                 }
@@ -206,6 +252,8 @@ namespace hajk.Adapter
             }
         }
 
+        //Runs on the UI thread. The handlers must be awaited and must not block on the database (.Result / .Wait()):
+        //the awaited database call continues on the UI thread, so blocking it would deadlock and the app would hang
         private static async Task HandleMenuItemAsync(int? itemId, GPXViewHolder vh, ViewGroup parent)
         {
             try
@@ -213,16 +261,16 @@ namespace hajk.Adapter
                 switch (itemId)
                 {
                     case var id when id == Resource.Id.gpx_menu_followroute:
-                        Menus.FollowRoute(vh, parent);
+                        await Menus.FollowRoute(vh, parent);
                         break;
                     case var id when id == Resource.Id.gpx_menu_showonmap:
-                        Menus.ShowOnMap(vh, parent);
+                        await Menus.ShowOnMap(vh, parent);
                         break;
                     case var id when id == Resource.Id.gpx_menu_deleteroute:
                         await Menus.DeleteRoute(vh);
                         break;
                     case var id when id == Resource.Id.gpx_menu_reverseroute:
-                        Menus.ReverseRoute(vh);
+                        await Menus.ReverseRoute(vh);
                         break;
                     case var id when id == Resource.Id.gpx_menu_exportgpx:
                         Menus.ExportGPX(vh, parent);
@@ -242,24 +290,45 @@ namespace hajk.Adapter
             }
         }
 
-        private static void ToggleMapElevationProfile(GPXViewHolder vh)
+        //The height of the map, so the elevation plot takes the same space. A row that never showed the map has not measured it yet
+        private static int MapHeight(GPXViewHolder vh)
+        {
+            return vh.TrackRouteMap != null && vh.TrackRouteMap.Height > 0 ? vh.TrackRouteMap.Height : DisplayMapItems.ThumbnailViewportHeight;
+        }
+
+        private void ToggleMapElevationProfile(GPXViewHolder vh)
         {
             if (vh.TrackRouteMap == null || vh.TrackRouteElevation == null)
             {
                 return;
             }
 
-            vh.TrackRouteElevation.SetMinimumHeight(vh.TrackRouteMap.Height);
+            CancellationToken cancellationToken = vh.DetailsLoad?.Token ?? CancellationToken.None;
 
             if (vh.TrackRouteMap.Visibility == ViewStates.Visible)
             {
+                vh.TrackRouteElevation.SetMinimumHeight(MapHeight(vh));
                 vh.TrackRouteMap.Visibility = ViewStates.Gone;
                 vh.TrackRouteElevation.Visibility = ViewStates.Visible;
+                _showingElevation.Add(vh.Id);
+
+                //The plot needs the full GPX, so it is built the first time it is shown
+                if (vh.TrackRouteElevation.Model == null)
+                {
+                    _ = BindElevationAsync(vh, vh.Id, cancellationToken);
+                }
             }
             else
             {
                 vh.TrackRouteMap.Visibility = ViewStates.Visible;
                 vh.TrackRouteElevation.Visibility = ViewStates.Gone;
+                _showingElevation.Remove(vh.Id);
+
+                //The thumbnail is not loaded for a row that was bound while it showed the elevation plot
+                if (vh.TrackRouteMap.Drawable == null)
+                {
+                    _ = BindThumbnailAsync(vh, vh.Id, cancellationToken);
+                }
             }
         }
 

@@ -1,6 +1,7 @@
 ﻿using Dasync.Collections;
 using hajk.Data;
 using hajk.Fragments;
+using hajk.Models;
 using Serilog;
 using SharpGPX;
 
@@ -19,8 +20,14 @@ namespace hajk.GPX
             MessageDialog msg1 = new(Platform.CurrentActivity);
             if (await msg1.ShowAsync($"Delete", $"Delete '{vh.Name.Text}' ?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No) == MessageDialog.MessageResult.Yes)
             {
-                //Get the GPX information
-                var route_to_delete = RouteDatabase.GetRouteTrackAsync(vh.Id).Result;
+                //Get the GPX information. Awaited, as blocking the UI thread here would deadlock
+                GPXDataRouteTrack? route_to_delete = await RouteDatabase.GetRouteTrackAsync(vh.Id);
+                if (route_to_delete?.GPX == null)
+                {
+                    Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", vh.Id);
+                    return;
+                }
+
                 GpxClass gpx_to_delete = GpxClass.FromXml(route_to_delete.GPX);
 
                 //Reset counters

@@ -7,7 +7,11 @@ namespace hajk.GPX
 {
     public class UTMHelpers
     {
-        public static int UTMtoLatLon(string? a, int b, long UTMX, long UTMY)
+        /// <summary>
+        /// Saves a POI at the UTM position. Await it, never block on it: the UI thread must stay free for the database call to complete.
+        /// </summary>
+        /// <returns>The Id of the saved POI, or 0 if it could not be saved.</returns>
+        public static async Task<int> UTMtoLatLonAsync(string? a, int b, long UTMX, long UTMY)
         {
             UniversalTransverseMercator utm = new UniversalTransverseMercator(a, b, UTMX, UTMY);
             Coordinate c = UniversalTransverseMercator.ConvertUTMtoLatLong(utm);
@@ -24,7 +28,7 @@ namespace hajk.GPX
                 Lon = (decimal)c.Longitude.ToDouble()
             };
 
-            int result = POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult();
+            int result = await POIDatabase.SavePOIAsync(p);
             _ = DisplayMapItems.AddPOIToMapAsync();
 
             return result;

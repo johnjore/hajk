@@ -185,6 +185,11 @@ namespace hajk
         public ImageView? TrackRouteMap { get; set; }
         public PlotView? TrackRouteElevation { get; set; }
 
+        /// <summary>
+        /// Cancelled when this holder is bound to another route or track, to stop loading the thumbnail and elevation plot of the previous one.
+        /// </summary>
+        public CancellationTokenSource? DetailsLoad { get; set; }
+
         /// <param name="listener">Not used: clicks on a row are not handled.</param>
         public GPXViewHolder(Android.Views.View itemview, Action<int> listener) : base(itemview)
         {

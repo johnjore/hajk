@@ -110,6 +110,26 @@ namespace hajk.Data
         }
 
         /// <summary>
+        /// Gets only the thumbnail of a route or track. The GPX column is much larger, and is not read.
+        /// </summary>
+        /// <returns>The base64 encoded image, or <c>null</c> if there is none or the route or track does not exist.</returns>
+        public static Task<string?> GetThumbnailAsync(int id)
+        {
+            return _database.ExecuteScalarAsync<string?>(
+                $"SELECT {nameof(GPXDataRouteTrack.ImageBase64String)} FROM {nameof(GPXDataRouteTrack)} WHERE {nameof(GPXDataRouteTrack.Id)} = ?", id);
+        }
+
+        /// <summary>
+        /// Gets only the GPX of a route or track. The thumbnail column is not read.
+        /// </summary>
+        /// <returns>The GPX XML, or <c>null</c> if there is none or the route or track does not exist.</returns>
+        public static Task<string?> GetGpxAsync(int id)
+        {
+            return _database.ExecuteScalarAsync<string?>(
+                $"SELECT {nameof(GPXDataRouteTrack.GPX)} FROM {nameof(GPXDataRouteTrack)} WHERE {nameof(GPXDataRouteTrack.Id)} = ?", id);
+        }
+
+        /// <summary>
         /// Inserts a new route or track (Id is 0) or updates an existing one.
         /// </summary>
         /// <returns>The Id of the saved record. For a new record, it is also set on <paramref name="routeTrack"/>.</returns>

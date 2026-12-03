@@ -48,7 +48,7 @@ namespace hajk.Fragments
             Android.Widget.Button? btnAddPOI = view?.FindViewById<Android.Widget.Button>(Resource.Id.btnAddPOI);
             if (btnAddPOI != null)
             {
-                btnAddPOI.Click += delegate
+                btnAddPOI.Click += async delegate
                 {
                     //Dismiss();
 
@@ -71,7 +71,7 @@ namespace hajk.Fragments
                         var a = mapUTMZone?.Text?[mapUTMZone.Text.Length - 1].ToString().ToUpper();
                         var b = Convert.ToInt16(mapUTMZone?.Text?.Substring(0, mapUTMZone.Text.Length - 1));
 
-                        int result = GPX.UTMHelpers.UTMtoLatLon(a, b, UTM_X, UTM_Y);
+                        int result = await GPX.UTMHelpers.UTMtoLatLonAsync(a, b, UTM_X, UTM_Y);
                         if (result > 0)
                         {
                             Toast.MakeText(Android.App.Application.Context, "Added POI to database", ToastLength.Short)?.Show();
