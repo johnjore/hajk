@@ -248,10 +248,17 @@ namespace hajk
                     return LookupFailed;
                 }
 
-                //Lookup elevation at that location
-                using var geoTiff = new GeoTiff(fileName);
-                var (easting, northing) = SphericalMercator.FromLonLat(position.Longitude, position.Latitude);
-                return Convert.ToDecimal(geoTiff.GetElevationAtLatLon(northing, easting));
+                //Lookup elevation at that location. GeoTiff has a Dispose() but does not implement IDisposable, so 'using' can't be used
+                var geoTiff = new GeoTiff(fileName);
+                try
+                {
+                    var (easting, northing) = SphericalMercator.FromLonLat(position.Longitude, position.Latitude);
+                    return Convert.ToDecimal(geoTiff.GetElevationAtLatLon(northing, easting));
+                }
+                finally
+                {
+                    geoTiff.Dispose();
+                }
             }
             catch (Exception ex)
             {
@@ -314,12 +321,19 @@ namespace hajk
                     }
 
                     Serilog.Log.Information("Looking up elevation data in '{FileName}'", group.Key);
-                    using var geoTiff = new GeoTiff(group.Key);
-
-                    foreach (wptType point in group)
+                    //GeoTiff has a Dispose() but does not implement IDisposable, so 'using' can't be used
+                    var geoTiff = new GeoTiff(group.Key);
+                    try
                     {
-                        SetElevation(point, geoTiff, group.Key);
-                        ReportProgress();
+                        foreach (wptType point in group)
+                        {
+                            SetElevation(point, geoTiff, group.Key);
+                            ReportProgress();
+                        }
+                    }
+                    finally
+                    {
+                        geoTiff.Dispose();
                     }
                 }
             }
