@@ -129,6 +129,8 @@ namespace hajk
             return failedCount;
         }
 
+        //No UI work in here, so it never needs to continue on the calling thread (ConfigureAwait(false)).
+        //LookupElevationData(Position) blocks on this from the UI thread, which would deadlock otherwise
         private static async Task<DownloadResult> DownloadTileAsync(AwesomeTiles.Tile tile, string fileName)
         {
             string url = $"{Fragment_Preferences.COGGeoTiffServer}{tile.Zoom}/{tile.X}/{tile.Y}.tif";
@@ -137,11 +139,11 @@ namespace hajk
             {
                 try
                 {
-                    using HttpResponseMessage response = await DownloadClient.GetAsync(url);
+                    using HttpResponseMessage response = await DownloadClient.GetAsync(url).ConfigureAwait(false);
 
                     if (response.StatusCode == HttpStatusCode.OK)
                     {
-                        WriteFile(fileName, await response.Content.ReadAsByteArrayAsync());
+                        WriteFile(fileName, await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
                         Serilog.Log.Information("Downloaded elevation tile x/y: {X}/{Y}, id: {Id} from '{Url}'", tile.X, tile.Y, tile.Id, url);
                         return DownloadResult.Downloaded;
                     }
@@ -163,7 +165,7 @@ namespace hajk
 
                 if (attempt < MaxDownloadAttempts)
                 {
-                    await Task.Delay(RetryDelay);
+                    await Task.Delay(RetryDelay).ConfigureAwait(false);
                 }
             }
 

@@ -42,7 +42,7 @@ namespace hajk.Fragments
             Android.Widget.Button? btnAddGPSPOI = view?.FindViewById<Android.Widget.Button>(Resource.Id.btnAddGPSPOI);
             if (btnAddGPSPOI != null)
             {
-                btnAddGPSPOI.Click += delegate
+                btnAddGPSPOI.Click += async delegate
                 {
                     Dismiss();
 
@@ -62,7 +62,7 @@ namespace hajk.Fragments
                                 Lon = (decimal)c.Longitude.DecimalDegree,
                             };
 
-                            if (Data.POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult() > 0)
+                            if (await Data.POIDatabase.SavePOIAsync(p) > 0)
                             {
                                 _ = DisplayMapItems.AddPOIToMapAsync();
                                 Toast.MakeText(Android.App.Application.Context, $"Added POI {c}", ToastLength.Short)?.Show();

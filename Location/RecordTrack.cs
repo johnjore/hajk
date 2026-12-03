@@ -518,25 +518,30 @@ namespace hajk
                     }
                     else
                     {
+                        //Read the checkpoint and the route being followed here, on a background thread. The UI thread must never block on the database
+                        string contents = File.ReadAllText(Fragment_Preferences.CheckpointGPX);
+                        GpxClass checkpointGpx = GpxClass.FromXml(contents);
+
+                        GPXDataRouteTrack? followedRoute = null;
+                        if (int.TryParse(checkpointGpx.Metadata.keywords, out int iD) && iD >= 0)
+                        {
+                            followedRoute = await RouteDatabase.GetRouteTrackAsync(iD);
+                        }
+
                         await MainThread.InvokeOnMainThreadAsync(() =>
                         {
-                            string contents = File.ReadAllText(Fragment_Preferences.CheckpointGPX);
-                            trackGpx = GpxClass.FromXml(contents);
+                            trackGpx = checkpointGpx;
 
-                            int iD = -1;
-                            Serilog.Log.Debug("Adding the route being followed to map");
-                            int.TryParse(trackGpx.Metadata.keywords, out iD);
-
-                            if (iD >= 0 && trackGpx.Metadata.keywords != null)
+                            if (followedRoute?.GPX != null)
                             {
-                                var routetrack = RouteDatabase.GetRouteTrackAsync(iD).Result;
-                                string layerName = routetrack.Name + "|" + routetrack.Id;
+                                Serilog.Log.Debug("Adding the route being followed to map");
+                                string layerName = followedRoute.Name + "|" + followedRoute.Id;
 
-                                DisplayMapItems.AddRouteTrackToMap(routetrack, false, layerName, false);
+                                DisplayMapItems.AddRouteTrackToMap(followedRoute, false, layerName, false);
 
                                 Serilog.Log.Debug("Adding route following to map");
-                                MainActivity.ActiveRoute = GpxClass.FromXml(routetrack.GPX);
-                                MainActivity.ActiveRoute.Metadata.keywords = routetrack.Id.ToString();
+                                MainActivity.ActiveRoute = GpxClass.FromXml(followedRoute.GPX);
+                                MainActivity.ActiveRoute.Metadata.keywords = followedRoute.Id.ToString();
                             }
 
                             Serilog.Log.Debug("Adding recording to map");

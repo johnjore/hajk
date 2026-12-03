@@ -24,7 +24,6 @@ namespace hajk
     [Activity(Name = "no.johnjore.hajk.MainActivity", Label = "@string/app_name", Theme = "@style/AppTheme.NoActionBar", MainLauncher = true)]
     public class MainActivity : AppCompatActivity, NavigationView.IOnNavigationItemSelectedListener
     {
-        public static RouteDatabase? routedatabase;
         public static GpxClass? ActiveRoute = null;                  // Active Route / Track for calculations, inc Off-Route detection
 
         protected override async void OnCreate(Bundle? savedInstanceState)
@@ -285,32 +284,50 @@ namespace hajk
             return true;
         }
 
+        /// <summary>
+        /// Adds the current location as a POI. Started without waiting for it, so it handles its own exceptions.
+        /// </summary>
+        private static async Task AddCurrentLocationAsPOIAsync()
+        {
+            try
+            {
+                var currentLocation = LocationForegroundService.GetLocation();
+                if (currentLocation == null)
+                {
+                    return;
+                }
+
+                GPXDataPOI p = new()
+                {
+                    Name = "Manual Entry",
+                    Description = "",
+                    Symbol = null,
+                    Lat = (decimal)currentLocation.Latitude,
+                    Lon = (decimal)currentLocation.Longitude,
+                };
+
+                //Awaited, as blocking the UI thread on the database would deadlock
+                if (await POIDatabase.SavePOIAsync(p) > 0)
+                {
+                    await DisplayMapItems.AddPOIToMapAsync();
+                }
+                else
+                {
+                    Serilog.Log.Error("Failed to add POI to database");
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Failed to add the current location as a POI");
+            }
+        }
+
         public override bool OnOptionsItemSelected(IMenuItem item)
         {
             int id = item.ItemId;
             if (id == Resource.Id.AddCurrentLocationAsPOI)
             {
-                var CurrentLocation = LocationForegroundService.GetLocation();
-                if (CurrentLocation != null)
-                {
-                    GPXDataPOI p = new()
-                    {
-                        Name = "Manual Entry",
-                        Description = "",
-                        Symbol = null,
-                        Lat = (decimal)CurrentLocation.Latitude,
-                        Lon = (decimal)CurrentLocation.Longitude,
-                    };
-
-                    if (POIDatabase.SavePOIAsync(p).GetAwaiter().GetResult() > 0)
-                    {
-                        _ = DisplayMapItems.AddPOIToMapAsync();
-                    }
-                    else
-                    {
-                        Serilog.Log.Error("Failed to add POI to database");
-                    }
-                }
+                _ = AddCurrentLocationAsPOIAsync();
             }
             if (id == Resource.Id.SaveGPSasPOI)
             {
