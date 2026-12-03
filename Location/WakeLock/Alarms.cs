@@ -225,15 +225,19 @@ internal static class Alarms
         return PendingIntent.GetBroadcast(context, AlarmRequestCode, intent, flags);
     }
 
+    /// <summary>
+    /// True while a recording is running in this process. The preference alone is not enough: it survives the process, and
+    /// an alarm that wakes a new process would otherwise keep re-arming itself with nothing there to record.
+    /// </summary>
     private static bool IsRecordingTrack()
     {
-        return Preferences.Get(RecordingTrackKey, false);
+        return Preferences.Get(RecordingTrackKey, false) && hajk.RecordTrack.IsSessionActive;
     }
 
     /// <summary>The number of locations in the recording. Grows each time the recorder adds one.</summary>
     private static int RecordedCount()
     {
-        return hajk.RecordTrack.trackGpx?.Waypoints?.Count ?? 0;
+        return hajk.RecordTrack.TrackGpx.Waypoints.Count;
     }
 
     /// <summary>Only called while recording. True if there is no stored fix or it is older than two update intervals.</summary>

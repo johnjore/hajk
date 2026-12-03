@@ -258,12 +258,12 @@ namespace hajk
         {
             try
             {
-                view.FindViewById<TextView>(Resource.Id.RecordedWaypointsAndTime).Text = $"Waypoints: {RecordTrack.trackGpx.Waypoints.Count.ToString()} / Duration: n/a or not recording";
+                view.FindViewById<TextView>(Resource.Id.RecordedWaypointsAndTime).Text = $"Waypoints: {RecordTrack.TrackGpx.Waypoints.Count.ToString()} / Duration: n/a or not recording";
 
-                if (RecordTrack.trackGpx.Waypoints.Count > 0)
+                if (RecordTrack.TrackGpx.Waypoints.Count > 0)
                 {
-                    var RecordedWaypointAndTime = $"Waypoints: {RecordTrack.trackGpx.Waypoints.Count.ToString()} / " +
-                        "Duration: " + (DateTime.Now - RecordTrack.trackGpx.Waypoints.First().time).ToString(@"hh\:mm\:ss");
+                    var RecordedWaypointAndTime = $"Waypoints: {RecordTrack.TrackGpx.Waypoints.Count.ToString()} / " +
+                        "Duration: " + (DateTime.UtcNow - RecordTrack.TrackGpx.Waypoints.First().time.ToUniversalTime()).ToString(@"hh\:mm\:ss");
                     view.FindViewById<TextView>(Resource.Id.RecordedWaypointsAndTime).Text = RecordedWaypointAndTime;
                 }
             }
@@ -275,14 +275,14 @@ namespace hajk
             //Calculate Distance / Ascent / Descent from Start to Current Position
             try
             {
-                if (RecordTrack.trackGpx.Waypoints.Count > 0)
+                if (RecordTrack.TrackGpx.Waypoints.Count > 0)
                 {
-                    (int TrackAscentFromStart_m, int TrackDescentFromStart_m, int TrackDistanceFromStart_m) = GPXUtils.GPXUtils.CalculateElevationDistanceData(RecordTrack.trackGpx.Waypoints, 0, RecordTrack.trackGpx.Waypoints.Count - 1);
+                    (int TrackAscentFromStart_m, int TrackDescentFromStart_m, int TrackDistanceFromStart_m) = GPXUtils.GPXUtils.CalculateElevationDistanceData(RecordTrack.TrackGpx.Waypoints, 0, RecordTrack.TrackGpx.Waypoints.Count - 1);
                     var DistanceTravelled = (TrackDistanceFromStart_m / 1000.0).ToString("N2") + "km";
                     Serilog.Log.Debug($"TrackDistanceFromStart_m: '{TrackDistanceFromStart_m.ToString()}', DistanceTravelled: '{DistanceTravelled}', TrackAscentFromStart_m: '{TrackAscentFromStart_m.ToString()}', TrackDescentFromStart_m: '{TrackDescentFromStart_m}'");
 
                     //Graph from RecordTrack
-                    Graph? s1 = CreateSeries(RecordTrack.trackGpx?.Waypoints, "#4CAF50", "#00FFFFFF", 0.0, 0, RecordTrack.trackGpx?.Waypoints.Count - 1, "Walked_"); //Recording, the past
+                    Graph? s1 = CreateSeries(RecordTrack.TrackGpx?.Waypoints, "#4CAF50", "#00FFFFFF", 0.0, 0, RecordTrack.TrackGpx?.Waypoints.Count - 1, "Walked_"); //Recording, the past
                     g.Add(s1);
 
                     return (AscentFromStart_m: TrackAscentFromStart_m, DescentFromStart_m: TrackDescentFromStart_m, DistanceFromStart_m: TrackDistanceFromStart_m);

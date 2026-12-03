@@ -273,7 +273,7 @@ namespace hajk
             return min > max ? (min + adjustment, max - adjustment) : (min - adjustment, max + adjustment);
         }
 
-        private static void ZoomToGpx(GpxClass gpx)
+        public static void ZoomToGpx(GpxClass gpx)
         {
             boundsType? bounds = gpx.GetBounds();
             if (bounds == null)

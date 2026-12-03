@@ -180,9 +180,10 @@ namespace Utils
         {
             try
             {
-                if (Preferences.Get("RecordingTrack", false))
+                //Also when the recording is paused
+                if (RecordTrack.IsSessionActive)
                 {
-                    await RecordTrack.EndTrackTimer();
+                    await RecordTrack.StopRecordingAsync();
                 }
             }
             catch (Exception ex)

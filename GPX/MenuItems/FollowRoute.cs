@@ -42,7 +42,7 @@ namespace hajk.GPX
             MainActivity.ActiveRoute.Metadata.keywords = id.ToString();
 
             //Start recording
-            RecordTrack.StartTrackTimer();
+            RecordTrack.StartRecording();
         }
     }
 }
