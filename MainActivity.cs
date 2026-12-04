@@ -382,13 +382,13 @@ namespace hajk
 
             if (id == Resource.Id.SaveGPSasPOI)
             {
-                ShowDialogFragment(Fragment_gps_poi.NewInstace(null!));
+                ShowDialogFragment(new Fragment_gps_poi());
                 return true;
             }
 
             if (id == Resource.Id.AddRogainingPOI)
             {
-                ShowDialogFragment(Fragment_markers.NewInstace(null!));
+                ShowDialogFragment(new Fragment_rogaining_poi());
                 return true;
             }
 
