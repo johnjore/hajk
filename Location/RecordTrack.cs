@@ -165,8 +165,9 @@ namespace hajk
         }
 
         /// <summary>
-        /// Ends the recording and asks if the track is to be saved. When it is not saved, the recording is dropped from
-        /// memory, but the checkpoint file is kept, so it can still be loaded the next time the app starts.
+        /// Ends the recording and asks if the track is to be saved. When the answer is No, the recording is discarded:
+        /// it is dropped from memory and the checkpoint file is deleted. If the question could not be asked, or saving fails,
+        /// the checkpoint file is kept, so the recording can be loaded the next time the app starts.
         /// </summary>
         /// <returns>True if the track was saved.</returns>
         public static async Task<bool> StopRecordingAsync()
@@ -196,19 +197,22 @@ namespace hajk
 
                 MessageDialog dialog = new(Platform.CurrentActivity);
                 MessageDialog.MessageResult answer = await dialog.ShowAsync("Track", "Save Track ?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
+                if (answer == MessageDialog.MessageResult.No)
+                {
+                    Log.Information("RecordTrack - StopRecordingAsync() - The track is not saved, deleting the checkpoint file");
+                    DeleteCheckpointIfIdle();
+                    return false;
+                }
+
                 if (answer != MessageDialog.MessageResult.Yes)
                 {
-                    Log.Information("RecordTrack - StopRecordingAsync() - The track is not saved. The checkpoint file is kept");
+                    //The dialog could not be shown. Do not throw the recording away without an answer
+                    Log.Warning("RecordTrack - StopRecordingAsync() - The dialog could not be shown, the checkpoint file is kept");
                     return false;
                 }
 
                 await SaveTrackAsync(recording);
-
-                //Once a new recording has started it owns the checkpoint file
-                if (!_sessionActive)
-                {
-                    DeleteCheckpoint();
-                }
+                DeleteCheckpointIfIdle();
 
                 return true;
             }
@@ -317,7 +321,7 @@ namespace hajk
                 //Wait for the recording interval, except for the first two points and when an alarm woke the device for this fix
                 if (previous != null && waypoints.Count >= 2 && !Alarms.WaitingForLocation)
                 {
-                    TimeSpan interval = TimeSpan.FromSeconds(GetIntPreference(RecordingIntervalKey, Fragment_Preferences.freq_s, 1));
+                    TimeSpan interval = TimeSpan.FromSeconds(Utils.Misc.GetIntPreference(RecordingIntervalKey, Fragment_Preferences.freq_s, 1));
                     if (fixTime - previous.time.ToUniversalTime() < interval - IntervalTolerance)
                     {
                         return;
@@ -504,6 +508,15 @@ namespace hajk
             catch (Exception ex)
             {
                 Log.Error(ex, "RecordTrack - SaveCheckpoint() - Failed to save '{File}'", Fragment_Preferences.CheckpointGPX);
+            }
+        }
+
+        /// <summary>Deletes the checkpoint file of a recording that has ended, unless a new recording has started and owns it now.</summary>
+        private static void DeleteCheckpointIfIdle()
+        {
+            if (!_sessionActive)
+            {
+                DeleteCheckpoint();
             }
         }
 
@@ -766,7 +779,7 @@ namespace hajk
                 return;
             }
 
-            int interval_s = GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1);
+            int interval_s = Utils.Misc.GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1);
             _offRouteTimer = new System.Threading.Timer(CheckOffRoute, null, TimeSpan.Zero, TimeSpan.FromSeconds(interval_s));
         }
 
@@ -794,7 +807,7 @@ namespace hajk
                 }
 
                 GPXUtils.Position here = new(fix.Latitude, fix.Longitude, 0, false, null);
-                int maxDistance_m = GetIntPreference(OffRouteDistanceKey, Fragment_Preferences.OffTrackDistanceWarning_m, 1);
+                int maxDistance_m = Utils.Misc.GetIntPreference(OffRouteDistanceKey, Fragment_Preferences.OffTrackDistanceWarning_m, 1);
 
                 if (IsOnRoute(route, here, maxDistance_m))
                 {
@@ -865,7 +878,7 @@ namespace hajk
                 {
                     try
                     {
-                        int snooze_m = GetIntPreference(OffRouteSnoozeKey, Fragment_Preferences.OffRouteSnooze_m, 1);
+                        int snooze_m = Utils.Misc.GetIntPreference(OffRouteSnoozeKey, Fragment_Preferences.OffRouteSnooze_m, 1);
 
                         var resources = Platform.CurrentActivity?.Resources;
                         string title = resources?.GetString(Resource.String.OffRouteAlarm) ?? string.Empty;
@@ -901,20 +914,10 @@ namespace hajk
         /// <summary>No off-route checks for the given time. The checks after that are at the normal interval.</summary>
         private static void SnoozeOffRouteChecks(int minutes)
         {
-            int interval_s = GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1);
+            int interval_s = Utils.Misc.GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1);
             _offRouteTimer?.Change(TimeSpan.FromMinutes(minutes), TimeSpan.FromSeconds(interval_s));
         }
 
         #endregion
-
-        /// <summary>
-        /// Reads a whole number that is stored as text in the preferences. The default is used when it is empty,
-        /// not a number, or below the minimum.
-        /// </summary>
-        private static int GetIntPreference(string key, int defaultValue, int minimum)
-        {
-            string text = Preferences.Get(key, defaultValue.ToString(CultureInfo.InvariantCulture));
-            return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value >= minimum ? value : defaultValue;
-        }
     }
 }

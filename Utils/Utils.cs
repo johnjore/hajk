@@ -3,6 +3,7 @@ using Android.Graphics;
 using Android.Util;
 using hajk;
 using Mapsui.Layers;
+using System.Globalization;
 
 namespace Utils
 {
@@ -193,6 +194,16 @@ namespace Utils
             }
 
             MainThread.BeginInvokeOnMainThread(() => Platform.CurrentActivity?.FinishAffinity());
+        }
+
+        /// <summary>
+        /// Reads a whole number that is stored as text in the preferences. The default is used when it is empty,
+        /// not a number, or below the minimum.
+        /// </summary>
+        public static int GetIntPreference(string key, int defaultValue, int minimum)
+        {
+            string text = Preferences.Get(key, defaultValue.ToString(CultureInfo.InvariantCulture));
+            return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value >= minimum ? value : defaultValue;
         }
 
         public static string KMvsM(double value)
