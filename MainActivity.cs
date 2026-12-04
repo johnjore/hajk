@@ -218,7 +218,7 @@ namespace hajk
                 }
 
                 //Restore recording checkpoint file?
-                RecordTrack.RestoreCheckPoint();
+                _ = RecordTrack.RestoreCheckpointAsync();
 
                 //Clean share folder
                 Share.CleanSharefolder();
@@ -424,6 +424,9 @@ namespace hajk
             {
                 Log.Information($"OnDestroy()");
 
+                //A recording stops with the location service. Keep what was recorded for the next start
+                RecordTrack.SuspendRecording();
+
                 //Location Service
                 Intent locationServiceIntent = new(this, typeof(LocationForegroundService));
                 locationServiceIntent.SetAction(Fragment_Preferences.ACTION_STOP_SERVICE);
@@ -501,48 +504,25 @@ namespace hajk
             }
             else if (id == Resource.Id.nav_recordtrack)
             {
-                if (Preferences.Get("RecordingTrack", Fragment_Preferences.RecordingTrack))
+                //A paused recording is still a recording, so it is stopped here too. RecordTrack updates the menu
+                if (RecordTrack.IsSessionActive)
                 {
-                    RecordTrack.EndTrackTimer();
-                    item.SetTitle(Resource.String.Record_Track);
-
-                    //Disable the menu item for pause / resume
-                    Platform.CurrentActivity?
-                        .FindViewById<NavigationView>(Resource.Id.nav_view)?
-                        .Menu?
-                        .FindItem(Resource.Id.nav_PauseResumeRecordTrack)?
-                        .SetTitle(Resource.String.PauseRecord_Track)
-                        .SetEnabled(false);
-
-                    Platform.CurrentActivity?
-                        .FindViewById<NavigationView>(Resource.Id.nav_view)?
-                        .Invalidate();
+                    _ = RecordTrack.StopRecordingAsync();
                 }
                 else
                 {
-                    RecordTrack.StartTrackTimer();
+                    RecordTrack.StartRecording();
                 }
             }
             else if (id == Resource.Id.nav_PauseResumeRecordTrack)
             {
-                var item_nav = Microsoft.Maui.ApplicationModel.
-                    Platform.CurrentActivity?
-                    .FindViewById<NavigationView>(Resource.Id.nav_view)?
-                    .Menu.FindItem(Resource.Id.nav_PauseResumeRecordTrack);
-
-                if (item_nav?.TitleFormatted?.ToString() == Resources?.GetString(Resource.String.PauseRecord_Track))
+                if (RecordTrack.IsRecording)
                 {
-                    Location.WakeLock.Alarms.Cancel();
-
-                    Preferences.Set("RecordingTrack", false);
-                    item_nav?.SetTitle(Resource.String.ResumeRecord_Track);
+                    RecordTrack.PauseRecording();
                 }
                 else
                 {
-                    Location.WakeLock.Alarms.Schedule();
-
-                    Preferences.Set("RecordingTrack", true);
-                    item_nav?.SetTitle(Resource.String.PauseRecord_Track);
+                    RecordTrack.ResumeRecording();
                 }
             }
             else if (id == Resource.Id.nav_routes)

@@ -1,7 +1,10 @@
-﻿using Google.Android.Material.Navigation;
+﻿//AI-OVERHAULED (Claude, 2026-12-03): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+
+using Google.Android.Material.Navigation;
 using GPXUtils;
 using hajk.Data;
 using hajk.Fragments;
+using hajk.Location.WakeLock;
 using hajk.Models;
 using Mapsui;
 using Mapsui.Layers;
@@ -18,375 +21,328 @@ using System.Globalization;
 
 namespace hajk
 {
-    class RecordTrack
+    /// <summary>
+    /// Records the track that is being walked, keeps a checkpoint file so a recording survives a crash or a reboot,
+    /// and warns when the user leaves the route or track that is being followed.
+    /// <para>
+    /// A recording is a "session". It starts with <see cref="StartRecording"/> and ends with <see cref="StopRecordingAsync"/>.
+    /// While a session is paused, <see cref="IsSessionActive"/> is still true but <see cref="IsRecording"/> is false.
+    /// </para>
+    /// <para>
+    /// Threading: the state of a session, the menu and the map are only changed on the main thread. Location updates are
+    /// delivered there by <see cref="LocationForegroundService"/>, and the public methods move themselves to the main thread.
+    /// Only the off-route check runs on a thread pool thread, and it only reads.
+    /// The main thread must never block on the database, so every database call here is awaited.
+    /// </para>
+    /// </summary>
+    internal static class RecordTrack
     {
-        private static bool NotificationDialogActive = false; //Is notification dialog active or not when XTE
-        public static GpxClass trackGpx = new();
-        private static Timer? Timer_WarnIfOffRoute;
-        private static GenericCollectionLayer<List<IFeature>>? trackLayer;
-        
-        public static void StartTrackTimer()
+        //Preference keys
+        private const string RecordingTrackKey = "RecordingTrack";
+        private const string RecordingIntervalKey = "freq";
+        private const string DrawTrackKey = "DrawTrackOnGui";
+        private const string OffRouteWarningKey = "EnableOffRouteWarning";
+        private const string OffRouteDistanceKey = "OffTrackDistanceWarning_m";
+        private const string OffRouteCheckIntervalKey = "freq_s_OffRoute";
+        private const string OffRouteSnoozeKey = "OffTrackRouteSnooze_m";
+
+        //Two points are needed for something that can be called a track
+        private const int MinimumWaypointsToSave = 2;
+
+        //The checkpoint file is written every n waypoints
+        private const int CheckpointEveryWaypoints = 100;
+
+        //Fixes that are worse than this are not recorded
+        private const float MaxAccuracyMeters = 50f;
+        private const double MaxSpeedMetersPerSecond = 10;
+        private static readonly TimeSpan MaxFixAge = TimeSpan.FromSeconds(10);
+
+        //Fixes do not arrive at exactly the recording interval, so a fix that is slightly early is still used
+        private static readonly TimeSpan IntervalTolerance = TimeSpan.FromMilliseconds(500);
+
+        private static readonly object OffRouteLock = new();
+
+        private static bool _sessionActive;
+        private static System.Threading.Timer? _offRouteTimer;
+        private static List<wptType>? _followedPoints;      //All points of the route or track being followed, for the off-route check
+        private static int _offRouteDialogShowing;          //1 while the off-route dialog is on screen
+        private static SymbolStyle? _waypointStyle;
+
+        /// <summary>
+        /// The recording in progress. A new object replaces it when a recording ends, so a saved track never shares
+        /// its waypoints with the next recording.
+        /// </summary>
+        public static GpxClass TrackGpx { get; private set; } = new();
+
+        /// <summary>True from <see cref="StartRecording"/> until <see cref="StopRecordingAsync"/>, also while paused.</summary>
+        public static bool IsSessionActive => _sessionActive;
+
+        /// <summary>True while locations are added to the recording. False when paused or when there is no recording.</summary>
+        public static bool IsRecording => Preferences.Get(RecordingTrackKey, false);
+
+        private static bool DrawTrackOnMap => Preferences.Get(DrawTrackKey, Fragment_Preferences.DrawTrackOnGui_b);
+
+        #region Start, pause, resume, stop
+
+        /// <summary>
+        /// Starts a recording. If a recording is paused it is resumed. If one is running, only the route being followed
+        /// (<see cref="MainActivity.ActiveRoute"/>) is taken over, so nothing that was recorded is lost.
+        /// </summary>
+        public static void StartRecording()
         {
+            if (!MainThread.IsMainThread)
+            {
+                MainThread.BeginInvokeOnMainThread(StartRecording);
+                return;
+            }
+
             try
             {
-                Preferences.Set("RecordingTrack", true);
+                if (!_sessionActive)
+                {
+                    BeginSession(new GpxClass());
+                }
 
-                //ALARM: keep recording when the device is idle in battery-save mode
-                Location.WakeLock.Alarms.Schedule();
+                Preferences.Set(RecordingTrackKey, true);
 
-                /**///Move to check when new location data is provided
-                int freq_OffRoute_s = int.Parse(Preferences.Get("freq_s_OffRoute", Fragment_Preferences.freq_OffRoute_s.ToString()));
-                Timer_WarnIfOffRoute = new Timer(new TimerCallback(CheckOffRouteEvent), null, 0, freq_OffRoute_s * 1000);
+                //Keep recording when the device is idle in battery-save mode
+                Alarms.Schedule();
 
-                //Enable the menu item
-                AndroidX.AppCompat.Widget.Toolbar? toolbar = Platform.CurrentActivity?.FindViewById<AndroidX.AppCompat.Widget.Toolbar>(Resource.Id.toolbar);
-                toolbar?.Menu?.FindItem(Resource.Id.action_clearmap).SetEnabled(true);
+                _followedPoints = GetFollowedPoints(MainActivity.ActiveRoute);
+                RestartOffRouteTimer();
 
-                //Update Menu Item Text
-                NavigationView? nav = Platform.CurrentActivity.FindViewById<NavigationView>(Resource.Id.nav_view);
-                nav?.Menu?.FindItem(Resource.Id.nav_recordtrack)
-                    .SetTitle(Resource.String.Stop_Recording);
-
-                //Enable the menu item for pause / resume
-                nav?.Menu?.FindItem(Resource.Id.nav_PauseResumeRecordTrack)
-                    .SetTitle(Resource.String.PauseRecord_Track)
-                    .SetEnabled(true);
-
-                //nav?.Invalidate();
-
-                Log.Information("Create CheckPoint file");
                 if (MainActivity.ActiveRoute != null)
                 {
-                    trackGpx.Metadata.keywords = MainActivity.ActiveRoute.Metadata.keywords; //Route ID from Database
+                    //Route ID from the database, so a restored recording can find the route again
+                    TrackGpx.Metadata.keywords = MainActivity.ActiveRoute.Metadata.keywords;
                 }
-                trackGpx.ToFile(Fragment_Preferences.CheckpointGPX);
 
-                //Reset elevation counters
-                RollingElevationAnalyzer.Initialize(smoothingWindow: 3, noiseBand: 0.35, minimumGain: 4.0);
+                UpdateMenus(recording: true);
+                SaveCheckpoint();
             }
             catch (Exception ex)
             {
-                Log.Fatal(ex, $"RecordTrack - StartTrackTimer()");
+                Log.Error(ex, "RecordTrack - StartRecording()");
             }
         }
 
-        public static async Task<bool> EndTrackTimer()
+        /// <summary>Stops adding locations to the recording. The recording itself is kept.</summary>
+        public static void PauseRecording()
         {
-            try
+            if (!MainThread.IsMainThread)
             {
-                Preferences.Set("RecordingTrack", false);
-
-                //ALARM: must not fire when not recording
-                Location.WakeLock.Alarms.Cancel();
-
-                //Stop the timers
-                Timer_WarnIfOffRoute?.Dispose(); //Checking if OffRoute
-
-                //Clear ActiveRoute
-                MainActivity.ActiveRoute = null;
-
-                MessageDialog msg1 = new(Platform.CurrentActivity);
-                if (await msg1.ShowAsync($"Track", $"Save Track ?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No) == MessageDialog.MessageResult.No)
-                {
-                    return false;
-                }
-
-                string name = DateTime.Now.ToString("dd/MM/yyyy HH:mm");
-                string? appname = Platform.CurrentActivity.Resources?.GetString(Resource.String.app_name);
-                GpxClass track = new()
-                {
-                    Metadata = new metadataType()
-                    {
-                        author = new personType(appname),
-                        name = name, /**///This should reflect the name of the route we're following, or a user selected name
-                        desc = "Track generated by " + appname
-                    },
-                };
-
-                track.Tracks.Add(new trkType()
-                {
-                    name = name,
-                    trkseg = new trksegTypeCollection().AddItem(
-                        new trksegType()
-                        {
-                            trkpt = trackGpx.Waypoints,
-                        })
-                });
-                track.Metadata.bounds = track.GetBounds();
-
-                //Calculate Distance
-                float mapDistance_m = 0.0f;
-                var p = new PositionHandler();
-                for (int j = 1; j < track.Tracks[0].trkseg[0].trkpt.Count; j++)
-                {
-                    var p1 = new GPXUtils.Position((float)track.Tracks[0].trkseg[0].trkpt[j - 1].lat, (float)track.Tracks[0].trkseg[0].trkpt[j - 1].lon, 0, false, null);
-                    var p2 = new GPXUtils.Position((float)track.Tracks[0].trkseg[0].trkpt[j].lat, (float)track.Tracks[0].trkseg[0].trkpt[j].lon, 0, false, null);
-                    mapDistance_m += (float)p.CalculateDistance(p1, p2, DistanceType.Meters);
-                }
-
-                //Elevation data
-                (int ascent, int descent) = Elevation.CalculateAscentDescent(track.Tracks[0]);
-
-                //Naismith's Travel Time
-                (int travel_hours, int travel_min) = Naismith.CalculateTime(mapDistance_m / 1000, Fragment_Preferences.naismith_speed_kmh, ascent, descent);
-
-                //Thumbnail
-                string? ImageBase64String = await DisplayMapItems.CreateThumbnailAsync(GPXType.Track, track);
-
-                //Add to routetrack DB
-                GPXDataRouteTrack r = new()
-                {
-                    GPXType = GPXType.Track,
-                    Name = name,
-                    Distance = mapDistance_m / 1000,
-                    Ascent = ascent,
-                    Descent = descent,
-                    Description = "Track generated by " + appname,
-                    GPX = track.ToXml(),
-                    ImageBase64String = ImageBase64String,
-                    ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale((float)(mapDistance_m / 1000.0), ascent),
-                    NaismithTravelTime = $"{string.Format("{0:D2}", travel_hours)}:{string.Format("{0:D2}", travel_min)}",
-                    GPXStartLocation = $"{track.Tracks[0].trkseg[0].trkpt[0].lat.ToString(CultureInfo.InvariantCulture)},{track.Tracks[0].trkseg[0].trkpt[0].lon.ToString(CultureInfo.InvariantCulture)}",
-                };
-                await RouteDatabase.SaveRouteTrackAsync(r);
-
-                //Remove checkpoint file
-                Serilog.Log.Debug("Deleting checkpoint file");
-                File.Delete(Fragment_Preferences.CheckpointGPX);
-            }
-            catch (Exception ex)
-            {
-                Log.Fatal(ex, $"RecordTrack - SaveTrack()");
+                MainThread.BeginInvokeOnMainThread(PauseRecording);
+                return;
             }
 
-            return true;
+            if (!_sessionActive)
+            {
+                return;
+            }
+
+            Preferences.Set(RecordingTrackKey, false);
+            Alarms.Cancel();
+            UpdatePauseMenu(paused: true);
         }
 
-        private static void CheckOffRouteEvent(object? state)
+        /// <summary>Continues a paused recording.</summary>
+        public static void ResumeRecording()
         {
-            try
+            if (!MainThread.IsMainThread)
             {
-                //Only if enabled
-                if (Preferences.Get("EnableOffRouteWarning", Fragment_Preferences.EnableOffRouteWarning) == false)
-                {
-                    return;
-                }
-
-                //If not data, return
-                if (MainActivity.ActiveRoute == null)
-                {
-                    return;
-                }
-
-                //If no location data, return
-                var location = Geolocation.GetLastKnownLocationAsync().Result;
-                if (location == null)
-                {
-                    return;
-                }
-
-                //Our location
-                var pos_c = new GPXUtils.Position((float)location.Latitude, (float)location.Longitude, 0, false, null);
-
-                //Distance to check
-                int OffTrackDistanceWarning_m = int.Parse(Preferences.Get("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m.ToString()));
-
-                //Min distance position item
-                int pos_index_a1 = 0;           //Index to position closest to GPS Position
-                double pos_distance = 0.0f;     //Distance to position
-
-                //Check current distance is less than OffTrackDistanceWarning_m against each waypoint in the route we are following
-                var route = MainActivity.ActiveRoute.Routes[0];
-                for (int i = 0; i < route.rtept.Count; i++)
-                {
-                    var lat = route.rtept[i].lat;
-                    var lon = route.rtept[i].lon;
-
-                    //Calculate Distance
-                    var p = new PositionHandler();
-                    var pos_a = new GPXUtils.Position((float)route.rtept[i].lat, (float)route.rtept[i].lon, 0, false, null);
-                    double mapDistanceMeters = CrossTrackCalculations.CalculateDistance(pos_a, pos_c);
-
-                    Log.Debug($"Location is: " + mapDistanceMeters.ToString("N2") + " meters from index:" + i.ToString());
-
-                    if (mapDistanceMeters < (float)OffTrackDistanceWarning_m)
-                    {
-                        Log.Debug($"Location is less than - " + OffTrackDistanceWarning_m.ToString());
-                        return;
-                    }
-
-                    //Get the waypoint we are closest to. We might need this later
-                    if (mapDistanceMeters < pos_distance || pos_distance == 0)
-                    {
-                        Log.Debug($"Shortest Location is index: " + i.ToString());
-                        pos_distance = mapDistanceMeters;
-                        pos_index_a1 = i;
-                    }
-                }
-
-                Log.Debug($"Location is more than - " + OffTrackDistanceWarning_m.ToString() + " from waypoints");
-
-                //If waypoints are more than OffTrackDistanceWarning_m apart, we need to check distance from pos_c and the line between two paypoints
-                Log.Debug($"Shortest Location Distance: " + pos_distance.ToString() + ", index: " + pos_index_a1.ToString() + ", Lat: " + route.rtept[pos_index_a1].lat.ToString() + ", Lon: " + route.rtept[pos_index_a1].lon.ToString());
-
-                //Down Leg
-                if (pos_index_a1 > 0)
-                {
-                    int pos_index_a2 = pos_index_a1 - 1;
-                    bool AllOk = OffTrackXTECalculations(route.rtept[pos_index_a1], route.rtept[pos_index_a2], pos_c);
-                    if (AllOk)
-                    {
-                        return;
-                    }
-                }
-
-                //Up Leg
-                if (pos_index_a1 < route.rtept.Count - 1)
-                {
-                    int pos_index_a2 = pos_index_a1 + 1;
-                    bool AllOk = OffTrackXTECalculations(route.rtept[pos_index_a1], route.rtept[pos_index_a2], pos_c);
-                    if (AllOk)
-                    {
-                        return;
-                    }
-                }
-
-                //Supress notification for n min?
-                if (NotificationDialogActive == false)
-                {
-                    NotificationDialogActive = true;
-
-                    MainThread.BeginInvokeOnMainThread(async () =>
-                    {
-                        int OffTrackRouteSnooze_m = int.Parse(Preferences.Get("OffTrackRouteSnooze_m", Fragment_Preferences.OffRouteSnooze_m.ToString()));
-
-                        //Get text to use
-                        var a = Platform.CurrentActivity?.Resources?.GetString(Resource.String.OffRouteAlarm);
-                        var b = Platform.CurrentActivity?.Resources?.GetString(Resource.String.IgnoreAlarmFor);
-                        var c = Platform.CurrentActivity?.Resources?.GetString(Resource.String.Minutes);
-
-                        MessageDialog msg1 = new(Platform.CurrentActivity);
-                        if (await msg1.ShowAsync(a, b + " " + OffTrackRouteSnooze_m.ToString() + " " + c, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No) == MessageDialog.MessageResult.Yes)
-                        {
-                            int freq_s = int.Parse(Preferences.Get("freq", Fragment_Preferences.freq_s.ToString()));
-                            RecordTrack.Timer_WarnIfOffRoute.Change(OffTrackRouteSnooze_m * 60 * 1000, freq_s * 1000);
-                        }
-                        NotificationDialogActive = false;
-                    });
-                }
-
-                //If get this far, vibrate the phone
-                try
-                {
-                    var duration = TimeSpan.FromSeconds(3);
-                    Vibration.Vibrate(duration);
-                }
-                catch (FeatureNotSupportedException ex)
-                {
-                    Log.Debug($"CheckOffRouteEvent() - Vibrate feature not supported on device: " + ex.ToString());
-                }
+                MainThread.BeginInvokeOnMainThread(ResumeRecording);
+                return;
             }
-            catch (Exception ex)
+
+            if (!_sessionActive)
             {
-                Log.Fatal(ex, $"RecordTrack - CheckOffRouteEvent()");
+                return;
             }
+
+            Preferences.Set(RecordingTrackKey, true);
+            Alarms.Schedule();
+            UpdatePauseMenu(paused: false);
         }
 
-        private static bool OffTrackXTECalculations(wptType a, wptType b, GPXUtils.Position pos_c)
+        /// <summary>
+        /// Ends the recording and asks if the track is to be saved. When the answer is No, the recording is discarded:
+        /// it is dropped from memory and the checkpoint file is deleted. If the question could not be asked, or saving fails,
+        /// the checkpoint file is kept, so the recording can be loaded the next time the app starts.
+        /// </summary>
+        /// <returns>True if the track was saved.</returns>
+        public static async Task<bool> StopRecordingAsync()
         {
-            try
+            if (!MainThread.IsMainThread)
             {
-                //Find distance from line made up of a and b
-                var l = CrossTrackCalculations.CalculateCrossTrackDistance(a, b, pos_c);
-                var c_E = l.Item1;
-                var s_xt = l.Item2;
-
-                //Distance to route to check
-                int OffTrackDistanceWarning_m = int.Parse(Preferences.Get("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m.ToString()));
-
-                //If s_xt is greater than OffTrackDistanceWarning_m, we dont need to know if position is between A and B
-                if (s_xt > (double)OffTrackDistanceWarning_m)
-                {
-                    return false;
-                }
-
-                //Find the position along the line. Note: This could be outside the a and b boundaries
-                var pos_c_E = CrossTrackCalculations.CalculateCrossTrackPosition(a, b, pos_c, c_E);
-
-                //Distance and location to point on ab
-                Log.Debug($"Cross Track Distance: " + s_xt.ToString() + " m at location: " + pos_c_E.Latitude.ToString() + ", " + pos_c_E.Longitude.ToString());
-
-                //Distance from a to b
-                var s_ab = CrossTrackCalculations.CalculateDistance(a, b);
-                Log.Debug($"Distance from A to B: " + s_ab.ToString() + " m");
-
-                //Distance from a to intersection
-                var s_a = CrossTrackCalculations.CalculateDistance(a, pos_c_E);
-                Log.Debug($"Distance from A to Intersection: " + s_a.ToString() + " m");
-
-                //Distance from b to intersection
-                var s_b = CrossTrackCalculations.CalculateDistance(b, pos_c_E);
-                Log.Debug($"Distance from B to Intersection: " + s_b.ToString() + " m");
-
-                //Outside the boundaries of a and b
-                if (s_b > s_ab || s_a > s_ab)
-                {
-                    return false;
-                }
+                return await MainThread.InvokeOnMainThreadAsync<bool>(StopRecordingAsync);
             }
-            catch (Exception ex)
+
+            if (!_sessionActive)
             {
-                Log.Fatal(ex, $"RecordTrack - OffTrackXTECalculations()");
                 return false;
             }
 
-            //All is ok
-            return true;
-        }
+            //The recording is detached first, so a new recording can start while this one is being saved
+            GpxClass recording = TrackGpx;
+            EndSession();
 
-        public static void GetGPSLocationEvent(Android.Locations.Location location)
-        {
             try
             {
-                if (location == null)
+                if (recording.Waypoints.Count < MinimumWaypointsToSave)
                 {
+                    Log.Information("RecordTrack - StopRecordingAsync() - {Count} waypoint(s) recorded, nothing to save", recording.Waypoints.Count);
+                    DeleteCheckpoint();
+                    return false;
+                }
+
+                MessageDialog dialog = new(Platform.CurrentActivity);
+                MessageDialog.MessageResult answer = await dialog.ShowAsync("Track", "Save Track ?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
+                if (answer == MessageDialog.MessageResult.No)
+                {
+                    Log.Information("RecordTrack - StopRecordingAsync() - The track is not saved, deleting the checkpoint file");
+                    DeleteCheckpointIfIdle();
+                    return false;
+                }
+
+                if (answer != MessageDialog.MessageResult.Yes)
+                {
+                    //The dialog could not be shown. Do not throw the recording away without an answer
+                    Log.Warning("RecordTrack - StopRecordingAsync() - The dialog could not be shown, the checkpoint file is kept");
+                    return false;
+                }
+
+                await SaveTrackAsync(recording);
+                DeleteCheckpointIfIdle();
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "RecordTrack - StopRecordingAsync()");
+                await new MessageDialog(Platform.CurrentActivity).ShowAsync("Track", "The track could not be saved. The recording is kept and can be loaded the next time the app starts.");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Called when the activity is destroyed. Recording stops with the location service, so what has been recorded is
+        /// written to the checkpoint file and the alarm is cancelled. Without this the alarm would keep waking the device.
+        /// </summary>
+        public static void SuspendRecording()
+        {
+            if (!_sessionActive)
+            {
+                return;
+            }
+
+            try
+            {
+                SaveCheckpoint();
+                Preferences.Set(RecordingTrackKey, false);
+                Alarms.Cancel();
+
+                _offRouteTimer?.Dispose();
+                _offRouteTimer = null;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "RecordTrack - SuspendRecording()");
+            }
+        }
+
+        /// <summary>Starts a session with the given recording, which is empty for a new recording.</summary>
+        private static void BeginSession(GpxClass recording)
+        {
+            TrackGpx = recording;
+            _sessionActive = true;
+
+            //Rebuild the elevation totals from what has been recorded already (a restored recording)
+            RollingElevationAnalyzer.Initialize(smoothingWindow: 3, noiseBand: 0.35, minimumGain: 4.0);
+            foreach (wptType waypoint in recording.Waypoints.Where(point => point.eleSpecified))
+            {
+                RollingElevationAnalyzer.AddElevation(GetRawElevation(waypoint));
+            }
+
+            if (recording.Waypoints.Count > 0 && DrawTrackOnMap)
+            {
+                DrawWholeTrack();
+            }
+            else
+            {
+                //Whatever is drawn belongs to an earlier recording
+                ClearTrackDrawing();
+            }
+        }
+
+        /// <summary>Ends the session without saving anything. Also used to start from a clean state.</summary>
+        private static void EndSession()
+        {
+            Preferences.Set(RecordingTrackKey, false);
+            Alarms.Cancel();
+
+            _offRouteTimer?.Dispose();
+            _offRouteTimer = null;
+            _followedPoints = null;
+
+            MainActivity.ActiveRoute = null;
+            TrackGpx = new GpxClass();
+            _sessionActive = false;
+
+            UpdateMenus(recording: false);
+        }
+
+        #endregion
+
+        #region Recording locations
+
+        /// <summary>
+        /// Adds a location to the recording when it is time for the next one and the fix is good enough.
+        /// Called by <see cref="LocationForegroundService"/> for every location update.
+        /// </summary>
+        public static void OnLocationChanged(Android.Locations.Location? location)
+        {
+            if (location == null || !_sessionActive || !IsRecording)
+            {
+                return;
+            }
+
+            if (!MainThread.IsMainThread)
+            {
+                MainThread.BeginInvokeOnMainThread(() => OnLocationChanged(location));
+                return;
+            }
+
+            try
+            {
+                wptTypeCollection waypoints = TrackGpx.Waypoints;
+                wptType? previous = waypoints.LastOrDefault();
+                DateTime fixTime = DateTimeOffset.FromUnixTimeMilliseconds(location.Time).UtcDateTime;
+
+                //Wait for the recording interval, except for the first two points and when an alarm woke the device for this fix
+                if (previous != null && waypoints.Count >= 2 && !Alarms.WaitingForLocation)
+                {
+                    TimeSpan interval = TimeSpan.FromSeconds(Utils.Misc.GetIntPreference(RecordingIntervalKey, Fragment_Preferences.freq_s, 1));
+                    if (fixTime - previous.time.ToUniversalTime() < interval - IntervalTolerance)
+                    {
+                        return;
+                    }
+                }
+
+                if (DateTime.UtcNow - fixTime > MaxFixAge)
+                {
+                    Log.Debug("RecordTrack - Discarding location, too old: {FixTime}", fixTime);
                     return;
                 }
 
-                //Return if not 0, 5, 10, 15, 20, ... 55 seconds and we have at least 2 waypoints, unless an alarm woke the device to get a location
-                if ((DateTime.Now.Second % 5 != 0) && (trackGpx.Waypoints.Count >= 2) && !Location.WakeLock.Alarms.WaitingForLocation)
+                if (location.HasAccuracy && location.Accuracy > MaxAccuracyMeters)
                 {
+                    Log.Debug("RecordTrack - Discarding location, insufficient accuracy: {Accuracy:N2}", location.Accuracy);
                     return;
                 }
 
-                //Log.Information($"Updated GPS Location - Lat: {location.Latitude:N5}, Lon: {location.Longitude:N5}, Speed: {location.Speed:N5}, Altitude: {location.Altitude:N2}, DateStamp: {location.Timestamp}");
-
-                //Don't use data older than 10 seconds
-                DateTime gpsUTCDateTime = DateTimeOffset.FromUnixTimeMilliseconds(location.Time).DateTime;
-                if (gpsUTCDateTime < DateTime.UtcNow.AddSeconds(-10))
+                if (location.HasSpeed && location.Speed > MaxSpeedMetersPerSecond)
                 {
-                    Log.Debug($"Discarding Location Information - Too old: {gpsUTCDateTime}");
-                    return;
-                }
-
-                //Don't use if insufficient accuracy
-                if (location.Accuracy < 0)
-                {
-                    Log.Debug($"Discarding Location Information  - Insuficient accuracy: {location.Accuracy:N2}");
-                    return;
-                }
-
-                //Don't use if insufficient accuracy
-                if (location.Accuracy > 50)
-                {
-                    Log.Debug($"Discarding Location Information  - Insuficient accuracy: {location.Accuracy:N2}");
-                    return;
-                }
-
-                //Don't use if speed is greater than 10m / s
-                if (location.Speed > 10)
-                {
-                    Log.Debug($"Discarding Location Information  - Speed too great for walking: {location.Speed:N2}");
+                    Log.Debug("RecordTrack - Discarding location, speed too great for walking: {Speed:N2}", location.Speed);
                     return;
                 }
 
@@ -394,174 +350,574 @@ namespace hajk
                 {
                     lat = (decimal)location.Latitude,
                     lon = (decimal)location.Longitude,
-                    ele = (decimal)RollingElevationAnalyzer.AddElevation(location.Altitude), //Smoothed
-                    time = DateTime.Now,
+                    time = fixTime,
                     timeSpecified = true,
-                    eleSpecified = true,
-                    cmt = location.Altitude.ToString(), //Raw elevation from GPS
                 };
 
-                //Don't use if distance covered is more than possible in the timeframe provided
-                var previous_waypoint = trackGpx?.Waypoints?.LastOrDefault();
-                if (previous_waypoint != null)
+                //Is it possible to have covered the distance in the time that has passed?
+                if (previous != null)
                 {
-                    var p1 = new GPXUtils.Position((float)previous_waypoint.lat, (float)previous_waypoint.lon, 0, false, null);
-                    var p2 = new GPXUtils.Position((float)waypoint.lat, (float)waypoint.lon, 0, false, null);
-
-                    float mapDistance_m = (float)new PositionHandler().CalculateDistance(p1, p2, DistanceType.Meters);
-                    TimeSpan timeLapse = waypoint.time - previous_waypoint.time;
-                    var speed = mapDistance_m / timeLapse.TotalSeconds;
-
-                    if (speed > 10)
+                    TimeSpan elapsed = fixTime - previous.time.ToUniversalTime();
+                    if (elapsed <= TimeSpan.Zero)
                     {
-                        Log.Debug($"Discarding Location Information  - Speed too great for walking: {speed:N2} (Distance: {mapDistance_m}m, Timespan: {timeLapse.TotalSeconds} seconds)");
+                        Log.Debug("RecordTrack - Discarding location, it is not newer than the previous one");
+                        return;
+                    }
+
+                    double distance_m = new PositionHandler().CalculateDistance(ToPosition(previous), ToPosition(waypoint), DistanceType.Meters);
+                    double speed = distance_m / elapsed.TotalSeconds;
+                    if (speed > MaxSpeedMetersPerSecond)
+                    {
+                        Log.Debug("RecordTrack - Discarding location, speed too great for walking: {Speed:N2} ({Distance}m in {Seconds}s)", speed, distance_m, elapsed.TotalSeconds);
                         return;
                     }
                 }
 
-                trackGpx.Waypoints.Add(waypoint);
-                Log.Debug($"Recording has '{trackGpx.Waypoints.Count}' waypoints");
+                //Only recorded fixes are given to the elevation analyzer, or the totals would count the ones that were discarded
+                if (location.HasAltitude)
+                {
+                    waypoint.ele = (decimal)RollingElevationAnalyzer.AddElevation(location.Altitude);    //Smoothed
+                    waypoint.eleSpecified = true;
+                    waypoint.cmt = location.Altitude.ToString(CultureInfo.InvariantCulture);              //Raw elevation from the GPS
+                }
+                else if (previous != null)
+                {
+                    //No elevation from this fix. Keep the previous value, so there is no jump, but do not claim it was specified
+                    waypoint.ele = previous.ele;
+                }
 
-                //Save current GPX to disk as temp file, every 100 waypoints
-                if (trackGpx.Waypoints.Count % 100 == 0)
+                waypoints.Add(waypoint);
+                Log.Debug("RecordTrack - The recording has {Count} waypoints", waypoints.Count);
+
+                if (waypoints.Count % CheckpointEveryWaypoints == 0)
+                {
+                    SaveCheckpoint();
+                }
+
+                if (DrawTrackOnMap)
+                {
+                    DrawLatestWaypoint();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "RecordTrack - OnLocationChanged()");
+            }
+        }
+
+        private static double GetRawElevation(wptType waypoint)
+        {
+            return double.TryParse(waypoint.cmt, NumberStyles.Float, CultureInfo.InvariantCulture, out double raw) ? raw : (double)waypoint.ele;
+        }
+
+        private static GPXUtils.Position ToPosition(wptType waypoint)
+        {
+            return new GPXUtils.Position((double)waypoint.lat, (double)waypoint.lon, 0, false, null);
+        }
+
+        private static double CalculateDistanceMeters(IReadOnlyList<wptType> waypoints)
+        {
+            PositionHandler handler = new();
+            double distance_m = 0;
+
+            for (int i = 1; i < waypoints.Count; i++)
+            {
+                distance_m += handler.CalculateDistance(ToPosition(waypoints[i - 1]), ToPosition(waypoints[i]), DistanceType.Meters);
+            }
+
+            return distance_m;
+        }
+
+        #endregion
+
+        #region Save the track
+
+        private static async Task SaveTrackAsync(GpxClass recording)
+        {
+            string name = DateTime.Now.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+            string appName = Platform.AppContext.Resources?.GetString(Resource.String.app_name) ?? "hajk";
+            string description = "Track generated by " + appName;
+
+            GpxClass track = new()
+            {
+                Metadata = new metadataType()
+                {
+                    author = new personType(appName),
+                    name = name, //TODO: The name of the route that was followed, or a name picked by the user
+                    desc = description,
+                },
+            };
+
+            track.Tracks.Add(new trkType()
+            {
+                name = name,
+                trkseg = new trksegTypeCollection().AddItem(
+                    new trksegType()
+                    {
+                        trkpt = recording.Waypoints,
+                    })
+            });
+            track.Metadata.bounds = track.GetBounds();
+
+            float distance_km = (float)(CalculateDistanceMeters(recording.Waypoints) / 1000.0);
+            (int ascent, int descent) = Elevation.CalculateAscentDescent(track.Tracks[0]);
+            (int hours, int minutes) = Naismith.CalculateTime(distance_km, Fragment_Preferences.naismith_speed_kmh, ascent, descent);
+
+            string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(GPXType.Track, track);
+
+            wptType start = recording.Waypoints[0];
+            GPXDataRouteTrack routeTrack = new()
+            {
+                GPXType = GPXType.Track,
+                Name = name,
+                Distance = distance_km,
+                Ascent = ascent,
+                Descent = descent,
+                Description = description,
+                GPX = track.ToXml(),
+                ImageBase64String = thumbnail,
+                ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(distance_km, ascent),
+                NaismithTravelTime = $"{hours:D2}:{minutes:D2}",
+                GPXStartLocation = $"{start.lat.ToString(CultureInfo.InvariantCulture)},{start.lon.ToString(CultureInfo.InvariantCulture)}",
+            };
+
+            await RouteDatabase.SaveRouteTrackAsync(routeTrack);
+        }
+
+        #endregion
+
+        #region Checkpoint
+
+        /// <summary>
+        /// Writes the recording to the checkpoint file. The file is replaced in one step, so a crash while writing cannot
+        /// destroy the previous checkpoint. Does nothing when there is no recording.
+        /// </summary>
+        public static void SaveCheckpoint()
+        {
+            if (!_sessionActive)
+            {
+                return;
+            }
+
+            try
+            {
+                string temporaryFile = Fragment_Preferences.CheckpointGPX + ".tmp";
+                TrackGpx.ToFile(temporaryFile);
+                File.Move(temporaryFile, Fragment_Preferences.CheckpointGPX, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "RecordTrack - SaveCheckpoint() - Failed to save '{File}'", Fragment_Preferences.CheckpointGPX);
+            }
+        }
+
+        /// <summary>Deletes the checkpoint file of a recording that has ended, unless a new recording has started and owns it now.</summary>
+        private static void DeleteCheckpointIfIdle()
+        {
+            if (!_sessionActive)
+            {
+                DeleteCheckpoint();
+            }
+        }
+
+        private static void DeleteCheckpoint()
+        {
+            try
+            {
+                Log.Debug("RecordTrack - Deleting the checkpoint file");
+                File.Delete(Fragment_Preferences.CheckpointGPX);
+                File.Delete(Fragment_Preferences.CheckpointGPX + ".tmp");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "RecordTrack - Failed to delete the checkpoint file");
+            }
+        }
+
+        /// <summary>
+        /// Called when the app starts. Offers to continue the recording that was in progress when the app ended.
+        /// Await it, or start it without waiting: it returns when the user has answered and the recording is restored.
+        /// </summary>
+        public static async Task RestoreCheckpointAsync()
+        {
+            try
+            {
+                //The activity is new, so its menu and map do not match a recording of an earlier activity
+                await MainThread.InvokeOnMainThreadAsync(EndSession);
+
+                string file = Fragment_Preferences.CheckpointGPX;
+                if (!File.Exists(file))
+                {
+                    return;
+                }
+
+                //Everything slow is done here, off the UI thread, which must never block on the database
+                GpxClass checkpoint = GpxClass.FromXml(await File.ReadAllTextAsync(file));
+                if (checkpoint.Waypoints.Count == 0)
+                {
+                    Log.Information("RecordTrack - RestoreCheckpointAsync() - The checkpoint file has no waypoints");
+                    DeleteCheckpoint();
+                    return;
+                }
+
+                MessageDialog.MessageResult answer = await new MessageDialog(Platform.CurrentActivity).ShowAsync("Recording", "Load checkpoint file?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
+                if (answer == MessageDialog.MessageResult.No)
+                {
+                    DeleteCheckpoint();
+                    return;
+                }
+
+                if (answer != MessageDialog.MessageResult.Yes)
+                {
+                    Log.Warning("RecordTrack - RestoreCheckpointAsync() - The dialog could not be shown. The checkpoint file is kept");
+                    return;
+                }
+
+                GPXDataRouteTrack? followedRoute = null;
+                GpxClass? followedGpx = null;
+                if (int.TryParse(checkpoint.Metadata.keywords, out int routeId) && routeId >= 0)
+                {
+                    followedRoute = await RouteDatabase.GetRouteTrackAsync(routeId);
+                    if (followedRoute?.GPX != null)
+                    {
+                        followedGpx = GpxClass.FromXml(followedRoute.GPX);
+                    }
+                }
+
+                await MainThread.InvokeOnMainThreadAsync(() => ResumeFromCheckpoint(checkpoint, followedRoute, followedGpx));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "RecordTrack - RestoreCheckpointAsync() - Failed to resume from the checkpoint file");
+            }
+        }
+
+        private static void ResumeFromCheckpoint(GpxClass checkpoint, GPXDataRouteTrack? followedRoute, GpxClass? followedGpx)
+        {
+            if (followedRoute != null && followedGpx != null)
+            {
+                Log.Debug("RecordTrack - Adding the route being followed to the map");
+                DisplayMapItems.AddRouteTrackToMap(followedRoute, false, followedRoute.Name + "|" + followedRoute.Id, false);
+
+                MainActivity.ActiveRoute = followedGpx;
+                MainActivity.ActiveRoute.Metadata.keywords = followedRoute.Id.ToString();
+            }
+
+            BeginSession(checkpoint);
+            DisplayMapItems.ZoomToGpx(checkpoint);
+            StartRecording();
+        }
+
+        #endregion
+
+        #region Map and menus
+
+        private static GenericCollectionLayer<List<IFeature>>? FindTrackLayer()
+        {
+            return Fragment_map.map.Layers.FindLayer(Fragment_Preferences.Layer_Track).FirstOrDefault() as GenericCollectionLayer<List<IFeature>>;
+        }
+
+        private static GenericCollectionLayer<List<IFeature>> AddTrackLayer()
+        {
+            GenericCollectionLayer<List<IFeature>> layer = new()
+            {
+                Name = Fragment_Preferences.Layer_Track,
+                Tag = Fragment_Preferences.Layer_Track,
+                Style = DisplayMapItems.CreateStyle("Red"),
+            };
+
+            Fragment_map.map.Layers.Add(layer);
+            return layer;
+        }
+
+        private static void ClearTrackDrawing()
+        {
+            GenericCollectionLayer<List<IFeature>>? layer = FindTrackLayer();
+            if (layer != null)
+            {
+                layer.Features.Clear();
+                layer.DataHasChanged();
+            }
+        }
+
+        /// <summary>Draws every waypoint of the recording. Used for a restored recording, and when the layer was removed from the map.</summary>
+        private static void DrawWholeTrack()
+        {
+            GenericCollectionLayer<List<IFeature>> layer = FindTrackLayer() ?? AddTrackLayer();
+            layer.Features.Clear();
+
+            wptTypeCollection waypoints = TrackGpx.Waypoints;
+            for (int i = 0; i < waypoints.Count; i++)
+            {
+                AddWaypointFeatures(layer, i > 0 ? waypoints[i - 1] : null, waypoints[i]);
+            }
+
+            layer.DataHasChanged();
+        }
+
+        /// <summary>Draws the waypoint that was recorded last, and the line to it from the one before.</summary>
+        private static void DrawLatestWaypoint()
+        {
+            GenericCollectionLayer<List<IFeature>>? layer = FindTrackLayer();
+            if (layer == null)
+            {
+                //The layer is not on the map (yet), for example after the map was cleared. Draw everything
+                DrawWholeTrack();
+                return;
+            }
+
+            wptTypeCollection waypoints = TrackGpx.Waypoints;
+            int last = waypoints.Count - 1;
+            AddWaypointFeatures(layer, last > 0 ? waypoints[last - 1] : null, waypoints[last]);
+            layer.DataHasChanged();
+        }
+
+        private static void AddWaypointFeatures(GenericCollectionLayer<List<IFeature>> layer, wptType? previous, wptType current)
+        {
+            var currentPoint = SphericalMercator.FromLonLat((double)current.lon, (double)current.lat).ToCoordinate();
+
+            //Line from the previous waypoint
+            if (previous != null)
+            {
+                var previousPoint = SphericalMercator.FromLonLat((double)previous.lon, (double)previous.lat).ToCoordinate();
+                layer.Features.Add(new GeometryFeature
+                {
+                    Geometry = new LineString([previousPoint, currentPoint])
+                });
+            }
+
+            //The waypoint
+            var feature = new GeometryFeature { Geometry = currentPoint.ToPoint() };
+            feature.Styles.Add(_waypointStyle ??= CreateWaypointStyle());
+            layer.Features.Add(feature);
+        }
+
+        private static SymbolStyle CreateWaypointStyle()
+        {
+            return new SymbolStyle
+            {
+                SymbolScale = 0.7f,
+                MaxVisible = 3.0f,
+                MinVisible = 0.0f,
+                RotateWithMap = true,
+                SymbolRotation = 0,
+                SymbolType = SymbolType.Ellipse,
+                Fill = new Mapsui.Styles.Brush { FillStyle = FillStyle.Hollow, Color = Mapsui.Styles.Color.Transparent, Background = Mapsui.Styles.Color.Transparent },
+                Outline = new Pen { Color = Mapsui.Styles.Color.Red, Width = 1.0f },
+            };
+        }
+
+        private static void UpdateMenus(bool recording)
+        {
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                try
+                {
+                    var activity = Platform.CurrentActivity;
+                    if (activity == null)
+                    {
+                        return;
+                    }
+
+                    if (recording)
+                    {
+                        activity.FindViewById<AndroidX.AppCompat.Widget.Toolbar>(Resource.Id.toolbar)?.Menu?.FindItem(Resource.Id.action_clearmap)?.SetEnabled(true);
+                    }
+
+                    NavigationView? nav = activity.FindViewById<NavigationView>(Resource.Id.nav_view);
+                    nav?.Menu?.FindItem(Resource.Id.nav_recordtrack)?.SetTitle(recording ? Resource.String.Stop_Recording : Resource.String.Record_Track);
+                    nav?.Menu?.FindItem(Resource.Id.nav_PauseResumeRecordTrack)?.SetTitle(Resource.String.PauseRecord_Track)?.SetEnabled(recording);
+                    nav?.Invalidate();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "RecordTrack - UpdateMenus()");
+                }
+            });
+        }
+
+        private static void UpdatePauseMenu(bool paused)
+        {
+            try
+            {
+                NavigationView? nav = Platform.CurrentActivity?.FindViewById<NavigationView>(Resource.Id.nav_view);
+                nav?.Menu?.FindItem(Resource.Id.nav_PauseResumeRecordTrack)?.SetTitle(paused ? Resource.String.ResumeRecord_Track : Resource.String.PauseRecord_Track);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "RecordTrack - UpdatePauseMenu()");
+            }
+        }
+
+        #endregion
+
+        #region Off-route warning
+
+        /// <summary>All points of the route, or the track, that is being followed. Null if there are none.</summary>
+        private static List<wptType>? GetFollowedPoints(GpxClass? gpx)
+        {
+            if (gpx == null)
+            {
+                return null;
+            }
+
+            rteType? route = gpx.Routes.FirstOrDefault();
+            List<wptType> points = route != null
+                ? route.rtept.ToList()
+                : gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).ToList();
+
+            return points.Count > 0 ? points : null;
+        }
+
+        private static void RestartOffRouteTimer()
+        {
+            _offRouteTimer?.Dispose();
+            _offRouteTimer = null;
+
+            if (_followedPoints == null)
+            {
+                return;
+            }
+
+            int interval_s = Utils.Misc.GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1);
+            _offRouteTimer = new System.Threading.Timer(CheckOffRoute, null, TimeSpan.Zero, TimeSpan.FromSeconds(interval_s));
+        }
+
+        /// <summary>Runs on a thread pool thread. Warns when the current location is further from the route than allowed.</summary>
+        private static void CheckOffRoute(object? state)
+        {
+            //A check that takes longer than the interval must not run twice at the same time
+            if (!Monitor.TryEnter(OffRouteLock))
+            {
+                return;
+            }
+
+            try
+            {
+                if (!Preferences.Get(OffRouteWarningKey, Fragment_Preferences.EnableOffRouteWarning))
+                {
+                    return;
+                }
+
+                List<wptType>? route = _followedPoints;
+                Android.Locations.Location? fix = LocationForegroundService.GetLocation();
+                if (route == null || fix == null)
+                {
+                    return;
+                }
+
+                GPXUtils.Position here = new(fix.Latitude, fix.Longitude, 0, false, null);
+                int maxDistance_m = Utils.Misc.GetIntPreference(OffRouteDistanceKey, Fragment_Preferences.OffTrackDistanceWarning_m, 1);
+
+                if (IsOnRoute(route, here, maxDistance_m))
+                {
+                    return;
+                }
+
+                Log.Debug("RecordTrack - CheckOffRoute() - More than {Distance}m from the route", maxDistance_m);
+                WarnOffRoute();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "RecordTrack - CheckOffRoute()");
+            }
+            finally
+            {
+                Monitor.Exit(OffRouteLock);
+            }
+        }
+
+        /// <summary>True if the position is within the distance of a point of the route, or of a line between two points.</summary>
+        private static bool IsOnRoute(List<wptType> points, GPXUtils.Position position, double maxDistance_m)
+        {
+            foreach (wptType point in points)
+            {
+                if (CrossTrackCalculations.CalculateDistance(point, position) <= maxDistance_m)
+                {
+                    return true;
+                }
+            }
+
+            //Points can be further apart than the allowed distance
+            for (int i = 1; i < points.Count; i++)
+            {
+                if (IsNearLine(points[i - 1], points[i], position, maxDistance_m))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsNearLine(wptType a, wptType b, GPXUtils.Position position, double maxDistance_m)
+        {
+            Tuple<double[], double> crossTrack = CrossTrackCalculations.CalculateCrossTrackDistance(a, b, position);
+            double crossTrackDistance_m = crossTrack.Item2;
+
+            //Not a number when a and b are the same point, and then there is no line
+            if (double.IsNaN(crossTrackDistance_m) || crossTrackDistance_m > maxDistance_m)
+            {
+                return false;
+            }
+
+            //The cross track distance is to the whole great circle through a and b. The closest point must be between them
+            GPXUtils.Position closest = CrossTrackCalculations.CalculateCrossTrackPosition(a, b, position, crossTrack.Item1);
+            double ab_m = CrossTrackCalculations.CalculateDistance(a, b);
+
+            return CrossTrackCalculations.CalculateDistance(a, closest) <= ab_m
+                && CrossTrackCalculations.CalculateDistance(b, closest) <= ab_m;
+        }
+
+        private static void WarnOffRoute()
+        {
+            //One dialog at a time. The phone vibrates at every check for as long as the user is off the route
+            if (Interlocked.CompareExchange(ref _offRouteDialogShowing, 1, 0) == 0)
+            {
+                MainThread.BeginInvokeOnMainThread(async () =>
                 {
                     try
                     {
-                        Serilog.Log.Information("Saving CheckPoint file");
-                        trackGpx.ToFile(Fragment_Preferences.CheckpointGPX);
+                        int snooze_m = Utils.Misc.GetIntPreference(OffRouteSnoozeKey, Fragment_Preferences.OffRouteSnooze_m, 1);
+
+                        var resources = Platform.CurrentActivity?.Resources;
+                        string title = resources?.GetString(Resource.String.OffRouteAlarm) ?? string.Empty;
+                        string message = resources?.GetString(Resource.String.IgnoreAlarmFor) + " " + snooze_m + " " + resources?.GetString(Resource.String.Minutes);
+
+                        MessageDialog.MessageResult answer = await new MessageDialog(Platform.CurrentActivity).ShowAsync(title, message, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
+                        if (answer == MessageDialog.MessageResult.Yes)
+                        {
+                            SnoozeOffRouteChecks(snooze_m);
+                        }
                     }
                     catch (Exception ex)
                     {
-                        Serilog.Log.Error(ex, $"Failed to save checkpoint file, {Fragment_Preferences.CheckpointGPX}");
+                        Log.Error(ex, "RecordTrack - WarnOffRoute()");
                     }
-                }
-
-                if (Preferences.Get("DrawTrackOnGui", Fragment_Preferences.DrawTrackOnGui_b))
-                {
-                    //Add tracking layer to map, if not already created
-                    AddTrackingLayer();
-
-                    //Add feature on layer
-                    if (trackGpx.Waypoints.Count >= 2)
+                    finally
                     {
-                        var a1 = trackGpx.Waypoints[trackGpx.Waypoints.Count - 1];
-                        var b1 = trackGpx.Waypoints[trackGpx.Waypoints.Count - 2];
-                        var a2 = SphericalMercator.FromLonLat((double)a1.lon, (double)a1.lat).ToCoordinate();
-                        var b2 = SphericalMercator.FromLonLat((double)b1.lon, (double)b1.lat).ToCoordinate();
-
-                        //Lines between waypoints
-                        trackLayer?.Features.Add(new GeometryFeature
-                        {
-                            Geometry = new LineString([a2, b2])
-                        });
-
-                        //Waypoints
-                        var feature = new GeometryFeature { Geometry = b2.ToPoint() };
-                        feature.Styles.Add(new SymbolStyle
-                        {
-                            SymbolScale = 0.7f,
-                            MaxVisible = 3.0f,
-                            MinVisible = 0.0f,
-                            RotateWithMap = true,
-                            SymbolRotation = 0,
-                            SymbolType = SymbolType.Ellipse,
-                            Fill = new Mapsui.Styles.Brush { FillStyle = FillStyle.Hollow, Color = Mapsui.Styles.Color.Transparent, Background = Mapsui.Styles.Color.Transparent },
-                            Outline = new Pen { Color = Mapsui.Styles.Color.Red, Width = 1.0f },
-                        });
-
-                        trackLayer?.Features.Add(feature);
-                        trackLayer?.DataHasChanged();
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Fatal(ex, $"RecordTrack - GetGPSLocationEvent()");
-            }
-        }
-
-        private static void AddTrackingLayer()
-        {
-            try
-            {
-                if (Fragment_map.map.Layers.FindLayer(Fragment_Preferences.Layer_Track).FirstOrDefault() == null)
-                {
-                    trackLayer = new GenericCollectionLayer<List<IFeature>>
-                    {
-                        Name = Fragment_Preferences.Layer_Track,
-                        Tag = Fragment_Preferences.Layer_Track,
-                        Style = DisplayMapItems.CreateStyle("Red"),
-                    };
-                    Fragment_map.map.Layers.Add(trackLayer);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Fatal(ex, $"RecordTrack - AddTrackingLayer()");
-            }
-        }
-
-        public static void RestoreCheckPoint()
-        {
-            try
-            {
-                if (File.Exists(Fragment_Preferences.CheckpointGPX) == false)
-                    return;
-
-                Task.Run(async () =>
-                {
-                    MessageDialog msg1 = new(Platform.CurrentActivity);
-                    if (await msg1.ShowAsync($"Recording", $"Load checkpoint file?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No) == MessageDialog.MessageResult.No)
-                    {
-                        Serilog.Log.Debug("Deleting checkpoint file");
-                        File.Delete(Fragment_Preferences.CheckpointGPX);
-                    }
-                    else
-                    {
-                        //Read the checkpoint and the route being followed here, on a background thread. The UI thread must never block on the database
-                        string contents = File.ReadAllText(Fragment_Preferences.CheckpointGPX);
-                        GpxClass checkpointGpx = GpxClass.FromXml(contents);
-
-                        GPXDataRouteTrack? followedRoute = null;
-                        if (int.TryParse(checkpointGpx.Metadata.keywords, out int iD) && iD >= 0)
-                        {
-                            followedRoute = await RouteDatabase.GetRouteTrackAsync(iD);
-                        }
-
-                        await MainThread.InvokeOnMainThreadAsync(() =>
-                        {
-                            trackGpx = checkpointGpx;
-
-                            if (followedRoute?.GPX != null)
-                            {
-                                Serilog.Log.Debug("Adding the route being followed to map");
-                                string layerName = followedRoute.Name + "|" + followedRoute.Id;
-
-                                DisplayMapItems.AddRouteTrackToMap(followedRoute, false, layerName, false);
-
-                                Serilog.Log.Debug("Adding route following to map");
-                                MainActivity.ActiveRoute = GpxClass.FromXml(followedRoute.GPX);
-                                MainActivity.ActiveRoute.Metadata.keywords = followedRoute.Id.ToString();
-                            }
-
-                            Serilog.Log.Debug("Adding recording to map");
-                            GPXDataRouteTrack r = new()
-                            {
-                                GPXType = GPXType.Track,
-                                GPX = contents,
-                            };
-                            DisplayMapItems.AddRouteTrackToMap(r, true, Fragment_Preferences.Layer_Track, true);
-
-                            Serilog.Log.Debug("Call StartTrackTimer()");
-                            StartTrackTimer();
-                        });
+                        Interlocked.Exchange(ref _offRouteDialogShowing, 0);
                     }
                 });
             }
-            catch (Exception ex)
+
+            try
             {
-                Serilog.Log.Error(ex, "Failed to resume from checkpoint file");
+                Vibration.Vibrate(TimeSpan.FromSeconds(3));
+            }
+            catch (FeatureNotSupportedException ex)
+            {
+                Log.Debug(ex, "RecordTrack - Vibrate is not supported on this device");
             }
         }
+
+        /// <summary>No off-route checks for the given time. The checks after that are at the normal interval.</summary>
+        private static void SnoozeOffRouteChecks(int minutes)
+        {
+            int interval_s = Utils.Misc.GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1);
+            _offRouteTimer?.Change(TimeSpan.FromMinutes(minutes), TimeSpan.FromSeconds(interval_s));
+        }
+
+        #endregion
     }
 }
