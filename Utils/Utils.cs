@@ -197,6 +197,14 @@ namespace Utils
         }
 
         /// <summary>
+        /// Shows a message for a few seconds. Can be called from any thread.
+        /// </summary>
+        public static void ShowToast(string message)
+        {
+            MainThread.BeginInvokeOnMainThread(() => Android.Widget.Toast.MakeText(Platform.AppContext, message, Android.Widget.ToastLength.Long)?.Show());
+        }
+
+        /// <summary>
         /// Reads a whole number that is stored as text in the preferences. The default is used when it is empty,
         /// not a number, or below the minimum.
         /// </summary>

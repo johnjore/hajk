@@ -454,6 +454,32 @@ namespace hajk
                 return SqlConn;
             }
 
+            /// <summary>
+            /// Cleans the active database: removes tiles without data, and keeps only the newest of tiles at the same position.
+            /// Each is one statement, so the database is never read while tiles are removed from it.
+            /// </summary>
+            /// <returns><c>false</c> if no database is open.</returns>
+            public static bool TryRunMaintenance(out int emptyRemoved, out int duplicatesRemoved)
+            {
+                emptyRemoved = 0;
+                duplicatesRemoved = 0;
+
+                SQLiteConnection? connection = SqlConn;
+                if (connection == null)
+                {
+                    return false;
+                }
+
+                lock (connection)
+                {
+                    emptyRemoved = connection.Execute("DELETE FROM tiles WHERE tile_data IS NULL");
+                    duplicatesRemoved = connection.Execute("DELETE FROM tiles WHERE id NOT IN (SELECT MAX(id) FROM tiles GROUP BY zoom_level, tile_column, tile_row)");
+                }
+
+                Log.Information("TileCache - Maintenance removed {Empty} tiles without data and {Duplicates} duplicate tiles", emptyRemoved, duplicatesRemoved);
+                return true;
+            }
+
             /// <summary>Adds the tile to the active database, or updates it while keeping its reference.</summary>
             public static void AddTile(MapTile mbtile)
             {
