@@ -19,6 +19,7 @@ namespace hajk
         public const string Fragment_GPX = "Fragment_GPX";
         public const string Fragment_Settings = "Fragment_Settings";
         public const string Fragment_Dialog = "dialog";                 //Tag of the dialog that is shown on top of the screen
+        public const string Fragment_PosInfo = "Fragment_posinfo";      //Tag of the panel with information about the tapped route or track
 
         //Mapsui Layer Names
         public const string Layer_Poi = "Poi";

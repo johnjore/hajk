@@ -156,8 +156,8 @@ namespace GPXUtils
                     }
 
                     var p = new PositionHandler();
-                    var p1 = new Position((float)Waypoints[j].lat, (float)Waypoints[j].lon, 0, false, null);
-                    var p2 = new Position((float)Waypoints[j + 1].lat, (float)Waypoints[j + 1].lon, 0, false, null);
+                    var p1 = new Position((double)Waypoints[j].lat, (double)Waypoints[j].lon, 0, false, null);
+                    var p2 = new Position((double)Waypoints[j + 1].lat, (double)Waypoints[j + 1].lon, 0, false, null);
                     distance += (decimal)p.CalculateDistance(p1, p2, DistanceType.Meters);
                 }
             }
@@ -488,17 +488,17 @@ namespace GPXUtils
         {
             try
             {
-                if (route == null || position == null)
+                if (route == null || position == null || route.rtept.Count == 0)
                     return (null, -1);
 
-                int pos_index_i = 0;           //Index to position closest to GPS Position
-                double pos_distance = 0.0f;    //Distance to position
+                int pos_index_i = 0;                       //Index to position closest to GPS Position
+                double pos_distance = double.MaxValue;     //Distance to position. Not 0, as a waypoint can be exactly on the position
 
                 for (int i = 0; i < route.rtept.Count; i++)
                 {
                     double mapDistanceMeters = CrossTrackCalculations.CalculateDistance(route.rtept[i], position);
 
-                    if (mapDistanceMeters < pos_distance || pos_distance == 0)
+                    if (mapDistanceMeters < pos_distance)
                     {
                         pos_distance = mapDistanceMeters;
                         pos_index_i = i;
@@ -506,7 +506,7 @@ namespace GPXUtils
                     }
                 }
 
-                var pos_w = new Position((float)route.rtept[pos_index_i].lat, (float)route.rtept[pos_index_i].lon, 0, false, null);
+                var pos_w = new Position((double)route.rtept[pos_index_i].lat, (double)route.rtept[pos_index_i].lon, 0, false, null);
                 return (pos_w, pos_index_i);
             }
             catch (Exception ex)

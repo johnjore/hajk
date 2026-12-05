@@ -17,7 +17,7 @@ namespace hajk
         private const decimal MissingElevation = -99999;
 
         //Returned by LookupElevationData(Position) when the elevation could not be found
-        private const decimal LookupFailed = -2;
+        internal const decimal LookupFailed = -2;
 
         //Lower values are errors in the elevation data
         private const decimal LowestPlausibleElevation = -100;

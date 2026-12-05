@@ -28,7 +28,6 @@ namespace hajk.Fragments
         public static MapControl? mapControl = null;
         public static Mapsui.Map map = new();
         private static Position? MapPressed = null;
-        private static long? Id = null;
         private static long? MovingPOI = -1;               // For MapInfo, if >=0, next tap is new location for POI #
         private string? MovingPOISymbol = null;            // Symbol chosen in the "Move / Edit POI?" dialog, applied when the POI is placed. null = leave the symbol as it is
         private string? MovingPOIName = null;              // Name chosen in the "Move / Edit POI?" dialog, applied when the POI is placed. null = leave the name as it is
@@ -288,7 +287,7 @@ namespace hajk.Fragments
                         text += $"\nGPS: {lonLat.lat.ToString("0.000000")}, {lonLat.lon.ToString("0.000000")}";
 
                         //UTM
-                        CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLontoUTM(lonLat.lat, lonLat.lon);
+                        CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLonToUTM(lonLat.lat, lonLat.lon);
                         text += ($"\nUTM: {utm?.LongZone}{utm?.LatZone} {utm?.Easting.ToString("0")} E {utm?.Northing.ToString("0")} N");
 
                         Show_POI_Dialog msg = new(Platform.CurrentActivity);
@@ -329,9 +328,8 @@ namespace hajk.Fragments
                 {
                     Serilog.Log.Debug($"POI Object");
                     
-                    // Local copy, because the delayed dialog below must not use the Id field (it can change during the delay).
+                    // Local copy, because the delayed dialog below must not use a field (it can change during the delay).
                     var poiId = Convert.ToInt64(mapInfo?.Feature?["id"]);
-                    Id = poiId;
                     Serilog.Log.Debug($"{poiId}");
 
                     //Delete POI. Deferred, so a DoubleTap on the same POI cancels it and only "Move POI?" is shown.
@@ -342,7 +340,7 @@ namespace hajk.Fragments
                             var text = "Name:\n" + mapInfo?.Feature["name"] + "\n\nDescription:\n" + mapInfo?.Feature["description"] + "\n\nLocation:\n";
                             var lonLat = SphericalMercator.ToLonLat(mapInfo.WorldPosition.X, mapInfo.WorldPosition.Y);
                             text += $"GPS: {lonLat.lat.ToString("0.000000")}, {lonLat.lon.ToString("0.000000")}";
-                            CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLontoUTM(lonLat.lat, lonLat.lon);
+                            CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLonToUTM(lonLat.lat, lonLat.lon);
                             text += ($"\nUTM: {utm?.LongZone}{utm?.LatZone} {utm?.Easting.ToString("0")} E {utm?.Northing.ToString("0")} N");
 
                             MessageDialog msg = new(Platform.CurrentActivity);
@@ -361,7 +359,7 @@ namespace hajk.Fragments
                         var lonLat = SphericalMercator.ToLonLat(mapInfo.WorldPosition.X, mapInfo.WorldPosition.Y);
                         var text = "Location:\n";
                         text += $"GPS: {lonLat.lat.ToString("0.000000")}, {lonLat.lon.ToString("0.000000")}";
-                        CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLontoUTM(lonLat.lat, lonLat.lon);
+                        CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLonToUTM(lonLat.lat, lonLat.lon);
                         text += ($"\nUTM: {utm?.LongZone}{utm?.LatZone} {utm?.Easting.ToString("0")} E {utm?.Northing.ToString("0")} N");
 
                         Task.Run(async () =>
@@ -431,38 +429,15 @@ namespace hajk.Fragments
                     layer.Tag.ToString() == Fragment_Preferences.Layer_Route)
                 {
                     var activity = (FragmentActivity?)Platform.CurrentActivity;
-                    Id = 0;
-                    long i = 0;
-                    bool success = long.TryParse(layer.Name.Split('|')[1], out i);
-                    if (success)
-                    {
-                        Id = i;
-                    }
 
-                    //Remove the old fragment, before creating a new one. Maybe replace this with update, instead of delete and create... /**/
-                    var fragment = activity?.SupportFragmentManager.FindFragmentByTag("Fragment_posinfo");
-                    if (fragment != null)
-                    {
-                        activity?.SupportFragmentManager.BeginTransaction()
-                            .Remove(fragment)
-                            .Commit();
-                        activity?.SupportFragmentManager.ExecutePendingTransactions();
-                    }
+                    //The layer is named "name|id". The panel gets 0, which is no route or track, if there is no ID
+                    string[] layerNameParts = layer.Name.Split('|');
+                    long routeTrackId = layerNameParts.Length > 1 && long.TryParse(layerNameParts[1], out long parsedId) ? parsedId : 0;
 
-                    //Create fragment
-                    activity?.SupportFragmentManager.BeginTransaction()
-                        .Add(Resource.Id.fragment_container, new Fragment_posinfo(), "Fragment_posinfo")
-                        .Commit();
-                    activity?.SupportFragmentManager.ExecutePendingTransactions();
-
-                    //Show fragment
-                    var frag = activity?.SupportFragmentManager?.FindFragmentByTag("Fragment_posinfo");
-                    if (frag != null)
+                    //Show the information about the route or track. It replaces the panel that is shown, if any
+                    if (activity != null)
                     {
-                        activity?.SupportFragmentManager.BeginTransaction()
-                            .Show(frag)
-                            .Commit();
-                        activity?.SupportFragmentManager.ExecutePendingTransactions();
+                        Fragment_posinfo.Show(activity, routeTrackId, MapPressed);
                     }
                 }
             }
@@ -487,15 +462,5 @@ namespace hajk.Fragments
             return result.ToString();
         };
         */
-
-        public static Position? GetMapPressedCoordinates()
-        {
-            return MapPressed;
-        }
-
-        public static long? GetId()
-        {
-            return Id;
-        }
     }
 }
