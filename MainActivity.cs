@@ -16,7 +16,6 @@ using hajk.Models;
 using Serilog;
 using Serilog.Events;
 using SharpGPX;
-using System.Net;
 
 namespace hajk
 {
@@ -43,9 +42,6 @@ namespace hajk
                 Platform.Init(this, savedInstanceState);
             }
             await Platform.WaitForActivityAsync();
-
-            //Accepts any certificate for web requests that go through ServicePointManager
-            ServicePointManager.ServerCertificateValidationCallback = (message, certificate, chain, sslPolicyErrors) => true;
 
             ConfigureLogging();
 
