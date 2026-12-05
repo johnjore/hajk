@@ -213,12 +213,13 @@ namespace hajk
                 {
                     foreach (string file in Directory.GetFiles(backupFolder, "*", SearchOption.AllDirectories))
                     {
-                        //All files are stored in the root of the zip file: strip off the full Android pathname
-                        string entryName = Path.GetFileName(file);
-                        if (entryName is ".nomedia" or ".noimage")
+                        if (Path.GetFileName(file) is ".nomedia" or ".noimage")
                         {
                             continue;
                         }
+
+                        //Strip off the full Android pathname, but keep the folders (MapTiles, GeoTiff): the restore needs them. Zip entries use /
+                        string entryName = Path.GetRelativePath(backupFolder, file).Replace(Path.DirectorySeparatorChar, '/');
 
                         using var inputStream = new FileStream(file, FileMode.Open, FileAccess.Read);
                         zipWriter.Write(entryName, inputStream);

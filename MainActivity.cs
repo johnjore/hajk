@@ -635,7 +635,7 @@ namespace hajk
                 }
                 else if (id == Resource.Id.restore)
                 {
-                    Restore.ShowRestoreDialogAsync();
+                    Restore.ShowRestoreDialog();
                 }
                 else if (id == Resource.Id.db_maintenance)
                 {

@@ -32,7 +32,7 @@ namespace hajk
         internal const string OpenStreetMapSourceName = "OpenStreetMap";
         internal const string CustomSourceName = "Custom";
 
-        private const string MbTilesFileExtension = ".mbtiles";
+        internal const string MbTilesFileExtension = ".mbtiles";
         private const string TileFormat = "png";
         private const string UserAgentSuffix = " in Mapsui (hajk)";
         private const string ApplicationIdPragma = "PRAGMA application_id=0x4d504258;";
