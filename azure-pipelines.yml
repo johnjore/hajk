@@ -1,6 +1,9 @@
 trigger:
 - master
 
+variables:
+  projectPath: '$(Build.SourcesDirectory)/hajk.csproj'
+
 stages:
 - stage: Build
   jobs:
@@ -11,34 +14,31 @@ stages:
       - checkout: self
 
       - task: UseDotNet@2
-        displayName: 'Install .NET SDK'
+        displayName: 'Install .NET SDK from global.json'
         inputs:
           packageType: 'sdk'
-          version: '10.x'
-          installationPath: '$(Agent.ToolsDirectory)/dotnet'
-  
+          useGlobalJson: true
+
       - script: |
-          "$(Agent.ToolsDirectory)/dotnet/dotnet" workload restore
+          dotnet workload restore "$(projectPath)"
         displayName: 'Restore .NET workload dependencies'
 
-      - task: NuGetCommand@2
-        displayName: 'NuGet restore'
-        inputs:
-          restoreSolution: '**/*.sln'
-
-      - task: android-manifest-version@1
+      - pwsh: |
+          $manifestPath = "$(Build.SourcesDirectory)/AndroidManifest.xml"
+          [xml]$xml = Get-Content -Path $manifestPath
+          $ns = "http://schemas.android.com/apk/res/android"
+          $versionCode = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+          $xml.manifest.SetAttribute("versionCode", $ns, "$versionCode")
+          $xml.Save($manifestPath)
+          Get-Content -Path $manifestPath
         displayName: 'Update version number'
-        inputs:
-          sourcePath: './AndroidManifest.xml'
-          versionCodeOption: 'timestamp'
-          printFile: true
 
       - script: |
-          "$(Agent.ToolsDirectory)/dotnet/dotnet" build "D:\a\1\s\hajk.csproj" -c Release -f net10.0-android36.0 -property:AndroidSdkBuildToolsVersion=36.0.0
-        displayName: 'Build .NET 10 Android'
-  
+          dotnet build "$(projectPath)" -c Release
+        displayName: 'Build Android project'
+
       - script: |
-          "$(Agent.ToolsDirectory)/dotnet/dotnet" publish "D:\a\1\s\hajk.csproj" -c Release -f net10.0-android36.0 -o $(Build.ArtifactStagingDirectory)/android
+          dotnet publish "$(projectPath)" -c Release -o "$(Build.ArtifactStagingDirectory)/android"
         displayName: 'Publish Android APK/AAB'
 
       - task: AndroidSigning@3
@@ -49,7 +49,7 @@ stages:
           apksignerKeystorePassword: '$(Keystore_Password)'
           apksignerKeystoreAlias: 'Kala'
           apksignerKeyPassword: '$(Keystore_Password)'
-  
+
       - task: PublishBuildArtifacts@1
         displayName: 'Publish Android artifacts'
         inputs:
