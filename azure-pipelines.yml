@@ -14,13 +14,14 @@ stages:
       - checkout: self
 
       - task: UseDotNet@2
-        displayName: 'Install .NET SDK from global.json'
+        displayName: 'Install .NET SDK'
         inputs:
           packageType: 'sdk'
-          useGlobalJson: true
+          version: '10.x'
+          installationPath: '$(Agent.ToolsDirectory)/dotnet'
 
       - script: |
-          dotnet workload restore "$(projectPath)"
+          "$(Agent.ToolsDirectory)/dotnet/dotnet" workload restore "$(projectPath)"
         displayName: 'Restore .NET workload dependencies'
 
       - pwsh: |
@@ -34,11 +35,11 @@ stages:
         displayName: 'Update version number'
 
       - script: |
-          dotnet build "$(projectPath)" -c Release
+          "$(Agent.ToolsDirectory)/dotnet/dotnet" build "$(projectPath)" -c Release
         displayName: 'Build Android project'
 
       - script: |
-          dotnet publish "$(projectPath)" -c Release -o "$(Build.ArtifactStagingDirectory)/android"
+          "$(Agent.ToolsDirectory)/dotnet/dotnet" publish "$(projectPath)" -c Release -o "$(Build.ArtifactStagingDirectory)/android"
         displayName: 'Publish Android APK/AAB'
 
       - task: AndroidSigning@3
