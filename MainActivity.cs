@@ -25,13 +25,6 @@ namespace hajk
     {
         public static GpxClass? ActiveRoute = null;                  // Active Route / Track for calculations, inc Off-Route detection
 
-        private const string DialogTag = "dialog";
-        private const string StillImageCameraAction = "android.media.action.STILL_IMAGE_CAMERA";
-        private const long MaxSentryAttachmentBytes = 20 * 1024 * 1024;
-
-        // How long the startup backup waits for the tile cache database before it is skipped until the next start
-        private static readonly TimeSpan CacheDatabaseTimeout = TimeSpan.FromSeconds(30);
-
         // The GPX file the app was opened with, is only offered for import once. OnStart() runs each time the app comes back to the foreground
         private bool _launchIntentHandled;
 
@@ -179,11 +172,6 @@ namespace hajk
             NavigationView? navigationView = FindViewById<NavigationView>(Resource.Id.nav_view);
             navigationView?.SetNavigationItemSelectedListener(this);
 
-            //Added in August 2024 (commit 89caaef, "Temp fix for startupcrash") when SetDozeOptimization() was enabled. The root cause was never found.
-            //Left in place, as removing it can only be tested on a device. It must stay Thread.Sleep(): with Task.Delay() OnStart() runs before the map exists
-            //To test: remove it, cold start the app 10 times, and check the log for a crash
-            Thread.Sleep(1000);
-
             SupportFragmentManager.BeginTransaction()
                 .Add(Resource.Id.fragment_container, new Fragment_map(), Fragment_Preferences.Fragment_Map)
                 .Commit();
@@ -280,7 +268,7 @@ namespace hajk
 
             if (!await WaitForCacheDatabaseAsync())
             {
-                Log.Warning("MainActivity - The cache database did not open within {Seconds} seconds. No backup is made at startup", CacheDatabaseTimeout.TotalSeconds);
+                Log.Warning("MainActivity - The cache database did not open within {Seconds} seconds. No backup is made at startup", Fragment_Preferences.CacheDatabaseTimeout.TotalSeconds);
                 return;
             }
 
@@ -293,7 +281,7 @@ namespace hajk
         /// <returns><c>false</c> if the tile cache database was not open when the time was up.</returns>
         private static async Task<bool> WaitForCacheDatabaseAsync()
         {
-            using var timeout = new CancellationTokenSource(CacheDatabaseTimeout);
+            using var timeout = new CancellationTokenSource(Fragment_Preferences.CacheDatabaseTimeout);
 
             try
             {
@@ -304,7 +292,7 @@ namespace hajk
 
                 return true;
             }
-            catch (OperationCanceledException)
+            catch (System.OperationCanceledException)
             {
                 return false;
             }
@@ -356,6 +344,14 @@ namespace hajk
                 return;
             }
 
+            //Then go back from a list of routes or tracks to the map
+            if (ProcessFragmentChanges.ShownList(this) != null)
+            {
+                ProcessFragmentChanges.ShowMap(this);
+                return;
+            }
+
+            //On the map
             Utils.Misc.PromptToConfirmExit();
         }
 
@@ -439,14 +435,14 @@ namespace hajk
                 return;
             }
 
-            AndroidX.Fragment.App.Fragment? previous = SupportFragmentManager.FindFragmentByTag(DialogTag);
+            AndroidX.Fragment.App.Fragment? previous = SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
             if (previous != null)
             {
                 transaction.Remove(previous);
             }
 
             transaction.AddToBackStack(null);
-            dialog.Show(transaction, DialogTag);
+            dialog.Show(transaction, Fragment_Preferences.Fragment_Dialog);
         }
 
         /// <summary>
@@ -588,7 +584,7 @@ namespace hajk
         {
             try
             {
-                StartActivity(new Intent(StillImageCameraAction));
+                StartActivity(new Intent(Fragment_Preferences.StillImageCameraAction));
             }
             catch (ActivityNotFoundException ex)
             {
@@ -721,7 +717,7 @@ namespace hajk
                         long length = new System.IO.FileInfo(file).Length;
                         Log.Debug("Name: {File}, Size: {Length} bytes", file, length);
 
-                        if (length >= MaxSentryAttachmentBytes)
+                        if (length >= Fragment_Preferences.MaxSentryAttachmentBytes)
                         {
                             Log.Error("'{File}' is too large for Sentry, it is not attached", file);
                             continue;

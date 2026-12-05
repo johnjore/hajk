@@ -18,6 +18,7 @@ namespace hajk
         public const string Fragment_Map = "Fragment_Map";
         public const string Fragment_GPX = "Fragment_GPX";
         public const string Fragment_Settings = "Fragment_Settings";
+        public const string Fragment_Dialog = "dialog";                 //Tag of the dialog that is shown on top of the screen
 
         //Mapsui Layer Names
         public const string Layer_Poi = "Poi";
@@ -81,6 +82,11 @@ namespace hajk
         public static readonly bool TrackLocation = false;              //True when map is continiously moved to center on our location
         public static readonly int OfflineMaxAge = 90;                  //Don't refresh tiles until this threashhold in days
         
+        //Startup, camera and log upload
+        public static readonly TimeSpan CacheDatabaseTimeout = TimeSpan.FromSeconds(30);   //How long the startup backup waits for the tile cache database, before it is skipped until the next start
+        public const long MaxSentryAttachmentBytes = 20 * 1024 * 1024;  //Log files of this size or larger are not attached when uploading log files
+        public const string StillImageCameraAction = "android.media.action.STILL_IMAGE_CAMERA"; //Opens the camera app
+
         //Location Service
         public const int SERVICE_RUNNING_NOTIFICATION_ID = 11000;
         public const string NOTIFICATION_CHANNEL_ID = "no.jore.walkabout";
