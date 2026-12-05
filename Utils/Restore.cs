@@ -33,7 +33,7 @@ namespace hajk
                     //GUI options for restore
                     FragmentActivity? activity = (FragmentActivity?)Platform.CurrentActivity;
                     FragmentTransaction? fragmentTransaction = activity?.SupportFragmentManager.BeginTransaction();
-                    Fragment? fragmentPrev = activity?.SupportFragmentManager.FindFragmentByTag("dialog");
+                    Fragment? fragmentPrev = activity?.SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
                     if (fragmentPrev != null)
                     {
                         fragmentTransaction?.Remove(fragmentPrev);
@@ -44,7 +44,7 @@ namespace hajk
                     Fragment_restore dialogFragment = Fragment_restore.NewInstace(null);
                     if (fragmentTransaction != null)
                     {
-                        dialogFragment.Show(fragmentTransaction, "dialog");
+                        dialogFragment.Show(fragmentTransaction, Fragment_Preferences.Fragment_Dialog);
                     }
                 });
             };

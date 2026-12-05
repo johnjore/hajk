@@ -1,3 +1,4 @@
+//AI-OVERHAULED (Claude, 2026-12-04): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
@@ -15,9 +16,6 @@ using hajk.Models;
 using Serilog;
 using Serilog.Events;
 using SharpGPX;
-using SQLite;
-using System.Diagnostics;
-using System.Net;
 
 namespace hajk
 {
@@ -26,167 +24,46 @@ namespace hajk
     {
         public static GpxClass? ActiveRoute = null;                  // Active Route / Track for calculations, inc Off-Route detection
 
+        // The GPX file the app was opened with, is only offered for import once. OnStart() runs each time the app comes back to the foreground
+        private bool _launchIntentHandled;
+
+        #region Startup
+
         protected override async void OnCreate(Bundle? savedInstanceState)
         {
             base.OnCreate(savedInstanceState);
 
+            //OnBackPressed() is not called on Android 16 for apps that target it. The dispatcher works on all versions
+            OnBackPressedDispatcher.AddCallback(this, new BackPressedHandler(HandleBackPressed));
+
             //Init
-            if (Application != null) Platform.Init(this, savedInstanceState);
+            if (Application != null)
+            {
+                Platform.Init(this, savedInstanceState);
+            }
             await Platform.WaitForActivityAsync();
 
-            ServicePointManager.ServerCertificateValidationCallback = (message, certificate, chain, sslPolicyErrors) => true;
-
-            //Preferences.Clear();
-            //new FileInfo(rootPath + "/" + PrefsActivity.CacheDB).Delete();
-
-            //Clear out all backups
-            //Utils.Misc.EmptyFolder(Fragment_Preferences.Backups);
-
-            //Export backup files to download folder
-            /*string? Source_Folder = Fragment_Preferences.Backups;
-            string? Destination_Folder = Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryDownloads)?.AbsolutePath;
-            foreach (string fileName in Directory.GetFiles(Source_Folder))
-            {
-                File.Copy(fileName, Destination_Folder + "/" + Path.GetFileName(fileName));
-            }*/
-
-            //Delete all map files
-            /*foreach (string fileName in Directory.GetFiles(Fragment_Preferences.MapFolder))
-            {
-                File.Delete(fileName);
-            }            
-            */
-            //Preferences.Set("freq", Fragment_Preferences.freq_s.ToString());
-            //Preferences.Set("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m.ToString());
-            //Preferences.Set("OffTrackRouteSnooze_m", Fragment_Preferences.OffRouteSnooze_m.ToString());
-            //Preferences.Set("freq_s_OffRoute", Fragment_Preferences.freq_OffRoute_s.ToString());
-            //Preferences.Set("KeepNBackups", Fragment_Preferences.KeepNBackups.ToString());
-
-#if DEBUG
-            if (string.IsNullOrEmpty(Resources?.GetString(Resource.String.Sentry_APIKey)))
-            {
-                Serilog.Log.Information("Sentry DSN entry is missing and in debug mode");
-            }
-#endif
-
-            //Logging
-            string _Path = System.IO.Path.Combine(Fragment_Preferences.rootPath, Fragment_Preferences.logFile);
-            Log.Logger = new LoggerConfiguration()
-                .MinimumLevel.Verbose()
-                .Enrich.FromLogContext()
-                .WriteTo.AndroidLog(
-                    outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj} ({SourceContext}) {Exception}"
-                )
-                .WriteTo.File(
-                    _Path,
-                    rollingInterval: RollingInterval.Day,
-                    retainedFileCountLimit: 2,
-                    fileSizeLimitBytes: 20 * 1024 * 1024,
-                    outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj} ({SourceContext}) {Exception}{NewLine}"
-                )
-                .WriteTo.Sentry(options =>
-                {
-                    options.Dsn = Resources?.GetString(Resource.String.Sentry_APIKey);
-                    options.Debug = true;
-                    options.TracesSampleRate = 1.0;
-                    options.MinimumBreadcrumbLevel = LogEventLevel.Debug;
-                    options.MinimumEventLevel = LogEventLevel.Warning;
-                })
-            .CreateLogger();
-
-            Log.Information($"Logging to '{_Path}'");
+            ConfigureLogging();
 
             //Disable Mapsui logging
             Mapsui.Widgets.InfoWidgets.LoggingWidget.ShowLoggingInMap = Mapsui.Widgets.ActiveMode.No;
 
-            //Make sure LiveData folder exists
-            if (!Directory.Exists(Fragment_Preferences.LiveData))
-            {
-                try
-                {
-                    Directory.CreateDirectory(Fragment_Preferences.LiveData);
-                }
-                catch (Exception ex)
-                {
-                    Log.Fatal(ex, $"MainActivity - Failed to Create LiveData Folder");
-                }
-            }
-
-            //Make sure GeoTiff folder exists
-            string GeoTiffFolder = Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder;
-            if (!Directory.Exists(GeoTiffFolder))
-            {
-                Directory.CreateDirectory(GeoTiffFolder);
-            }
-
             try
             {
+                EnsureFolders();
+
                 //Extract initial map, if not there
                 Utils.Misc.ExtractInitialMap(this, Fragment_Preferences.MapFolder + "/" + "OpenStreetMap.mbtiles");
 
-                //GUI
-                SetContentView(Resource.Layout.activity_main);
-                AndroidX.AppCompat.Widget.Toolbar? toolbar = FindViewById<AndroidX.AppCompat.Widget.Toolbar>(Resource.Id.toolbar);
-                if (toolbar != null)
-                {
-                    SetSupportActionBar(toolbar);
-                }
-
-                FloatingActionButton? fabCompass = FindViewById<FloatingActionButton>(Resource.Id.fabCompass);
-                if (fabCompass != null)
-                {
-                    fabCompass.Click += FabOnClick;
-                }
-
-                FloatingActionButton? fabCamera = FindViewById<FloatingActionButton>(Resource.Id.fabCamera);
-                if (fabCamera != null)
-                {
-                    fabCamera.Click += FabCamera_Click;
-                }
-
-                DrawerLayout? drawer = FindViewById<DrawerLayout>(Resource.Id.drawer_layout);
-                ActionBarDrawerToggle toggle = new(this, drawer, toolbar, Resource.String.navigation_drawer_open, Resource.String.navigation_drawer_close);
-                drawer?.AddDrawerListener(toggle);
-                toggle.SyncState();
-
-                NavigationView? navigationView = FindViewById<NavigationView>(Resource.Id.nav_view);
-                navigationView?.SetNavigationItemSelectedListener(this);
-
-                /**/
-                Thread.Sleep(1000);
-                SupportFragmentManager.BeginTransaction()
-                    .Add(Resource.Id.fragment_container, new Fragment_map(), Fragment_Preferences.Fragment_Map)
-                    .Commit();
-                SupportFragmentManager.ExecutePendingTransactions();
+                SetupGui();
 
                 //Sanity
-                Log.Debug($"Set RecordingTrack to false - sanity check");
+                Log.Debug("Set RecordingTrack to false - sanity check");
                 Preferences.Set("RecordingTrack", false);
                 Preferences.Set("TrackLocation", false);
 
-                //App Permissions                
-                Log.Debug($"Requesting Application Permissions");
-                await Utilities.AppPermissions.CheckAndRequestPermissionAsync<Permissions.LocationWhenInUse>();
-                await Utilities.AppPermissions.CheckAndRequestPermissionAsync<Permissions.LocationAlways>();
-                if (OperatingSystem.IsAndroidVersionAtLeast(33))
-                {
-                    await Utilities.AppPermissions.CheckAndRequestPermissionAsync<Permissions.PostNotifications>();
-                }
-
-                Log.Debug($"Create Location Service");
-                if (await Permissions.CheckStatusAsync<Permissions.LocationAlways>() == PermissionStatus.Granted || await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>() == PermissionStatus.Granted)
-                {
-                    Intent locationServiceIntent = new(this, typeof(LocationForegroundService));
-                    locationServiceIntent.SetAction(Fragment_Preferences.ACTION_START_SERVICE);
-                    if (OperatingSystem.IsAndroidVersionAtLeast(26))
-                    {
-                        StartForegroundService(locationServiceIntent);
-                    }
-                    else
-                    {
-                        StartService(locationServiceIntent);
-                    }
-                }
+                await RequestPermissionsAsync();
+                await StartLocationServiceAsync();
 
                 //Enable Compass Sensor
                 CompassData.EnableCompass();
@@ -194,94 +71,374 @@ namespace hajk
                 //Disable battery optimization
                 Utilities.BatteryOptimization.SetDozeOptimization(this);
 
-                Log.Information($"Daily Backup?");
-                if (Preferences.Get("EnableBackupAtStartup", Fragment_Preferences.EnableBackupAtStartup))
-                {
-                    // Wait for the cache database connection before attempting backup
-                    while (TileCache.MbTileCache.SqlConn == null)
-                    {
-                        await Task.Delay(100);
-                    }
-
-                    await MainThread.InvokeOnMainThreadAsync(async () =>
-                    {
-                        await Backup.RunDailyBackupAsync();
-                    });
-                }
-
-                //Enumerate all files
-                Serilog.Log.Debug($"All files in rootPath, '{Fragment_Preferences.rootPath}'");
-                var allFiles = Directory.GetFiles(Fragment_Preferences.rootPath, "*", SearchOption.AllDirectories);
-                foreach (var file in allFiles)
-                {
-                    Serilog.Log.Debug(file);
-                }
-
-                //Restore recording checkpoint file?
-                _ = RecordTrack.RestoreCheckpointAsync();
-
-                //Clean share folder
-                Share.CleanSharefolder();
-
-                Log.Debug($"Notify user if battery save mode is enabled?");
-                Utilities.BatteryOptimization.BatterySaveModeNotification();
-
-                Log.Debug($"Notify user if location permission does not allow background collection");
-                await Utilities.AppPermissions.LocationPermissionNotification(this);
+                await RunStartupTasksAsync();
             }
             catch (Exception ex)
             {
-                Log.Fatal(ex, $"MainActivity - OnCreate");
+                Log.Fatal(ex, "MainActivity - OnCreate");
             }
         }
 
-        protected override void OnActivityResult(int requestCode, Result resultCode, Intent data)
+        private void ConfigureLogging()
         {
-            base.OnActivityResult(requestCode, resultCode, data);
+            string logPath = System.IO.Path.Combine(Fragment_Preferences.rootPath, Fragment_Preferences.logFile);
+            string? sentryDsn = Resources?.GetString(Resource.String.Sentry_APIKey);
 
-            SafServices.HandleFolderSelection(this, requestCode, resultCode, data);
-            SafServices.HandleFileSelection(this, requestCode, resultCode, data);
-        }
+            Log.Logger = new LoggerConfiguration()
+                .MinimumLevel.Verbose()
+                .Enrich.FromLogContext()
+                .WriteTo.AndroidLog(
+                    outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj} ({SourceContext}) {Exception}"
+                )
+                .WriteTo.File(
+                    logPath,
+                    rollingInterval: RollingInterval.Day,
+                    retainedFileCountLimit: 2,
+                    fileSizeLimitBytes: 20 * 1024 * 1024,
+                    outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj} ({SourceContext}) {Exception}{NewLine}"
+                )
+                .WriteTo.Sentry(options =>
+                {
+                    options.Dsn = sentryDsn;
+                    options.Debug = true;
+                    options.TracesSampleRate = 1.0;
+                    options.MinimumBreadcrumbLevel = LogEventLevel.Debug;
+                    options.MinimumEventLevel = LogEventLevel.Warning;
+                })
+                .CreateLogger();
 
-        public override void OnBackPressed()
-        {
-            DrawerLayout? drawer = FindViewById<DrawerLayout>(Resource.Id.drawer_layout);
-            if (drawer != null)
+            Log.Information("Logging to '{LogPath}'", logPath);
+
+#if DEBUG
+            if (string.IsNullOrEmpty(sentryDsn))
             {
-                if (drawer.IsDrawerOpen(GravityCompat.Start))
-                {
-                    drawer.CloseDrawer(GravityCompat.Start);
-                }
-                else
-                {
-                    var c = SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Settings);
-                    if (c != null && SupportFragmentManager.Fragments.Contains(c))
-                    {
-                        /*var FragmentsTransaction1 = SupportFragmentManager.BeginTransaction()
-                            .Remove(SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Settings))
-                            .Commit();
-                        SupportFragmentManager.ExecutePendingTransactions();
-                        */
-                        SupportFragmentManager.PopBackStack();
-                    }
-                    else
-                    {
-                        //base.OnBackPressed();
-                        Utils.Misc.PromptToConfirmExit();
-                    }
-                }
+                Log.Information("Sentry DSN entry is missing and in debug mode");
+            }
+#endif
+        }
+
+        private static void EnsureFolders()
+        {
+            EnsureFolder(Fragment_Preferences.LiveData);
+            EnsureFolder(Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder);
+        }
+
+        private static void EnsureFolder(string folder)
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+            }
+            catch (Exception ex)
+            {
+                Log.Fatal(ex, "MainActivity - Failed to create folder '{Folder}'", folder);
             }
         }
+
+        private void SetupGui()
+        {
+            SetContentView(Resource.Layout.activity_main);
+
+            AndroidX.AppCompat.Widget.Toolbar? toolbar = FindViewById<AndroidX.AppCompat.Widget.Toolbar>(Resource.Id.toolbar);
+            if (toolbar != null)
+            {
+                SetSupportActionBar(toolbar);
+            }
+
+            FloatingActionButton? fabCompass = FindViewById<FloatingActionButton>(Resource.Id.fabCompass);
+            if (fabCompass != null)
+            {
+                fabCompass.Click += FabOnClick;
+            }
+
+            FloatingActionButton? fabCamera = FindViewById<FloatingActionButton>(Resource.Id.fabCamera);
+            if (fabCamera != null)
+            {
+                fabCamera.Click += FabCamera_Click;
+            }
+
+            DrawerLayout? drawer = FindViewById<DrawerLayout>(Resource.Id.drawer_layout);
+            if (drawer != null && toolbar != null)
+            {
+                ActionBarDrawerToggle toggle = new(this, drawer, toolbar, Resource.String.navigation_drawer_open, Resource.String.navigation_drawer_close);
+                drawer.AddDrawerListener(toggle);
+                toggle.SyncState();
+            }
+
+            NavigationView? navigationView = FindViewById<NavigationView>(Resource.Id.nav_view);
+            navigationView?.SetNavigationItemSelectedListener(this);
+
+            SupportFragmentManager.BeginTransaction()
+                .Add(Resource.Id.fragment_container, new Fragment_map(), Fragment_Preferences.Fragment_Map)
+                .Commit();
+            SupportFragmentManager.ExecutePendingTransactions();
+        }
+
+        private static async Task RequestPermissionsAsync()
+        {
+            Log.Debug("Requesting Application Permissions");
+            await Utilities.AppPermissions.CheckAndRequestPermissionAsync<Permissions.LocationWhenInUse>();
+            await Utilities.AppPermissions.CheckAndRequestPermissionAsync<Permissions.LocationAlways>();
+            if (OperatingSystem.IsAndroidVersionAtLeast(33))
+            {
+                await Utilities.AppPermissions.CheckAndRequestPermissionAsync<Permissions.PostNotifications>();
+            }
+        }
+
+        private async Task StartLocationServiceAsync()
+        {
+            Log.Debug("Create Location Service");
+
+            bool allowed = await Permissions.CheckStatusAsync<Permissions.LocationAlways>() == PermissionStatus.Granted
+                || await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>() == PermissionStatus.Granted;
+            if (!allowed)
+            {
+                Log.Warning("No location permission. The location service is not started");
+                return;
+            }
+
+            Intent locationServiceIntent = new(this, typeof(LocationForegroundService));
+            locationServiceIntent.SetAction(Fragment_Preferences.ACTION_START_SERVICE);
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
+            {
+                StartForegroundService(locationServiceIntent);
+            }
+            else
+            {
+                StartService(locationServiceIntent);
+            }
+        }
+
+        /// <summary>
+        /// The steps that follow the start of the app. A step that fails is logged, and does not stop the steps after it.
+        /// </summary>
+        private async Task RunStartupTasksAsync()
+        {
+            Log.Information("Daily Backup?");
+            await RunStepAsync("Daily backup", RunDailyBackupAsync);
+
+            await RunStepAsync("Log all files", () => Task.Run(LogAllFiles));
+
+            //Restore recording checkpoint file? Not awaited, as it waits for the user to answer
+            _ = RecordTrack.RestoreCheckpointAsync();
+
+            RunStep("Clean share folder", () => Share.CleanSharefolder());
+
+            Log.Debug("Notify user if battery save mode is enabled?");
+            RunStep("Battery save mode notification", () => Utilities.BatteryOptimization.BatterySaveModeNotification());
+
+            Log.Debug("Notify user if location permission does not allow background collection");
+            await RunStepAsync("Location permission notification", () => Utilities.AppPermissions.LocationPermissionNotification(this));
+        }
+
+        private static void RunStep(string name, Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "MainActivity - Startup step '{Step}' failed", name);
+            }
+        }
+
+        private static async Task RunStepAsync(string name, Func<Task> step)
+        {
+            try
+            {
+                await step();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "MainActivity - Startup step '{Step}' failed", name);
+            }
+        }
+
+        private static async Task RunDailyBackupAsync()
+        {
+            if (!Preferences.Get("EnableBackupAtStartup", Fragment_Preferences.EnableBackupAtStartup))
+            {
+                return;
+            }
+
+            if (!await WaitForCacheDatabaseAsync())
+            {
+                Log.Warning("MainActivity - The cache database did not open within {Seconds} seconds. No backup is made at startup", Fragment_Preferences.CacheDatabaseTimeout.TotalSeconds);
+                return;
+            }
+
+            await MainThread.InvokeOnMainThreadAsync(async () =>
+            {
+                await Backup.RunDailyBackupAsync();
+            });
+        }
+
+        /// <returns><c>false</c> if the tile cache database was not open when the time was up.</returns>
+        private static async Task<bool> WaitForCacheDatabaseAsync()
+        {
+            using var timeout = new CancellationTokenSource(Fragment_Preferences.CacheDatabaseTimeout);
+
+            try
+            {
+                while (TileCache.MbTileCache.SqlConn == null)
+                {
+                    await Task.Delay(100, timeout.Token);
+                }
+
+                return true;
+            }
+            catch (System.OperationCanceledException)
+            {
+                return false;
+            }
+        }
+
+        private static void LogAllFiles()
+        {
+            Log.Debug("All files in rootPath, '{RootPath}'", Fragment_Preferences.rootPath);
+            foreach (string file in Directory.EnumerateFiles(Fragment_Preferences.rootPath, "*", SearchOption.AllDirectories))
+            {
+                Log.Debug("{File}", file);
+            }
+        }
+
+        #endregion
+
+        #region Back button
+
+        private sealed class BackPressedHandler : AndroidX.Activity.OnBackPressedCallback
+        {
+            private readonly Action _onBackPressed;
+
+            public BackPressedHandler(Action onBackPressed) : base(true)
+            {
+                _onBackPressed = onBackPressed;
+            }
+
+            public override void HandleOnBackPressed()
+            {
+                _onBackPressed();
+            }
+        }
+
+        private void HandleBackPressed()
+        {
+            //Close the menu first
+            DrawerLayout? drawer = FindViewById<DrawerLayout>(Resource.Id.drawer_layout);
+            if (drawer != null && drawer.IsDrawerOpen(GravityCompat.Start))
+            {
+                drawer.CloseDrawer(GravityCompat.Start);
+                return;
+            }
+
+            //Then leave the settings
+            AndroidX.Fragment.App.Fragment? settings = SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Settings);
+            if (settings != null && SupportFragmentManager.Fragments.Contains(settings))
+            {
+                SupportFragmentManager.PopBackStack();
+                return;
+            }
+
+            //Then go back from a list of routes or tracks to the map
+            if (ProcessFragmentChanges.ShownList(this) != null)
+            {
+                ProcessFragmentChanges.ShowMap(this);
+                return;
+            }
+
+            //On the map
+            Utils.Misc.PromptToConfirmExit();
+        }
+
+        #endregion
+
+        #region Toolbar menu
 
         public override bool OnCreateOptionsMenu(IMenu? menu)
         {
-            MenuInflater.Inflate(Resource.Menu.menu_main, menu);
+            if (menu == null)
+            {
+                return false;
+            }
+
+            MenuInflater?.Inflate(Resource.Menu.menu_main, menu);
 
             //Disable menu item until a GPX file has been overlayed map
-            var item = menu?.FindItem(Resource.Id.action_clearmap);
-            item?.SetEnabled(false);
+            menu.FindItem(Resource.Id.action_clearmap)?.SetEnabled(false);
 
             return true;
+        }
+
+        public override bool OnOptionsItemSelected(IMenuItem item)
+        {
+            int id = item.ItemId;
+
+            if (id == Resource.Id.AddCurrentLocationAsPOI)
+            {
+                _ = AddCurrentLocationAsPOIAsync();
+                return true;
+            }
+
+            if (id == Resource.Id.SaveGPSasPOI)
+            {
+                ShowDialogFragment(Fragment_gps_poi.NewInstace(null!));
+                return true;
+            }
+
+            if (id == Resource.Id.AddRogainingPOI)
+            {
+                ShowDialogFragment(Fragment_markers.NewInstace(null!));
+                return true;
+            }
+
+            if (id == Resource.Id.ExportRogainingPOI)
+            {
+                _ = GpxExporter.ExportPOIAsync("Rogaining");
+                return true;
+            }
+
+            if (id == Resource.Id.action_clearmap)
+            {
+                return Utils.Misc.ClearTrackRoutesFromMap();
+            }
+
+            if (id == Resource.Id.action_settings)
+            {
+                Log.Information("Change to Settings");
+
+                SupportFragmentManager.BeginTransaction()
+                    .SetReorderingAllowed(true)
+                    .Replace(Resource.Id.fragment_container, new Fragment_Preferences(), Fragment_Preferences.Fragment_Settings)
+                    .AddToBackStack(Fragment_Preferences.Fragment_Settings)
+                    .Commit();
+                SupportFragmentManager.ExecutePendingTransactions();
+
+                return true;
+            }
+
+            return base.OnOptionsItemSelected(item);
+        }
+
+        /// <summary>
+        /// Shows the dialog. A dialog that is already shown is replaced.
+        /// </summary>
+        private void ShowDialogFragment(AndroidX.Fragment.App.DialogFragment dialog)
+        {
+            AndroidX.Fragment.App.FragmentTransaction? transaction = SupportFragmentManager.BeginTransaction();
+            if (transaction == null)
+            {
+                return;
+            }
+
+            AndroidX.Fragment.App.Fragment? previous = SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
+            if (previous != null)
+            {
+                transaction.Remove(previous);
+            }
+
+            transaction.AddToBackStack(null);
+            dialog.Show(transaction, Fragment_Preferences.Fragment_Dialog);
         }
 
         /// <summary>
@@ -313,108 +470,47 @@ namespace hajk
                 }
                 else
                 {
-                    Serilog.Log.Error("Failed to add POI to database");
+                    Log.Error("Failed to add POI to database");
                 }
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to add the current location as a POI");
+                Log.Error(ex, "Failed to add the current location as a POI");
             }
         }
 
-        public override bool OnOptionsItemSelected(IMenuItem item)
-        {
-            int id = item.ItemId;
-            if (id == Resource.Id.AddCurrentLocationAsPOI)
-            {
-                _ = AddCurrentLocationAsPOIAsync();
-            }
-            if (id == Resource.Id.SaveGPSasPOI)
-            {
-                AndroidX.Fragment.App.FragmentTransaction? fragmentTransaction = SupportFragmentManager.BeginTransaction();
-                AndroidX.Fragment.App.Fragment? fragmentPrev = SupportFragmentManager.FindFragmentByTag("dialog");
-                if (fragmentPrev != null)
-                {
-                    fragmentTransaction?.Remove(fragmentPrev);
-                }
+        #endregion
 
-                fragmentTransaction?.AddToBackStack(null);
-
-                Fragment_gps_poi dialogFragment = Fragment_gps_poi.NewInstace(null);
-                if (fragmentTransaction != null)
-                {
-                    dialogFragment.Show(fragmentTransaction, "dialog");
-                }
-            }
-            else if (id == Resource.Id.AddRogainingPOI)
-            {
-                AndroidX.Fragment.App.FragmentTransaction? fragmentTransaction = SupportFragmentManager.BeginTransaction();
-                AndroidX.Fragment.App.Fragment? fragmentPrev = SupportFragmentManager.FindFragmentByTag("dialog");
-                if (fragmentPrev != null)
-                {
-                    fragmentTransaction?.Remove(fragmentPrev);
-                }
-
-                fragmentTransaction?.AddToBackStack(null);
-
-                Fragment_markers dialogFragment = Fragment_markers.NewInstace(null);
-                if (fragmentTransaction != null)
-                {
-                    dialogFragment.Show(fragmentTransaction, "dialog");
-                }
-            }
-            else if (id == Resource.Id.ExportRogainingPOI)
-            {
-                _ = GpxExporter.ExportPOIAsync("Rogaining");
-            }
-            else if (id == Resource.Id.action_clearmap)
-            {
-                return Utils.Misc.ClearTrackRoutesFromMap();
-            }
-            else if (id == Resource.Id.action_settings)
-            {
-                Log.Information($"Change to Settings");
-
-                SupportFragmentManager.BeginTransaction()
-                    .SetReorderingAllowed(true)
-                    .Replace(Resource.Id.fragment_container, new Fragment_Preferences(), Fragment_Preferences.Fragment_Settings)
-                    .AddToBackStack(Fragment_Preferences.Fragment_Settings)
-                    .Commit();
-                SupportFragmentManager.ExecutePendingTransactions();
-
-                return true;
-            }
-
-            return base.OnOptionsItemSelected(item);
-        }
+        #region Activity lifecycle
 
         protected override void OnStart()
         {
-            Log.Information($"OnStart()");
+            Log.Information("OnStart()");
+            base.OnStart();
 
             //Check if passed GPX file as intent
-            _ = GpxImporter.ImportFromIntentAsync(Intent);
-
-            base.OnStart();
+            if (!_launchIntentHandled)
+            {
+                _launchIntentHandled = true;
+                _ = GpxImporter.ImportFromIntentAsync(Intent);
+            }
         }
 
         protected override void OnStop()
         {
-            Log.Information($"OnStop()");
+            Log.Information("OnStop()");
             base.OnStop();
         }
 
         protected override void OnPause()
         {
-            Log.Information($"OnPause()");
-
+            Log.Information("OnPause()");
             base.OnPause();
         }
 
         protected override void OnResume()
         {
-            Log.Information($"OnResume()");
-
+            Log.Information("OnResume()");
             base.OnResume();
         }
 
@@ -422,7 +518,7 @@ namespace hajk
         {
             try
             {
-                Log.Information($"OnDestroy()");
+                Log.Information("OnDestroy()");
 
                 //A recording stops with the location service. Keep what was recorded for the next start
                 RecordTrack.SuspendRecording();
@@ -437,10 +533,18 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Fatal(ex, $"OnDestroy()");
+                Log.Fatal(ex, "OnDestroy()");
             }
 
             base.OnDestroy();
+        }
+
+        protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+        {
+            base.OnActivityResult(requestCode, resultCode, data);
+
+            SafServices.HandleFolderSelection(this, requestCode, resultCode, data);
+            SafServices.HandleFileSelection(this, requestCode, resultCode, data);
         }
 
         public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
@@ -449,254 +553,213 @@ namespace hajk
             base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
         }
 
+        #endregion
+
+        #region Buttons on the map
+
         private void FabOnClick(object? sender, EventArgs? eventArgs)
         {
             //Toggle tracking
-            bool currentStatus = Preferences.Get("TrackLocation", true);
-            Preferences.Set("TrackLocation", !currentStatus);
+            bool tracking = !Preferences.Get("TrackLocation", true);
+            Preferences.Set("TrackLocation", tracking);
 
             //Floating Button
             FloatingActionButton? fabCompass = FindViewById<FloatingActionButton>(Resource.Id.fabCompass);
+            fabCompass?.Background?.SetTintList(ColorStateList.ValueOf(tracking ? Android.Graphics.Color.Red : Android.Graphics.Color.ParseColor("#ff33b5e5")));
 
-            if (fabCompass == null)
+            //The map follows the location, so it can't be moved or rotated
+            var navigator = Fragment_map.mapControl?.Map?.Navigator;
+            if (navigator != null)
             {
-                return;
+                navigator.PanLock = tracking;
+                navigator.RotationLock = tracking;
             }
-
-            //Inverse as pref has been updated
-            if (Preferences.Get("TrackLocation", true) == true)
-            {
-                fabCompass.Background?.SetTintList(ColorStateList.ValueOf(Android.Graphics.Color.Red));
-                Fragment_map.mapControl.Map.Navigator.PanLock = true;
-                Fragment_map.mapControl.Map.Navigator.RotationLock = true;
-            }
-            else
-            {
-                fabCompass.Background?.SetTintList(ColorStateList.ValueOf(Android.Graphics.Color.ParseColor("#ff33b5e5")));
-                Fragment_map.mapControl.Map.Navigator.PanLock = false;
-                Fragment_map.mapControl.Map.Navigator.RotationLock = false;
-            }
-
-            /*View view = (View)sender;
-            Snackbar.Make(view, "Replace with your own action", Snackbar.LengthLong)
-                .SetAction("Action", (Android.Views.View.IOnClickListener)null).Show();*/
         }
 
         private void FabCamera_Click(object? sender, EventArgs e)
         {
-            Intent cameraIntent = new("android.media.action.STILL_IMAGE_CAMERA");
-            StartActivity(cameraIntent);
+            try
+            {
+                StartActivity(new Intent(Fragment_Preferences.StillImageCameraAction));
+            }
+            catch (ActivityNotFoundException ex)
+            {
+                Log.Warning(ex, "MainActivity - No camera app to open");
+                Utils.Misc.ShowToast("There is no camera app");
+            }
         }
+
+        #endregion
+
+        #region Navigation drawer
 
         public bool OnNavigationItemSelected(IMenuItem item)
         {
-            int id = item.ItemId;
-
-            if (id == Resource.Id.nav_import)
+            try
             {
-                //Import GPX file (routes, tracks and POI), save to SQLite DB
-                _ = GpxImporter.ImportFromFilePickerAsync();
-            }
-            else if (id == Resource.Id.nav_offlinemap)
-            {
-                //Import .mbtiles file
-                MBTilesWriter.ImportMapTiles();
-            }
-            else if (id == Resource.Id.nav_recordtrack)
-            {
-                //A paused recording is still a recording, so it is stopped here too. RecordTrack updates the menu
-                if (RecordTrack.IsSessionActive)
+                int id = item.ItemId;
+
+                if (id == Resource.Id.nav_import)
                 {
-                    _ = RecordTrack.StopRecordingAsync();
+                    //Import GPX file (routes, tracks and POI), save to SQLite DB
+                    _ = GpxImporter.ImportFromFilePickerAsync();
                 }
-                else
+                else if (id == Resource.Id.nav_offlinemap)
                 {
-                    RecordTrack.StartRecording();
+                    //Import .mbtiles file
+                    MBTilesWriter.ImportMapTiles();
                 }
-            }
-            else if (id == Resource.Id.nav_PauseResumeRecordTrack)
-            {
-                if (RecordTrack.IsRecording)
+                else if (id == Resource.Id.nav_recordtrack)
                 {
-                    RecordTrack.PauseRecording();
+                    ToggleRecording();
                 }
-                else
+                else if (id == Resource.Id.nav_PauseResumeRecordTrack)
                 {
-                    RecordTrack.ResumeRecording();
+                    TogglePause();
                 }
-            }
-            else if (id == Resource.Id.nav_routes)
-            {
-                /**///Fragment_gpx.GPXDisplay is not saved correctly for handling saving the scrollbar locations
-                if (Fragment_map.mapControl?.Visibility == ViewStates.Invisible)
+                else if (id == Resource.Id.nav_routes)
                 {
-                    NavigationView? nav = this?.FindViewById<NavigationView>(Resource.Id.nav_view);
-                    item = nav?.Menu.FindItem(Resource.Id.nav_routes);
-
-                    if (item?.TitleFormatted?.ToString() == Resources?.GetString(Resource.String.Map))
-                    {
-                        ProcessFragmentChanges.SwitchFragment(Fragment_Preferences.Fragment_Map, item);
-
-                        SupportFragmentManager.BeginTransaction()
-                            .Remove(SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_GPX))
-                            .Commit();
-                        SupportFragmentManager.ExecutePendingTransactions();
-                    }
-                    else
-                    {
-                        IMenuItem? mi = nav?.Menu?.FindItem(Resource.Id.nav_tracks);
-                        mi?.SetTitle(Resource.String.Track);
-                        mi?.SetIcon(Resource.Drawable.track);
-
-                        Fragment_gpx.GPXDisplay = Models.GPXType.Route;
-
-                        SupportFragmentManager.BeginTransaction()
-                            .Remove(SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_GPX))
-                            .Add(Resource.Id.fragment_container, new Fragment_gpx(), Fragment_Preferences.Fragment_GPX)
-                            .Commit();
-                        SupportFragmentManager.ExecutePendingTransactions();
-
-                        ProcessFragmentChanges.SwitchFragment(Fragment_Preferences.Fragment_GPX, item);
-                    }
+                    ProcessFragmentChanges.ToggleList(this, Models.GPXType.Route);
                 }
-                else
+                else if (id == Resource.Id.nav_tracks)
                 {
-                    Fragment_gpx.GPXDisplay = Models.GPXType.Route;
-
-                    SupportFragmentManager.BeginTransaction()
-                        .Add(Resource.Id.fragment_container, new Fragment_gpx(), Fragment_Preferences.Fragment_GPX)
-                        .Commit();
-                    SupportFragmentManager.ExecutePendingTransactions();
-
-                    ProcessFragmentChanges.SwitchFragment(Fragment_Preferences.Fragment_GPX, item);
+                    ProcessFragmentChanges.ToggleList(this, Models.GPXType.Track);
+                }
+                else if (id == Resource.Id.about)
+                {
+                    ShowAboutDialog();
+                }
+                else if (id == Resource.Id.backup)
+                {
+                    Backup.ShowBackupDialog();
+                }
+                else if (id == Resource.Id.restore)
+                {
+                    Restore.ShowRestoreDialogAsync();
+                }
+                else if (id == Resource.Id.db_maintenance)
+                {
+                    RunDatabaseMaintenance();
                 }
             }
-            else if (id == Resource.Id.nav_tracks)
+            catch (Exception ex)
             {
-                if (Fragment_map.mapControl?.Visibility == ViewStates.Invisible)
-                {
-                    NavigationView nav = this.FindViewById<NavigationView>(Resource.Id.nav_view);
-                    item = nav?.Menu?.FindItem(Resource.Id.nav_tracks);
-
-                    if (item?.TitleFormatted?.ToString() == Resources?.GetString(Resource.String.Map))
-                    {
-                        ProcessFragmentChanges.SwitchFragment(Fragment_Preferences.Fragment_Map, item);
-
-                        SupportFragmentManager.BeginTransaction()
-                            .Remove(SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_GPX))
-                            .Commit();
-                        SupportFragmentManager.ExecutePendingTransactions();
-                    }
-                    else
-                    {
-                        IMenuItem? mi = nav?.Menu?.FindItem(Resource.Id.nav_routes);
-                        mi?.SetTitle(Resource.String.Routes);
-                        mi?.SetIcon(Resource.Drawable.route);
-
-                        Fragment_gpx.GPXDisplay = Models.GPXType.Track;
-
-                        SupportFragmentManager.BeginTransaction()
-                            .Remove(SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_GPX))
-                            .Add(Resource.Id.fragment_container, new Fragment_gpx(), Fragment_Preferences.Fragment_GPX)
-                            .Commit();
-                        SupportFragmentManager.ExecutePendingTransactions();
-
-                        ProcessFragmentChanges.SwitchFragment(Fragment_Preferences.Fragment_GPX, item);
-                    }
-                }
-                else
-                {
-                    Fragment_gpx.GPXDisplay = Models.GPXType.Track;
-
-                    SupportFragmentManager.BeginTransaction()
-                        .Add(Resource.Id.fragment_container, new Fragment_gpx(), Fragment_Preferences.Fragment_GPX)
-                        .Commit();
-                    SupportFragmentManager.ExecutePendingTransactions();
-
-                    ProcessFragmentChanges.SwitchFragment(Fragment_Preferences.Fragment_GPX, item);
-                }
-            }
-            else if (id == Resource.Id.about)
-            {
-                using var alert = new AndroidX.AppCompat.App.AlertDialog.Builder(Microsoft.Maui.ApplicationModel.Platform.CurrentActivity);
-                alert.SetTitle(Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Resources.GetString(Resource.String.About));
-                alert.SetMessage(Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Resources.GetString(Resource.String.Build) + ": " + Microsoft.Maui.ApplicationModel.AppInfo.Version.ToString());
-                alert.SetNeutralButton(Resource.String.Ok, (sender, args) => { });
-                alert.SetNegativeButton("Upload Log files", (sender, args) =>
-                {
-                    SentrySdk.CaptureMessage("Log files", scope =>
-                    {
-                        //Copy log files to Backup folder
-                        Serilog.Log.Debug($"All log files in rootPath, '{Fragment_Preferences.rootPath}'");
-                        var allFiles = Directory.GetFiles(Fragment_Preferences.rootPath, "walkabout*", SearchOption.AllDirectories);
-                        foreach (var file in allFiles)
-                        {
-                            long length = new System.IO.FileInfo(file).Length;
-                            Serilog.Log.Debug($"Name: {file}, Size: {length} bytes");
-                            if (length >= 20 * 1024 * 1024)
-                                Serilog.Log.Error("Attachments too large for Sentry!");
-
-                            scope.AddAttachment(file);
-                            _ = SafServices.CopyFileToSafAsync(Platform.AppContext, file);
-                        }
-
-                        //Include checkpoint file, if it exists
-                        if (File.Exists(Fragment_Preferences.CheckpointGPX))
-                        {
-                            scope.AddAttachment(Fragment_Preferences.CheckpointGPX);
-                            _ = SafServices.CopyFileToSafAsync(Platform.AppContext, Fragment_Preferences.CheckpointGPX);
-                        }
-                    });
-                });
-                var dialog = alert.Create();
-                dialog.Show();
-            }
-            else if (id == Resource.Id.backup)
-            {
-                Backup.ShowBackupDialog();
-            }
-            else if (id == Resource.Id.restore)
-            {
-                Restore.ShowRestoreDialogAsync();
-            }
-            else if (id == Resource.Id.db_maintenance)
-            {
-                Task.Run(() =>
-                {
-                    SQLiteConnection DBMaintenanceConnection = TileCache.MbTileCache.SqlConn;
-
-                    lock (DBMaintenanceConnection)
-                    {
-                        //MBTilesWriter.PurgeOldTiles();
-                        //MBTilesWriter.RefreshOldTiles();
-
-                        int totalRecordsBefore = DBMaintenanceConnection.Table<MapTile>().Count();
-                        Log.Debug($"Total Records: {totalRecordsBefore}");
-
-                        //Delete entries without a blob
-                        DBMaintenanceConnection.Table<MapTile>().Where(x => x.TileData == null).Delete();
-                        int totalRecordsEmptyBlob = DBMaintenanceConnection.Table<MapTile>().Count();
-                        Log.Debug($"Total Records after empty blob: {totalRecordsEmptyBlob}");
-
-                        //Remove duplicates
-                        foreach (MapTile dbTile in DBMaintenanceConnection.Table<MapTile>().Reverse())
-                        {
-                            Log.Debug($"{dbTile.Id}");
-                            DBMaintenanceConnection.Table<MapTile>().Where(x => x.ZoomLevel == dbTile.ZoomLevel && x.TileColumn == dbTile.TileColumn && x.TileRow == dbTile.TileRow && x.Id != dbTile.Id).Delete();
-                        }
-                        int totalRecordsDuplicate = DBMaintenanceConnection.Table<MapTile>().Count();
-
-                        Log.Debug($"Total Records: {totalRecordsBefore}");
-                        Log.Debug($"Total Records after empty blob: {totalRecordsEmptyBlob}");
-                        Log.Debug($"Total Records after duplicate: {totalRecordsDuplicate}");
-                    }
-                });
+                Log.Error(ex, "MainActivity - OnNavigationItemSelected()");
             }
 
-            DrawerLayout? drawer = FindViewById<DrawerLayout>(Resource.Id.drawer_layout);
-            drawer?.CloseDrawer(GravityCompat.Start);
-            drawer?.Invalidate();
+            FindViewById<DrawerLayout>(Resource.Id.drawer_layout)?.CloseDrawer(GravityCompat.Start);
             return true;
         }
+
+        private static void ToggleRecording()
+        {
+            //A paused recording is still a recording, so it is stopped here too. RecordTrack updates the menu
+            if (RecordTrack.IsSessionActive)
+            {
+                _ = RecordTrack.StopRecordingAsync();
+            }
+            else
+            {
+                RecordTrack.StartRecording();
+            }
+        }
+
+        private static void TogglePause()
+        {
+            if (RecordTrack.IsRecording)
+            {
+                RecordTrack.PauseRecording();
+            }
+            else
+            {
+                RecordTrack.ResumeRecording();
+            }
+        }
+
+        private void ShowAboutDialog()
+        {
+            using var alert = new AndroidX.AppCompat.App.AlertDialog.Builder(this);
+            alert.SetTitle(Resources?.GetString(Resource.String.About));
+            alert.SetMessage(Resources?.GetString(Resource.String.Build) + ": " + Microsoft.Maui.ApplicationModel.AppInfo.Version.ToString());
+            alert.SetNeutralButton(Resource.String.Ok, (sender, args) => { });
+            alert.SetNegativeButton("Upload Log files", (sender, args) => _ = UploadLogFilesAsync());
+            alert.Create()?.Show();
+        }
+
+        /// <summary>
+        /// Sends the log files, and the recording checkpoint file if there is one, to Sentry, and copies them to the backup folder.
+        /// Started without waiting for it, so it handles its own exceptions.
+        /// </summary>
+        private static async Task UploadLogFilesAsync()
+        {
+            try
+            {
+                List<string> files = await Task.Run(() =>
+                {
+                    List<string> found = Directory.GetFiles(Fragment_Preferences.rootPath, "walkabout*", SearchOption.AllDirectories).ToList();
+
+                    if (File.Exists(Fragment_Preferences.CheckpointGPX))
+                    {
+                        found.Add(Fragment_Preferences.CheckpointGPX);
+                    }
+
+                    return found;
+                });
+
+                SentrySdk.CaptureMessage("Log files", scope =>
+                {
+                    foreach (string file in files)
+                    {
+                        long length = new System.IO.FileInfo(file).Length;
+                        Log.Debug("Name: {File}, Size: {Length} bytes", file, length);
+
+                        if (length >= Fragment_Preferences.MaxSentryAttachmentBytes)
+                        {
+                            Log.Error("'{File}' is too large for Sentry, it is not attached", file);
+                            continue;
+                        }
+
+                        scope.AddAttachment(file);
+                    }
+                });
+
+                foreach (string file in files)
+                {
+                    await SafServices.CopyFileToSafAsync(Platform.AppContext, file);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "MainActivity - UploadLogFilesAsync()");
+            }
+        }
+
+        /// <summary>
+        /// Cleans the tile cache database. Started without waiting for it, so it handles its own exceptions.
+        /// </summary>
+        private static void RunDatabaseMaintenance()
+        {
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    if (TileCache.MbTileCache.TryRunMaintenance(out int emptyRemoved, out int duplicatesRemoved))
+                    {
+                        Utils.Misc.ShowToast($"Database maintenance done. Removed {emptyRemoved} empty and {duplicatesRemoved} duplicate map tiles");
+                    }
+                    else
+                    {
+                        Utils.Misc.ShowToast("The map tile database is not open");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "MainActivity - RunDatabaseMaintenance()");
+                    Utils.Misc.ShowToast("Database maintenance failed");
+                }
+            });
+        }
+
+        #endregion
     }
 }

@@ -33,7 +33,7 @@ namespace hajk.GPX
             //Switch to map
             if (parent.Context != null)
             {
-                ProcessFragmentChanges.SwitchFragment(Fragment_Preferences.Fragment_Map, (FragmentActivity)parent.Context);
+                ProcessFragmentChanges.ShowMap((FragmentActivity)parent.Context);
             }
         }
     }
