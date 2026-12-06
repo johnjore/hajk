@@ -716,11 +716,10 @@ namespace hajk.Fragments
                             continue;
                         }
 
-                        //An updated tile keeps what uses it
+                        //An updated tile keeps what uses it. It keeps the date it has in the backup too, as that is the age of the tile
                         newTile.Id = oldTile?.Id ?? 0;
                         newTile.Reference = oldTile?.Reference ?? string.Empty;
                         AddReferences(newTile, backupReferences);
-                        newTile.CreateDate = DateTime.UtcNow;
 
                         written += MBTilesWriter.WriteTile(target, newTile);
                     }
