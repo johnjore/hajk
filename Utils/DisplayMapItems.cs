@@ -316,7 +316,11 @@ namespace hajk
                 return null;
             }
 
-            return GPXOptimize.Optimize(GpxClass.FromXml(routeTrack.GPX));
+            //Parsed here, so nothing else uses it and it can be optimized without making a copy
+            GpxClass gpx = GpxClass.FromXml(routeTrack.GPX);
+            GPXOptimize.OptimizeInPlace(gpx);
+
+            return gpx;
         }
 
         private static MemoryLayer? CreateLayer(GpxClass? gpx, GPXType? gpxType)
@@ -368,10 +372,6 @@ namespace hajk
                     Coordinate current = coords[i];
                     Coordinate next = coords[i + 1];
 
-                    //End points for line
-                    GPXUtils.Position p1 = new(current.X, current.Y, 0, false, null);
-                    GPXUtils.Position p2 = new(next.X, next.Y, 0, false, null);
-
                     //Quarter point on line for arrow
                     MPoint quarter = Utils.Misc.CalculateQuarter(current.Y, current.X, next.Y, next.X);
 
@@ -383,7 +383,7 @@ namespace hajk
                         MaxVisible = EndMarkerMaxVisible,
                         MinVisible = 0.0f,
                         RotateWithMap = true,
-                        SymbolRotation = positionHandler.CalculateProjectedBearing(p1, p2),
+                        SymbolRotation = positionHandler.CalculateProjectedBearing(current.X, current.Y, next.X, next.Y),
                         Offset = new Offset(0, 0),
                     });
                     features.Add(arrow);
