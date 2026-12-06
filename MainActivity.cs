@@ -548,7 +548,7 @@ namespace hajk
             base.OnActivityResult(requestCode, resultCode, data);
 
             SafServices.HandleFolderSelection(this, requestCode, resultCode, data);
-            SafServices.HandleFileSelection(this, requestCode, resultCode, data);
+            SafServices.HandleFileSelection(requestCode, resultCode, data);
         }
 
         public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)

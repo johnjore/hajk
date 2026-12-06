@@ -33,14 +33,7 @@ namespace hajk
                 return;
             }
 
-            SafServices.OnFileSelected = uri =>
-            {
-                //The callback is for this request only
-                SafServices.OnFileSelected = null;
-                _ = Task.Run(() => UnpackAndShowOptionsAsync(uri));
-            };
-
-            SafServices.LaunchFilePicker(activity, MimeType);
+            SafServices.LaunchFilePicker(activity, MimeType, uri => { _ = Task.Run(() => UnpackAndShowOptionsAsync(uri)); });
         }
 
         /// <summary>
