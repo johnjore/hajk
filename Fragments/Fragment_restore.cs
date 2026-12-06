@@ -178,6 +178,10 @@ namespace hajk.Fragments
         {
             var failed = new List<string>();
 
+            //A merged route or track gets a new id. The map tiles refer to the ids in the backup, so they need to know the new ones.
+            //Without a merge the ids are the same: the routes and tracks are replaced, or the restore does not touch them
+            Dictionary<int, int>? mergedGpxIds = plan.RouteTrack == RestoreSelection.Merge ? new Dictionary<int, int>() : null;
+
             try
             {
                 string tileSourceBefore = GetTileSourcePreference();
@@ -188,7 +192,7 @@ namespace hajk.Fragments
                 }
 
                 if (plan.RouteTrack != RestoreSelection.Skip &&
-                    !await RunStageAsync("Restoring Routes and Tracks", () => RestoreRouteTrackDataAsync(plan.RouteTrack)))
+                    !await RunStageAsync("Restoring Routes and Tracks", () => RestoreRouteTrackDataAsync(plan.RouteTrack, mergedGpxIds)))
                 {
                     failed.Add("Routes and tracks");
                 }
@@ -200,7 +204,7 @@ namespace hajk.Fragments
                 }
 
                 if (plan.Map != RestoreSelection.Skip &&
-                    !await RunStageAsync("Restoring Map Tiles", () => RestoreMapTilesAsync(plan.Map)))
+                    !await RunStageAsync("Restoring Map Tiles", () => RestoreMapTilesAsync(plan.Map, mergedGpxIds)))
                 {
                     failed.Add("Map tiles");
                 }
@@ -393,7 +397,8 @@ namespace hajk.Fragments
             return (poi.Name, poi.Description, poi.Symbol, poi.Lat, poi.Lon);
         }
 
-        private static async Task<bool> RestoreRouteTrackDataAsync(RestoreSelection choice)
+        /// <param name="mergedGpxIds">Filled with the id in the backup and the id in the app of every route and track, when merging.</param>
+        private static async Task<bool> RestoreRouteTrackDataAsync(RestoreSelection choice, Dictionary<int, int>? mergedGpxIds)
         {
             Serilog.Log.Information("Restore - Routes and tracks: {Choice}", choice);
 
@@ -425,15 +430,15 @@ namespace hajk.Fragments
             Serilog.Log.Debug("Restore - Routes and tracks in the backup: {Count}", total);
 
             //Everything we have already, with the backup's own entries added as they are restored
-            var known = new HashSet<object>();
+            var known = new Dictionary<object, int>();
             foreach (GPXDataRouteTrack existing in await RouteDatabase.GetRoutesAsync())
             {
-                known.Add(GetKey(existing));
+                known.TryAdd(GetKey(existing), existing.Id);
             }
 
             foreach (GPXDataRouteTrack existing in await RouteDatabase.GetTracksAsync())
             {
-                known.Add(GetKey(existing));
+                known.TryAdd(GetKey(existing), existing.Id);
             }
 
             int processed = 0;
@@ -443,14 +448,20 @@ namespace hajk.Fragments
                 processed++;
                 SetProgress(100.0 * processed / total, routeTrack.Name ?? string.Empty);
 
-                //Already there: do not import
-                if (!known.Add(GetKey(routeTrack)))
+                int backupId = routeTrack.Id;
+                object key = GetKey(routeTrack);
+
+                //Already there: do not import, but what used it in the backup uses the one we have
+                if (known.TryGetValue(key, out int existingId))
                 {
+                    mergedGpxIds?.TryAdd(backupId, existingId);
                     continue;
                 }
 
                 routeTrack.Id = 0;
-                await RouteDatabase.SaveRouteTrackAsync(routeTrack);
+                int newId = await RouteDatabase.SaveRouteTrackAsync(routeTrack);
+                known.Add(key, newId);
+                mergedGpxIds?.TryAdd(backupId, newId);
                 restored++;
             }
 
@@ -550,7 +561,8 @@ namespace hajk.Fragments
             });
         }
 
-        private static async Task<bool> RestoreMapTilesAsync(RestoreSelection choice)
+        /// <param name="mergedGpxIds">The ids in the app of the merged routes and tracks, by their id in the backup. <c>null</c> if the ids are the same.</param>
+        private static async Task<bool> RestoreMapTilesAsync(RestoreSelection choice, Dictionary<int, int>? mergedGpxIds)
         {
             Serilog.Log.Information("Restore - Map tiles: {Choice}", choice);
 
@@ -592,10 +604,16 @@ namespace hajk.Fragments
                     {
                         //Nothing to merge with
                         ReplaceFile(backupFile, targetFile);
+
+                        //The tiles come with the ids of the routes and tracks in the backup
+                        if (mergedGpxIds != null)
+                        {
+                            RemapReferences(targetFile, mergedGpxIds);
+                        }
                     }
                     else
                     {
-                        MergeTiles(backupFile, targetFile, active, 100.0 * i / backupFiles.Length, 100.0 / backupFiles.Length);
+                        MergeTiles(backupFile, targetFile, active, mergedGpxIds, 100.0 * i / backupFiles.Length, 100.0 / backupFiles.Length);
                     }
                 }
                 catch (Exception ex)
@@ -627,9 +645,11 @@ namespace hajk.Fragments
 
         /// <summary>
         /// Adds the tiles of the backup to the database. Tiles that are in both are only replaced if the backup has the newer one.
+        /// Either way, the tile is referenced by what used it in the backup.
         /// </summary>
         /// <param name="active">The connection of the tile source in use. Used if it is the database to merge with, as it is open.</param>
-        private static void MergeTiles(string backupFile, string targetFile, SQLiteConnection? active, double progressStart, double progressSpan)
+        /// <param name="gpxIds">The ids in the app of the merged routes and tracks, by their id in the backup. <c>null</c> if the ids are the same.</param>
+        private static void MergeTiles(string backupFile, string targetFile, SQLiteConnection? active, Dictionary<int, int>? gpxIds, double progressStart, double progressSpan)
         {
             using SQLiteConnection source = OpenBackupDatabase(backupFile);
             source.CreateTable<MapTile>();
@@ -656,7 +676,7 @@ namespace hajk.Fragments
                     continue;
                 }
 
-                written += WriteTiles(target, batch);
+                written += WriteTiles(target, batch, gpxIds);
                 processed += batch.Count;
                 batch.Clear();
 
@@ -665,13 +685,13 @@ namespace hajk.Fragments
 
             if (batch.Count > 0)
             {
-                written += WriteTiles(target, batch);
+                written += WriteTiles(target, batch, gpxIds);
             }
 
             Serilog.Log.Information("Restore - Merged {Written} of {Total} tiles into '{File}'", written, total, Path.GetFileName(targetFile));
         }
 
-        private static int WriteTiles(SQLiteConnection target, List<MapTile> tiles)
+        private static int WriteTiles(SQLiteConnection target, List<MapTile> tiles, Dictionary<int, int>? gpxIds)
         {
             int written = 0;
 
@@ -682,16 +702,24 @@ namespace hajk.Fragments
                 {
                     foreach (MapTile newTile in tiles)
                     {
+                        List<int> backupReferences = MapReferences(newTile.Reference, gpxIds);
+
                         MapTile? oldTile = target.Table<MapTile>().Where(x => x.ZoomLevel == newTile.ZoomLevel && x.TileColumn == newTile.TileColumn && x.TileRow == newTile.TileRow).FirstOrDefault();
                         if (oldTile != null && oldTile.CreateDate >= newTile.CreateDate)
                         {
-                            //Same or older tile in the backup
+                            //Same or older tile in the backup: keep ours, but what used the one in the backup needs it too
+                            if (AddReferences(oldTile, backupReferences))
+                            {
+                                target.Update(oldTile);
+                            }
+
                             continue;
                         }
 
-                        //An updated tile keeps what uses it. The ids of the GPX files in the backup are not the ones we have
+                        //An updated tile keeps what uses it
                         newTile.Id = oldTile?.Id ?? 0;
                         newTile.Reference = oldTile?.Reference ?? string.Empty;
+                        AddReferences(newTile, backupReferences);
                         newTile.CreateDate = DateTime.UtcNow;
 
                         written += MBTilesWriter.WriteTile(target, newTile);
@@ -700,6 +728,70 @@ namespace hajk.Fragments
             }
 
             return written;
+        }
+
+        /// <summary>
+        /// Gets the references of a tile in the backup, as the ids they have in the app. The ids of the GPX files are replaced by the
+        /// ones of the merged routes and tracks. The id that stands for all POIs is always the same.
+        /// </summary>
+        /// <param name="gpxIds">The ids in the app by id in the backup. <c>null</c> if the ids are the same.</param>
+        private static List<int> MapReferences(string? backupReference, Dictionary<int, int>? gpxIds)
+        {
+            var mapped = new List<int>();
+            foreach (int id in TileReferences.Parse(backupReference))
+            {
+                int newId;
+                if (id == DownloadRasterImageMap.PoiReferenceId || gpxIds == null)
+                {
+                    newId = id;
+                }
+                else if (!gpxIds.TryGetValue(id, out newId))
+                {
+                    //Not a route or track in the backup, so there is nothing it can be mapped to
+                    continue;
+                }
+
+                if (!mapped.Contains(newId))
+                {
+                    mapped.Add(newId);
+                }
+            }
+
+            return mapped;
+        }
+
+        /// <returns><c>true</c> if the tile did not have all the references.</returns>
+        private static bool AddReferences(MapTile tile, List<int> references)
+        {
+            bool changed = false;
+            foreach (int id in references)
+            {
+                changed |= TileReferences.Add(tile, id);
+            }
+
+            return changed;
+        }
+
+        /// <summary>
+        /// Replaces the ids of the GPX files in the references of all the tiles of a database that came from the backup.
+        /// </summary>
+        private static void RemapReferences(string databaseFile, Dictionary<int, int> gpxIds)
+        {
+            using var connection = new SQLiteConnection(databaseFile, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.FullMutex, true);
+
+            //Most tiles are only browsed: only read the ones with a reference. The names are fixed by the MBTiles files, see MapTile
+            List<MapTile> referenced = connection.Query<MapTile>("SELECT id, reference FROM tiles WHERE reference IS NOT NULL AND reference <> ''");
+
+            connection.RunInTransaction(() =>
+            {
+                foreach (MapTile tile in referenced)
+                {
+                    List<int> mapped = MapReferences(tile.Reference, gpxIds);
+                    connection.Execute("UPDATE tiles SET reference = ? WHERE id = ?", mapped.Count == 0 ? string.Empty : TileReferences.Serialize(mapped), tile.Id);
+                }
+            });
+
+            Serilog.Log.Debug("Restore - Updated the references of {Count} tiles in '{File}'", referenced.Count, Path.GetFileName(databaseFile));
         }
 
         #endregion
