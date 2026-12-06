@@ -1,80 +1,106 @@
-﻿using Android.App;
+﻿//AI-OVERHAULED (Claude, 2026-12-06): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.App;
 using Android.Content;
 using Android.OS;
+using Serilog;
 
 namespace hajk.Utilities
 {
-    internal class BatteryOptimization
+    /// <summary>
+    /// Battery optimization (Doze) and battery saver (energy saver), both of which stop the app from getting location updates in the background.
+    /// </summary>
+    internal static class BatteryOptimization
     {
+        private static bool _energySaverWatched;
+
         /// <summary>
-        /// Opt out of BatteryOptimization
+        /// Asks the user to exempt the app from battery optimization, unless it already is.
         /// </summary>
-        public static bool SetDozeOptimization(Activity? activity)
+        /// <returns>True if the app is exempt, or the request was shown to the user. False if the request could not be made.</returns>
+        public static bool RequestIgnoreBatteryOptimizations(Activity? activity)
         {
             if (activity == null)
             {
                 return false;
             }
 
-            if (Build.VERSION.SdkInt < BuildVersionCodes.M)
+            try
             {
-                Serilog.Log.Debug($"BatteryOptimizations Not Supported (Requires M or above)");
+                string? packageName = activity.PackageName;
+                PowerManager? powerManager = activity.GetSystemService(Context.PowerService) as PowerManager;
+                if (packageName == null || powerManager == null)
+                {
+                    Log.Warning("BatteryOptimization - Can not check battery optimization, there is no package name or power manager");
+                    return false;
+                }
+
+                if (powerManager.IsIgnoringBatteryOptimizations(packageName))
+                {
+                    Log.Debug("BatteryOptimization - The app is already exempt from battery optimization");
+                    return true;
+                }
+
+                Log.Debug("BatteryOptimization - Asking the user to exempt the app from battery optimization");
+                Intent intent = new(Android.Provider.Settings.ActionRequestIgnoreBatteryOptimizations);
+                intent.SetData(Android.Net.Uri.Parse("package:" + packageName));
+                intent.AddFlags(ActivityFlags.NewTask);
+                activity.StartActivity(intent);
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "BatteryOptimization - Failed to ask for an exemption from battery optimization");
                 return false;
             }
-
-            Serilog.Log.Debug($"Request disabling BatteryOptimizations");
-            var intent = new Intent();
-            intent.AddFlags(ActivityFlags.NewTask);
-
-            PowerManager? pm = (PowerManager?)activity.GetSystemService(Context.PowerService);
-            if (pm != null && pm.IsIgnoringBatteryOptimizations(activity.PackageName) == false)
-            {
-                intent.SetAction(Android.Provider.Settings.ActionRequestIgnoreBatteryOptimizations);
-                intent.SetData(Android.Net.Uri.Parse("package:" + activity.PackageName));
-                try
-                {
-                    activity.StartActivity(intent);
-                }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Fatal(ex, "Failed to set BatteryOptimization");
-                }
-            }
-
-            return true;
         }
 
         /// <summary>
-        /// Subscribe to PowerSaving Events
+        /// Warns the user when battery saver is on, now and every time it is turned on. Calling it again does nothing.
         /// </summary>
-        public static void BatterySaveModeNotification()
+        public static void NotifyWhenEnergySaverIsOn()
         {
-            Serilog.Log.Debug($"Subscribe to PowerSaving Events");
-            Battery.EnergySaverStatusChanged += OnEnergySaverStatusChanged;
-
-            Serilog.Log.Debug($"Check if PowerSaving is Enabled or Not");
-            OnEnergySaverStatusChanged(null, null);
-        }
-
-        /// <summary>
-        /// Warn user if PowerSaving is Enabled
-        /// </summary>
-        private static void OnEnergySaverStatusChanged(object? sender, EnergySaverStatusChangedEventArgs? e)
-        {
-            if (Battery.EnergySaverStatus == EnergySaverStatus.Off)
+            if (_energySaverWatched)
             {
                 return;
             }
 
-            //Only display a warning if wakelock is not enabled
-            if (!Preferences.Get("EnableWakeLock", Fragment_Preferences.EnableWakeLock))
+            _energySaverWatched = true;
+
+            Log.Debug("BatteryOptimization - Watching battery saver");
+            Battery.EnergySaverStatusChanged += OnEnergySaverStatusChanged;
+
+            _ = WarnIfEnergySaverIsOnAsync();
+        }
+
+        private static void OnEnergySaverStatusChanged(object? sender, EnergySaverStatusChangedEventArgs? e)
+        {
+            _ = WarnIfEnergySaverIsOnAsync();
+        }
+
+        private static async Task WarnIfEnergySaverIsOnAsync()
+        {
+            try
             {
-                using var alert = new AndroidX.AppCompat.App.AlertDialog.Builder(Platform.CurrentActivity);
-                alert.SetTitle(Platform.CurrentActivity.Resources?.GetString(Resource.String.BatterySaveModeEnabledTitle));
-                alert.SetMessage(Platform.CurrentActivity.Resources?.GetString(Resource.String.BatterySaveModeEnabledDescription));
-                alert.SetNeutralButton(Resource.String.Ok, (sender, args) => { });
-                var dialog = alert.Create();
-                dialog?.Show();
+                if (Battery.EnergySaverStatus != EnergySaverStatus.On)
+                {
+                    return;
+                }
+
+                //The wake lock is how the app gets location updates while battery saver is on, so there is nothing to warn about
+                if (Preferences.Get("EnableWakeLock", Fragment_Preferences.EnableWakeLock))
+                {
+                    return;
+                }
+
+                MessageDialog dialog = new(Platform.CurrentActivity);
+                await dialog.ShowAsync(
+                    Platform.AppContext.GetString(Resource.String.BatterySaveModeEnabledTitle),
+                    Platform.AppContext.GetString(Resource.String.BatterySaveModeEnabledDescription));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "BatteryOptimization - Failed to warn the user about battery saver");
             }
         }
     }
