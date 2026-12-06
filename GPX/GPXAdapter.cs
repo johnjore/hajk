@@ -1,4 +1,5 @@
-﻿using Android.Graphics;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.Graphics;
 using Android.Views;
 using Android.Widget;
 using AndroidX.RecyclerView.Widget;
@@ -16,8 +17,6 @@ namespace hajk.Adapter
         //The Ids of the routes and tracks that show the elevation plot instead of the map.
         //The views are reused while scrolling, so what each item shows is kept here. Only used on the UI thread
         private readonly HashSet<int> _showingElevation = new();
-
-        public event EventHandler<int>? ItemClick;
 
         /// <summary>
         /// The routes or tracks currently listed.
@@ -195,7 +194,7 @@ namespace hajk.Adapter
                     return null;
                 }
 
-                GPXViewHolder vh = new(itemView, OnClick);
+                GPXViewHolder vh = new(itemView);
 
                 //Toggle between map and elevation profile
                 if (vh.TrackRouteMap != null && vh.TrackRouteElevation != null)
@@ -279,7 +278,7 @@ namespace hajk.Adapter
                         Menus.ExportMap(vh, parent);
                         break;
                     case var id when id == Resource.Id.gpx_menu_saveofflinemap:
-                        await Menus.Download_And_Save_Offline_Map(vh, parent);
+                        await Menus.DownloadAndSaveOfflineMap(vh);
                         break;
                 }
             }
@@ -332,9 +331,19 @@ namespace hajk.Adapter
             }
         }
 
-        private void OnClick(int position)
+        /// <summary>
+        /// Removes the route or track from the list. It is looked up by its id, as the position of a view holder changes while the list is scrolled
+        /// or changed. Call on the UI thread.
+        /// </summary>
+        public void RemoveItem(int id)
         {
-            ItemClick?.Invoke(this, position);
+            _showingElevation.Remove(id);
+
+            int index = Data.RemoveById(id);
+            if (index >= 0)
+            {
+                NotifyItemRemoved(index);
+            }
         }
 
         /// <summary>

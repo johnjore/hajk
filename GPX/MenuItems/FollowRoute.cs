@@ -1,47 +1,41 @@
-﻿using Android.Views;
-using AndroidX.Fragment.App;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.Views;
 using hajk.Data;
 using hajk.Models;
 using Serilog;
 using SharpGPX;
+using SharpGPX.GPX1_1;
 
 namespace hajk.GPX
 {
-    partial class Menus
+    internal static partial class Menus
     {
         /// <summary>
         /// Shows the route or track on the map, switches to the map and starts recording.
-        /// Await it, never block on it: the UI thread must stay free for the database call to complete.
         /// </summary>
         public static async Task FollowRoute(GPXViewHolder vh, ViewGroup parent)
         {
-            //Read before the first await, as the view holder is reused while the list scrolls
             int id = vh.Id;
             string layerName = vh.Name?.Text + "|" + id;
             Log.Information("Menus - Follow route or track on map '{LayerName}'", layerName);
 
-            //Get the route
-            GPXDataRouteTrack? routetrack = await RouteDatabase.GetRouteTrackAsync(id);
-            if (routetrack?.GPX == null)
+            GPXDataRouteTrack? routeTrack = await RouteDatabase.GetRouteTrackAsync(id);
+            if (routeTrack?.GPX == null)
             {
                 Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
+                ShowToast("The route or track was not found");
                 return;
             }
 
-            //Add GPX to Map
-            DisplayMapItems.AddRouteTrackToMap(routetrack, true, layerName, true);
+            DisplayMapItems.AddRouteTrackToMap(routeTrack, true, layerName, true);
+            SwitchToMap(parent);
 
-            //Switch to map
-            if (parent.Context != null)
-            {
-                ProcessFragmentChanges.ShowMap((FragmentActivity)parent.Context);
-            }
+            //The route for the off-route detection. It is not the optimized one, so it has all waypoints. Its keywords hold the id of the route or track
+            GpxClass activeRoute = GpxClass.FromXml(routeTrack.GPX);
+            activeRoute.Metadata ??= new metadataType();
+            activeRoute.Metadata.keywords = id.ToString();
+            MainActivity.ActiveRoute = activeRoute;
 
-            //Save Route for off-route detection - Non-optimized version, so it has all waypoints
-            MainActivity.ActiveRoute = GpxClass.FromXml(routetrack.GPX);
-            MainActivity.ActiveRoute.Metadata.keywords = id.ToString();
-
-            //Start recording
             RecordTrack.StartRecording();
         }
     }

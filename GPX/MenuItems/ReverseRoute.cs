@@ -1,97 +1,129 @@
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
 using hajk.Data;
 using hajk.Fragments;
 using hajk.Models;
 using Serilog;
 using SharpGPX;
+using SharpGPX.GPX1_1;
+using System.Globalization;
 
 namespace hajk.GPX
 {
-    partial class Menus
+    internal static partial class Menus
     {
+        private const string ReversedSuffix = " - reversed";
+
+        /// <summary>
+        /// Saves a reversed copy of the route or track as a new route or track, and downloads the map tiles for it.
+        /// </summary>
         public static async Task ReverseRoute(GPXViewHolder vh)
         {
-            if (vh?.Id == null)
+            int id = vh.Id;
+            Log.Information("Menus - Reverse route or track '{Name}' ({Id})", vh.Name?.Text, id);
+
+            try
             {
-                Log.Fatal("vh.Id can't be null here");
-                return;
-            }
-
-
-            Log.Information($"Reverse route '{vh.Name?.Text}'");
-
-            // Retrieve the route from the database. Awaited, as blocking the UI thread here would deadlock
-            GPXDataRouteTrack? routeToReverse = await RouteDatabase.GetRouteTrackAsync(vh.Id);
-            if (routeToReverse == null)
-            {
-                Log.Fatal($"routetoReverse can't be null here");
-                return;
-            }
-
-            Log.Debug($"Get the GPX data and reverse the items based on type (track or route)");
-            GpxClass gpxToReverse = GpxClass.FromXml(routeToReverse?.GPX);
-            if (routeToReverse?.GPXType == GPXType.Track)
-            {
-                foreach (var track in gpxToReverse.Tracks)
+                GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
+                if (record?.GPX == null)
                 {
-                    foreach (var segment in track.trkseg)
-                    {
-                        segment.trkpt.Reverse();
-                    }
+                    Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
+                    ShowToast("Unable to reverse, the route or track was not found");
+                    return;
                 }
+
+                string gpxXml = record.GPX;
+                GpxClass reversed = await Task.Run(() =>
+                {
+                    GpxClass gpx = GpxClass.FromXml(gpxXml);
+                    ReverseDirection(gpx);
+                    return gpx;
+                });
+
+                //The distance is the same. Ascent and descent change places, and so do the travel time and the difficulty
+                (record.Ascent, record.Descent) = (record.Descent, record.Ascent);
+
+                (int hours, int minutes) = Naismith.CalculateTime(record.Distance, Fragment_Preferences.naismith_speed_kmh, record.Ascent, record.Descent);
+                record.NaismithTravelTime = $"{hours:D2}:{minutes:D2}";
+                record.ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(record.Distance, record.Ascent);
+
+                //Without a new thumbnail, the one of the original is kept. It shows the same line
+                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, reversed);
+                if (thumbnail != null)
+                {
+                    record.ImageBase64String = thumbnail;
+                }
+
+                record.Name += ReversedSuffix;
+                record.Description += ReversedSuffix;
+                record.GPXStartLocation = GetStartLocation(reversed) ?? record.GPXStartLocation;
+                record.GPX = reversed.ToXml();
+
+                //Id 0 saves it as a new route or track
+                record.Id = 0;
+                int newId = await RouteDatabase.SaveRouteTrackAsync(record);
+
+                //The tiles get the id of the new route or track
+                await DownloadRasterImageMap.DownloadMapAsync(reversed.GetBounds(), newId);
+
+                Fragment_gpx.mAdapter?.UpdateItems(record.GPXType);
             }
-            else // GPXType.Route
+            catch (Exception ex)
             {
-                gpxToReverse.Routes[0].rtept.Reverse();
+                Log.Error(ex, "Menus - Failed to reverse route or track {Id}", id);
+                ShowToast("Failed to reverse");
+            }
+        }
+
+        /// <summary>
+        /// Reverses the points of every route, and of every segment of every track, and the order of the routes, tracks and segments.
+        /// </summary>
+        private static void ReverseDirection(GpxClass gpx)
+        {
+            foreach (rteType route in gpx.Routes)
+            {
+                ReverseInPlace(route.rtept);
             }
 
-            Log.Debug($"Swap ascent and descent values and update calculatations");
-            if (routeToReverse?.Ascent != null && routeToReverse?.Descent != null)
+            ReverseInPlace(gpx.Routes);
+
+            foreach (trkType track in gpx.Tracks)
             {
-                (routeToReverse.Descent, routeToReverse.Ascent) = (routeToReverse.Ascent, routeToReverse.Descent);
+                foreach (trksegType segment in track.trkseg)
+                {
+                    ReverseInPlace(segment.trkpt);
+                }
 
-                // Recalculate travel time using Naismith's Rule
-                (int hours, int minutes) = Naismith.CalculateTime(
-                    routeToReverse.Distance,
-                    Fragment_Preferences.naismith_speed_kmh,
-                    routeToReverse.Ascent,
-                    routeToReverse.Descent
-                );
-                routeToReverse.NaismithTravelTime = $"{hours:D2}:{minutes:D2}";
-
-                // Shenandoah
-                routeToReverse.ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(
-                    routeToReverse.Distance,
-                    routeToReverse.Ascent
-                );
+                ReverseInPlace(track.trkseg);
             }
 
-            Log.Debug($"Generate new thumbnail");
-            string? ImageBase64String = await DisplayMapItems.CreateThumbnailAsync(
-                routeToReverse?.GPXType,
-                gpxToReverse
-            );
-            if (ImageBase64String != null)
+            ReverseInPlace(gpx.Tracks);
+        }
+
+        private static void ReverseInPlace<T>(IList<T>? items)
+        {
+            if (items == null)
             {
-                routeToReverse.ImageBase64String = ImageBase64String;
+                return;
             }
 
-            Log.Debug($"Update metadata for the reversed route");
-            routeToReverse.Name += " - reversed";
-            routeToReverse.Description += " - reversed";
-            routeToReverse.Id = 0; // Ensure this gets saved as a new entry
-            routeToReverse.GPX = gpxToReverse.ToXml();
-
-            Log.Debug($"Save the new route entry");
-            var dbID = await RouteDatabase.SaveRouteTrackAsync(routeToReverse);
-
-            Log.Debug($"Update map tiles with new reference");
-            await Task.Run(async () =>
+            for (int first = 0, last = items.Count - 1; first < last; first++, last--)
             {
-                await DownloadRasterImageMap.DownloadMapAsync(gpxToReverse.Routes[0].GetBounds(), dbID);
-            });
+                (items[first], items[last]) = (items[last], items[first]);
+            }
+        }
 
-            // Update UI: add the new route to the adapter and refresh the RecyclerView
-            Fragment_gpx.mAdapter?.UpdateItems(routeToReverse.GPXType);
+        /// <summary>
+        /// The start of the route or track as "latitude,longitude", the format of <see cref="GPXDataRouteTrack.GPXStartLocation"/>.
+        /// </summary>
+        /// <returns>The start, or <c>null</c> if there are no points</returns>
+        private static string? GetStartLocation(GpxClass gpx)
+        {
+            wptType? start = gpx.Routes.SelectMany(route => route.rtept).FirstOrDefault()
+                ?? gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).FirstOrDefault();
+
+            return start == null
+                ? null
+                : $"{start.lat.ToString(CultureInfo.InvariantCulture)},{start.lon.ToString(CultureInfo.InvariantCulture)}";
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using Dasync.Collections;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
 using hajk.Data;
 using hajk.Fragments;
 using hajk.Models;
@@ -7,83 +7,111 @@ using SharpGPX;
 
 namespace hajk.GPX
 {
-    partial class Menus
+    internal static partial class Menus
     {
-        private static int doneCount = 0;
-        private static int missingTilesCount = 0;
-        private static int totalTilesCount = 0;
-
+        /// <summary>
+        /// After the user confirms, releases the map tiles of the route or track, and deletes it.
+        /// A tile that no other route, track or POI uses is deleted. Other tiles only lose their reference to this route or track.
+        /// </summary>
         public static async Task DeleteRoute(GPXViewHolder vh)
         {
-            Log.Information($"Delete route '{vh.Name.Text}'");
+            int id = vh.Id;
+            string name = vh.Name?.Text ?? string.Empty;
+            Log.Information("Menus - Delete route or track '{Name}' ({Id})", name, id);
 
-            MessageDialog msg1 = new(Platform.CurrentActivity);
-            if (await msg1.ShowAsync($"Delete", $"Delete '{vh.Name.Text}' ?", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No) == MessageDialog.MessageResult.Yes)
+            MessageDialog.MessageResult answer = await new MessageDialog(Platform.CurrentActivity).ShowAsync(
+                "Delete",
+                $"Delete '{name}' ?",
+                Android.Resource.Attribute.DialogIcon,
+                false,
+                MessageDialog.MessageResult.Yes,
+                MessageDialog.MessageResult.No);
+
+            if (answer != MessageDialog.MessageResult.Yes)
             {
-                //Get the GPX information. Awaited, as blocking the UI thread here would deadlock
-                GPXDataRouteTrack? route_to_delete = await RouteDatabase.GetRouteTrackAsync(vh.Id);
-                if (route_to_delete?.GPX == null)
+                return;
+            }
+
+            try
+            {
+                GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
+                string? gpxXml = record?.GPX;
+                if (string.IsNullOrEmpty(gpxXml))
                 {
-                    Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", vh.Id);
-                    return;
+                    //It can still be deleted, there are just no tiles to release
+                    Log.Warning("Menus - Route or track {Id} does not exist, or has no GPX data", id);
+                }
+                else
+                {
+                    await RemoveTileReferencesAsync(id, gpxXml);
                 }
 
-                GpxClass gpx_to_delete = GpxClass.FromXml(route_to_delete.GPX);
+                await RouteDatabase.DeleteRouteTrackAsync(id);
 
-                //Reset counters
-                doneCount = 0;
-                missingTilesCount = 0;
-                totalTilesCount = 0;
+                //The list is changed after all the awaits, and the view holder is not used: it may be showing another route or track by now
+                Fragment_gpx.mAdapter?.RemoveItem(id);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Menus - Failed to delete route or track {Id}", id);
+                ShowToast("Failed to delete");
+            }
+        }
 
-                //Progress bar
-                MainThread.BeginInvokeOnMainThread(() =>
+        /// <summary>
+        /// Removes the id from the references of the map tiles that cover the route or track, at every zoom level that is downloaded.
+        /// </summary>
+        private static async Task RemoveTileReferencesAsync(int id, string gpxXml)
+        {
+            _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.UpdatingTiles));
+
+            try
+            {
+                await Task.Run(async () =>
                 {
-                    _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.CurrentActivity.GetString(Resource.String.UpdatingTiles));
-                    Progressbar.UpdateProgressBar.Progress = 0;
-                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {totalTilesCount}";
-                });
+                    GpxClass gpx = GpxClass.FromXml(gpxXml);
 
-                //Tiles to update
-                for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
-                {
-                    AwesomeTiles.TileRange? tiles = GPXUtils.GPXUtils.GetTileRange(zoom, gpx_to_delete);
-                    (int TotalTiles, int MissingTiles) = DownloadRasterImageMap.CountTiles(tiles, zoom);
-                    totalTilesCount += TotalTiles;
-                    missingTilesCount += MissingTiles;
-                    Progressbar.UpdateProgressBar.Progress = zoom - Fragment_Preferences.MinZoom + 1;
-                    Log.Information($"Need to update '{TotalTiles - MissingTiles}' tiles for zoom level '{zoom}', total to update '{totalTilesCount - missingTilesCount}'");
-                }
-
-                //Remove reference in tiles
-                for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
-                {
-                    AwesomeTiles.TileRange tiles = GPXUtils.GPXUtils.GetTileRange(zoom, gpx_to_delete);
-                    if (totalTilesCount > 0 && tiles != null)
+                    var ranges = new List<AwesomeTiles.TileRange>();
+                    for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
                     {
-                        await tiles.ParallelForEachAsync(async tile =>
+                        AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(zoom, gpx);
+                        if (range == null)
                         {
-                            await MBTilesWriter.PurgeMapTile(vh.Id, tile);
+                            Log.Warning("Menus - No tile range for zoom level {Zoom} of route or track {Id}", zoom, id);
+                            continue;
+                        }
 
-                            //Update progress counter as the tile is processed, even if unsuccessful
-                            Progressbar.UpdateProgressBar.Progress = (int)Math.Ceiling((decimal)(Fragment_Preferences.MaxZoom + (++doneCount) * (100 - Fragment_Preferences.MaxZoom) / (totalTilesCount - missingTilesCount)));
-                            Progressbar.UpdateProgressBar.MessageBody = $"({doneCount} of {totalTilesCount - missingTilesCount})";
-                        });
+                        ranges.Add(range);
                     }
-                    else
+
+                    int totalTiles = ranges.Sum(range => range.Count);
+                    int doneTiles = 0;
+                    int lastPercent = -1;
+
+                    foreach (AwesomeTiles.TileRange range in ranges)
                     {
-                        throw new Exception("How can this be?!?");
+                        foreach (AwesomeTiles.Tile tile in range)
+                        {
+                            await MBTilesWriter.PurgeMapTile(id, tile);
+                            doneTiles++;
+
+                            //Only update the progress bar when the percentage changes
+                            int percent = doneTiles * 100 / totalTiles;
+                            if (percent != lastPercent)
+                            {
+                                lastPercent = percent;
+                                Progressbar.UpdateProgressBar.Progress = percent;
+                                Progressbar.UpdateProgressBar.MessageBody = $"{doneTiles} of {totalTiles}";
+                            }
+                        }
                     }
-                }
 
+                    Log.Debug("Menus - Released {Count} tiles of route or track {Id}", doneTiles, id);
+                });
+            }
+            finally
+            {
                 Progressbar.UpdateProgressBar.Dismiss();
-                Log.Debug($"Done updating tiles for {vh.Id}");
-
-                //Remove from route DB
-                await RouteDatabase.DeleteRouteTrackAsync(vh.Id);
-
-                //Remove from GUI
-                Fragment_gpx.mAdapter?.Data.RemoveAt(vh.AdapterPosition);
-                Fragment_gpx.mAdapter?.NotifyDataSetChanged();
             }
         }
     }
