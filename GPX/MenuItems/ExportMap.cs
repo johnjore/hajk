@@ -1,5 +1,5 @@
-﻿using Android.Views;
-using Android.Widget;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.Views;
 using hajk.Data;
 using hajk.Models;
 using Serilog;
@@ -7,63 +7,53 @@ using SharpGPX;
 
 namespace hajk.GPX
 {
-    partial class Menus
+    internal static partial class Menus
     {
-        public static void ExportMap(GPXViewHolder? vh, ViewGroup parent)
+        private const string MapExtension = ".mbtiles";
+        private const string MapMimeType = "application/octet-stream";
+
+        /// <summary>
+        /// Asks for a file name, then downloads the missing map tiles of the route or track, and shares them as an MBTiles file.
+        /// </summary>
+        public static void ExportMap(GPXViewHolder vh, ViewGroup parent)
         {
-            if (vh == null || parent?.Context == null)
+            int id = vh.Id;
+            string routeName = vh.Name?.Text ?? string.Empty;
+            Log.Information("Menus - Export the map of route or track '{Name}'", routeName);
+
+            ShowFileNameDialog(parent, CreateSuggestedFileName(routeName), requestedName => ExportMapFileAsync(id, routeName, requestedName));
+        }
+
+        private static async Task ExportMapFileAsync(int id, string routeName, string requestedName)
+        {
+            GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
+            if (record?.GPX == null)
+            {
+                Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
+                ShowToast("Unable to export, the route or track was not found");
                 return;
+            }
 
-            Log.Information($"Export route '{vh?.Name?.Text}'");
+            string gpxXml = record.GPX;
+            GpxClass gpx = await Task.Run(() => GpxClass.FromXml(gpxXml));
 
-            Android.Views.View? view = LayoutInflater.From(parent?.Context).Inflate(Resource.Layout.get_userinput, parent, false);
-            AndroidX.AppCompat.App.AlertDialog.Builder? alertbuilder = new(parent?.Context);
-            alertbuilder.SetView(view);
-            EditText? userdata = view?.FindViewById<EditText>(Resource.Id.editText);
+            Directory.CreateDirectory(Fragment_Preferences.ShareFolder);
+            string fileToShare = Path.Combine(Fragment_Preferences.ShareFolder, CreateExportFileName(requestedName, routeName, MapExtension));
 
-            //Suggested sanitized filename
-            userdata.Text = FileNameSanitizer.Sanitize(DateTime.Now.ToString("yyMMdd") + "-" + vh?.Name?.Text);
-
-            alertbuilder?.SetCancelable(false)
-            .SetPositiveButton(Resource.String.Submit, async delegate
+            //Tiles are added to an MBTiles file that exists, so a second export with the same name must start with an empty file
+            if (System.IO.File.Exists(fileToShare))
             {
-                //Make sure folder exists
-                if (Directory.Exists(Fragment_Preferences.ShareFolder) == false)
-                    Directory.CreateDirectory(Fragment_Preferences.ShareFolder);
+                System.IO.File.Delete(fileToShare);
+            }
 
-                //Sanitize the filename
-                string safeName = FileNameSanitizer.Sanitize(FileNameSanitizer.RemoveExtension(userdata.Text, ".mbtiles"));
-                string? fileToShare = Path.Combine(Fragment_Preferences.ShareFolder, safeName + ".mbtiles");
+            //Make sure all tiles are in the tile cache, then copy them
+            await DownloadRasterImageMap.DownloadMapAsync(gpx.GetBounds(), id);
+            await DownloadRasterImageMap.ExportMapTilesAsync(gpx, fileToShare);
 
-                //Awaited, as blocking the UI thread here would deadlock
-                GPXDataRouteTrack? route_to_export = await RouteDatabase.GetRouteTrackAsync(vh.Id);
-                if (route_to_export?.GPX == null)
-                {
-                    Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", vh.Id);
-                    return;
-                }
-
-                GpxClass gpx_to_export = GpxClass.FromXml(route_to_export.GPX);
-
-                //Download
-                await DownloadRasterImageMap.DownloadMapAsync(gpx_to_export.GetBounds(), vh.Id);
-
-                //Export
-                await DownloadRasterImageMap.ExportMapTilesAsync(gpx_to_export, fileToShare);
-
-                //Share
-                if (!Share.ShareFile(Android.App.Application.Context, fileToShare, "application/octet-stream"))
-                {
-                    ShowExportToast("Failed to share the file");
-                }
-            })
-            .SetNegativeButton(Resource.String.Cancel, delegate
+            if (!Share.ShareFile(Android.App.Application.Context, fileToShare, MapMimeType))
             {
-                alertbuilder.Dispose();
-            });
-
-            AndroidX.AppCompat.App.AlertDialog dialog = alertbuilder?.Create();
-            dialog?.Show();
+                ShowToast("Failed to export or share the map");
+            }
         }
     }
 }

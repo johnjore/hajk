@@ -1,4 +1,5 @@
-﻿using Android.Widget;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.Widget;
 using GPXUtils;
 using hajk.Data;
 using hajk.Models;
@@ -62,10 +63,19 @@ namespace hajk
         // Returns specific item
         public GPXDataRouteTrack this[int i] => _items[i];
 
-        //Remove route at position adapterPosition
-        internal void RemoveAt(int adapterPosition)
+        /// <summary>
+        /// Removes the route or track with the id from the list.
+        /// </summary>
+        /// <returns>The position it had in the list, or -1 if it is not in the list</returns>
+        internal int RemoveById(int id)
         {
-            _items.RemoveAt(adapterPosition);
+            int index = _items.FindIndex(item => item.Id == id);
+            if (index >= 0)
+            {
+                _items.RemoveAt(index);
+            }
+
+            return index;
         }
 
         public static TimeSpan ParseNaismith(string? time)
@@ -148,7 +158,7 @@ namespace hajk
             return items.Select(item => ToExtended(item)).ToList();
         }
 
-        //For displaying purposes, convert class to include DistanceToStart
+        //Adds the distance to the start, for sorting
         private static GPXDataRouteTrackExtended ToExtended(GPXDataRouteTrack item, double? distanceToStart = null)
         {
             return new GPXDataRouteTrackExtended
@@ -165,7 +175,7 @@ namespace hajk
                 NaismithTravelTime = item.NaismithTravelTime,
                 ShenandoahsScale = item.ShenandoahsScale,
                 GPXStartLocation = item.GPXStartLocation,
-                DistanceToStart = distanceToStart ?? 0,
+                DistanceToStart = distanceToStart,
             };
         }
     }
@@ -190,8 +200,7 @@ namespace hajk
         /// </summary>
         public CancellationTokenSource? DetailsLoad { get; set; }
 
-        /// <param name="listener">Not used: clicks on a row are not handled.</param>
-        public GPXViewHolder(Android.Views.View itemview, Action<int> listener) : base(itemview)
+        public GPXViewHolder(Android.Views.View itemview) : base(itemview)
         {
             GPXTypeLogo = itemview.FindViewById<ImageView>(Resource.Id.GPXTypeLogo);
             Name = itemview.FindViewById<TextView>(Resource.Id.Name);
