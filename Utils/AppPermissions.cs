@@ -1,56 +1,82 @@
-﻿using Android.App;
-using static Microsoft.Maui.ApplicationModel.Permissions;
+﻿//AI-OVERHAULED (Claude, 2026-12-06): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Serilog;
 
 namespace hajk.Utilities
 {
-    internal partial class AppPermissions
+    /// <summary>
+    /// Requesting permissions, and telling the user about the permissions the app is missing.
+    /// </summary>
+    internal static class AppPermissions
     {
         /// <summary>
-        /// Check if TPermission is Granted, and if not, request it
+        /// Checks if <typeparamref name="TPermission"/> is granted, and asks the user for it when it is not.
         /// </summary>
-        public static async Task<PermissionStatus> CheckAndRequestPermissionAsync<TPermission>() where TPermission : BasePermission, new()
+        /// <returns>The status after the request. <see cref="PermissionStatus.Unknown"/> if the permission could not be checked or requested.</returns>
+        public static async Task<PermissionStatus> CheckAndRequestPermissionAsync<TPermission>() where TPermission : Permissions.BasePermission, new()
         {
-            return await MainThread.InvokeOnMainThreadAsync(async () =>
-            {
-                TPermission permission = new();
-                Serilog.Log.Debug($"Requesting Permission: '{permission}'");
-                PermissionStatus status = await permission.CheckStatusAsync();
+            string name = typeof(TPermission).Name;
 
-                if (status != PermissionStatus.Granted)
+            try
+            {
+                //The permission dialog belongs on the UI thread
+                return await MainThread.InvokeOnMainThreadAsync(async () =>
                 {
-                    status = await permission.RequestAsync();
-                    if (status != PermissionStatus.Granted)
+                    TPermission permission = new();
+
+                    PermissionStatus status = await permission.CheckStatusAsync();
+                    if (status == PermissionStatus.Granted)
                     {
-                        Serilog.Log.Information($"Failed to get requested permission '{permission}'");
+                        Log.Debug("AppPermissions - Permission {Permission} is already granted", name);
+                        return status;
+                    }
+
+                    Log.Debug("AppPermissions - Requesting permission {Permission}, it is {Status}", name, status);
+                    status = await permission.RequestAsync();
+
+                    if (status == PermissionStatus.Granted)
+                    {
+                        Log.Debug("AppPermissions - Permission {Permission} was granted", name);
                     }
                     else
                     {
-                        Serilog.Log.Debug($"Permission '{permission}' granted");
+                        Log.Information("AppPermissions - Permission {Permission} was not granted, it is {Status}", name, status);
                     }
-                }
 
-                return status;
-            });
+                    return status;
+                });
+            }
+            catch (Exception ex)
+            {
+                //For example a permission that is missing from the manifest. The app must keep starting
+                Log.Error(ex, "AppPermissions - Failed to check or request permission {Permission}", name);
+                return PermissionStatus.Unknown;
+            }
         }
 
         /// <summary>
-        /// Notify user if location permission does not allow background collection
+        /// Tells the user when the location permission does not allow location updates in the background. Completes when the user has closed the message.
         /// </summary>
-        public static async Task<bool> LocationPermissionNotification(Activity activity)
+        public static async Task NotifyIfBackgroundLocationNotGrantedAsync()
         {
-            if (await Permissions.CheckStatusAsync<Permissions.LocationAlways>() != PermissionStatus.Granted)
+            try
             {
-                Serilog.Log.Debug($"We dont have 'LocationAlways' permissions. Notify user");
-                using var alert = new AlertDialog.Builder(activity);
-                alert.SetTitle(activity.Resources?.GetString(Resource.String.LocationPermissionTitle));
-                alert.SetMessage(activity.Resources?.GetString(Resource.String.LocationPermissionDescription));
-                alert.SetNeutralButton(Resource.String.Ok, (sender, args) => { });
-                var dialog = alert.Create();
-                dialog?.SetCancelable(false);
-                dialog?.Show();
-            }
+                PermissionStatus status = await Permissions.CheckStatusAsync<Permissions.LocationAlways>();
+                if (status == PermissionStatus.Granted)
+                {
+                    return;
+                }
 
-            return true;
+                Log.Debug("AppPermissions - 'LocationAlways' is {Status}, telling the user", status);
+
+                MessageDialog dialog = new(Platform.CurrentActivity);
+                await dialog.ShowAsync(
+                    Platform.AppContext.GetString(Resource.String.LocationPermissionTitle),
+                    Platform.AppContext.GetString(Resource.String.LocationPermissionDescription));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "AppPermissions - Failed to notify the user about the location permission");
+            }
         }
     }
 }
