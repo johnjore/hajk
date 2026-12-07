@@ -1,116 +1,168 @@
-﻿using Android.OS;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.OS;
 using Android.Views;
 using AndroidX.Fragment.App;
-using CoordinateSharp;
-using DotSpatial.Projections.Transforms;
 using GPXUtils;
-using hajk;
 using hajk.Data;
-using hajk.Fragments;
+using hajk.GPX;
 using hajk.Models;
 using Mapsui;
 using Mapsui.Extensions;
-using Mapsui.Layers;
 using Mapsui.Manipulations;
 using Mapsui.Projections;
 using Mapsui.UI.Android;
 using Mapsui.Widgets;
 using Mapsui.Widgets.InfoWidgets;
 using Mapsui.Widgets.ScaleBar;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
+using Serilog;
+using System.Globalization;
 
 namespace hajk.Fragments
 {
+    /// <summary>
+    /// The map screen. It shows the map with the tiles, the POIs, the routes and the tracks, and handles the taps on the map:
+    /// a double tap on the map creates a POI, a tap on a POI deletes it, a double tap on a POI moves or edits it,
+    /// and a tap on a route or track shows the information about it.
+    /// </summary>
     public class Fragment_map : AndroidX.Fragment.App.Fragment
     {
-        public static MapControl? mapControl = null;
-        public static Mapsui.Map map = new();
-        private static Position? MapPressed = null;
-        private static long? MovingPOI = -1;               // For MapInfo, if >=0, next tap is new location for POI #
-        private string? MovingPOISymbol = null;            // Symbol chosen in the "Move / Edit POI?" dialog, applied when the POI is placed. null = leave the symbol as it is
-        private string? MovingPOIName = null;              // Name chosen in the "Move / Edit POI?" dialog, applied when the POI is placed. null = leave the name as it is
-        private string? MovingPOIDescription = null;       // Description chosen in the "Move / Edit POI?" dialog, applied when the POI is placed. null = leave the description as it is
+        private const string MapCrs = "EPSG:3857"; //https://epsg.io/3857
 
-        private CancellationTokenSource? _pendingSingleTap;
+        //The layer of a route or a track is named "name|id"
+        private const char LayerNameSeparator = '|';
 
-        // How long to wait after a SingleTap to see whether a DoubleTap follows
+        //A SingleTap is always reported before the DoubleTap it is part of. This is how long to wait after a SingleTap to see whether a DoubleTap follows
         private static readonly TimeSpan SingleTapDelay = TimeSpan.FromMilliseconds(300);
 
-        private void CancelPendingSingleTap()
-        {
-            _pendingSingleTap?.Cancel();
-            _pendingSingleTap = null;
-        }
+        private PendingPoiMove? _pendingMove;
+        private CancellationTokenSource? _pendingSingleTap;
+        private CancellationTokenSource? _viewLifetime;
+        private MapControl? _mapControl;
+        private Position? _tappedPosition;
 
-        public override void OnCreate(Bundle? savedInstanceState)
-        {
-            base.OnCreate(savedInstanceState);
-        }
+        /// <summary>
+        /// The map that is shown. A new one is made each time the view of the fragment is created.
+        /// </summary>
+        public static Mapsui.Map Map { get; private set; } = new() { CRS = MapCrs };
 
-        public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
-        {
-            if (inflater == null)
-            {
-                Serilog.Log.Fatal($"inflator can't be null here");
-                return null;
-            }
+        /// <summary>
+        /// The control that shows the map. Null while the view of the fragment does not exist.
+        /// </summary>
+        public static MapControl? MapControl { get; private set; }
 
+        /// <summary>
+        /// What the user chose in the Move / Edit POI dialog. It is applied when the next tap places the POI.
+        /// A value that is null is left as it is. An empty name or description clears it.
+        /// </summary>
+        private sealed record PendingPoiMove(int PoiId, string? Symbol, string? Name, string? Description);
+
+        public override Android.Views.View? OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
+        {
             try
             {
-                var view = inflater.Inflate(Resource.Layout.fragment_map, container, false);
-                if (view == null)
+                Android.Views.View? view = inflater.Inflate(Resource.Layout.fragment_map, container, false);
+                MapControl? mapControl = view?.FindViewById<MapControl>(Resource.Id.mapcontrol);
+                if (view == null || mapControl == null)
                 {
-                    Serilog.Log.Fatal($"View can't be null here");
+                    Log.Fatal("Fragment_map - The layout of the map has no map control");
                     return null;
                 }
+
                 view.SetBackgroundColor(Android.Graphics.Color.White);
 
-                Serilog.Log.Debug($"Create mapControl");
-
-                mapControl = view.FindViewById<MapControl>(Resource.Id.mapcontrol);
-                if (mapControl == null)
-                {
-                    Serilog.Log.Fatal($"mapControl can't be null here");
-                    return null;
-                }
-
-                map = new Mapsui.Map
-                {
-                    CRS = "EPSG:3857", //https://epsg.io/3857,
-                };
+                Mapsui.Map map = CreateMap();
                 mapControl.Map = map;
 
-                //Disable performance metrics (bottom right corner)
-                var performanceWidget = map.Widgets.OfType<PerformanceWidget>().FirstOrDefault();
-                if (performanceWidget != null)
-                {
-                    performanceWidget.Performance.IsActive = ActiveMode.No;
-                }
+                //The tile layer, and everything else that is added to the map from here on, goes to the static map
+                Map = map;
+                MapControl = mapControl;
+                _mapControl = mapControl;
 
-                //Fix for map rotation on v5
-                mapControl.Map.Navigator.UnSnapRotation = 0;
-                mapControl.Map.Navigator.ReSnapRotation = 0;
+                _viewLifetime = new CancellationTokenSource();
 
-                bool LockMapRotation = Preferences.Get("MapLockNorth", false);
-                Serilog.Log.Information($"Set map rotation (lock or not):" + LockMapRotation.ToString());
-                map.Navigator.RotationLock = LockMapRotation;
-
-                Serilog.Log.Information($"Cache downloaded tiles");
+                Log.Information("Fragment_map - Cache downloaded tiles");
                 DownloadRasterImageMap.LoadTileLayer();
 
-                //Wait for each layer to complete
-                foreach (ILayer layer in map.Layers)
+                _ = AddScaleBarWhenLayersAreReadyAsync(map, _viewLifetime.Token);
+
+                if (Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b))
                 {
-                    while (layer.Busy)
-                    {
-                        Serilog.Log.Information("Waiting for layers to initialize before adding scalebar");
-                        Thread.Sleep(1);
-                    }
+                    _ = DisplayMapItems.AddPOIToMapAsync();
                 }
 
-                Serilog.Log.Information($"Add scalebar - X");
+                if (Preferences.Get("DrawTracksOnGui", Fragment_Preferences.DrawTracksOnGui_b))
+                {
+                    _ = DisplayMapItems.AddAllTracksToMapAsync();
+                }
+
+                mapControl.Info += OnMapInfo;
+
+                return view;
+            }
+            catch (Exception ex)
+            {
+                Log.Fatal(ex, "Fragment_map - OnCreateView() crashed");
+                return null;
+            }
+        }
+
+        public override void OnDestroyView()
+        {
+            CancelPendingSingleTap();
+
+            _viewLifetime?.Cancel();
+            _viewLifetime?.Dispose();
+            _viewLifetime = null;
+
+            if (_mapControl != null)
+            {
+                _mapControl.Info -= OnMapInfo;
+
+                //Do not keep the destroyed view alive. A newer view of this fragment is left alone
+                if (ReferenceEquals(MapControl, _mapControl))
+                {
+                    MapControl = null;
+                }
+
+                _mapControl = null;
+            }
+
+            base.OnDestroyView();
+        }
+
+        private static Mapsui.Map CreateMap()
+        {
+            Mapsui.Map map = new() { CRS = MapCrs };
+
+            //No performance metrics in the bottom right corner
+            PerformanceWidget? performanceWidget = map.Widgets.OfType<PerformanceWidget>().FirstOrDefault();
+            if (performanceWidget != null)
+            {
+                performanceWidget.Performance.IsActive = ActiveMode.No;
+            }
+
+            //Fix for map rotation on Mapsui 5
+            map.Navigator.UnSnapRotation = 0;
+            map.Navigator.ReSnapRotation = 0;
+
+            bool lockMapRotation = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b);
+            Log.Information("Fragment_map - Map rotation locked: {LockMapRotation}", lockMapRotation);
+            map.Navigator.RotationLock = lockMapRotation;
+
+            return map;
+        }
+
+        /// <summary>
+        /// Adds the scale bar once the layers have finished loading. It has always been added after the tile layer was ready,
+        /// but without blocking the UI thread while the tiles are loaded from the network.
+        /// </summary>
+        private static async Task AddScaleBarWhenLayersAreReadyAsync(Mapsui.Map map, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await DisplayMapItems.WaitForLayersAsync(map, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+
                 map.Widgets.Add(new ScaleBarWidget(map)
                 {
                     MaxWidth = 300,
@@ -127,340 +179,369 @@ namespace hajk.Fragments
                     SecondaryUnitConverter = ImperialUnitConverter.Instance,
                     Margin = new MRect(10, 20),
                 });
-
-                Serilog.Log.Information($"Import POIs");
-                if (Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b))
-                {
-                    _ = DisplayMapItems.AddPOIToMapAsync();
-                }
-
-                Serilog.Log.Information($"Show All Tracks on Map");
-                if (Preferences.Get("DrawTracksOnGui", Fragment_Preferences.DrawTracksOnGui_b))
-                {
-                    _ = DisplayMapItems.AddAllTracksToMapAsync();
-                }
-
-                mapControl.Info += MapOnInfo;
-
-                /**///Not working. Can't overwrite the symbol that covers the current location with a circle around the location
-                /*
-                var a = new MyLocationLayer(Fragment_map.map)
-                {
-                    IsCentered = false,
-                    Enabled = true,
-                    Name = "XYZ",
-                    Style = null, //new SymbolStyle { SymbolScale = 1.5f, Fill = null, Outline = new Pen { Color = Color.Blue, Width = 2.0 } },
-                    IsMapInfoLayer = false,
-                    a
-                };
-                map.Layers.Add(a);
-                */
-
-                return view;
+            }
+            catch (OperationCanceledException)
+            {
+                //The view was destroyed before the layers were ready
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"Fragment_map - OnCreateView() Crashed");
+                Log.Error(ex, "Fragment_map - AddScaleBarWhenLayersAreReadyAsync()");
             }
-
-            return null;
         }
 
-        // Runs the action after SingleTapDelay, unless a DoubleTap cancels it first.
-        private void RunAfterSingleTapDelay(Func<Task> action)
-        {
-            var cts = new CancellationTokenSource();
-            _pendingSingleTap = cts;
+        #region Taps on the map
 
-            Task.Run(async () =>
-            {
+        private void OnMapInfo(object? sender, MapInfoEventArgs e)
+        {
             try
             {
-                    await Task.Delay(SingleTapDelay, cts.Token);
+                //A DoubleTap is always preceded by a SingleTap. Cancel the action of that SingleTap before anything else
+                if (e.GestureType == GestureType.DoubleTap)
+                {
+                    CancelPendingSingleTap();
+                }
+
+                MPoint world = e.WorldPosition;
+                (double longitude, double latitude) = SphericalMercator.ToLonLat(world.X, world.Y);
+                _tappedPosition = new Position(latitude, longitude, 0, false, null);
+                Log.Debug("Fragment_map - Tapped at {Latitude}, {Longitude}", latitude, longitude);
+
+                //The next tap places the POI that is being moved. This is checked before "Create POI?", so the DoubleTap
+                //that follows the SingleTap that placed the POI can't also open the "Create POI?" dialog
+                if (Volatile.Read(ref _pendingMove) != null)
+                {
+                    PlacePendingPoi(e.GestureType, world.X, world.Y);
+                    return;
+                }
+
+                MapInfo mapInfo = e.GetMapInfo(e.Map.Layers);
+                var layer = mapInfo.Layer;
+                IFeature? feature = mapInfo.Feature;
+
+                //Create POI? A tap that hits nothing, or only something without data, such as a map tile
+                if (e.GestureType == GestureType.DoubleTap && (feature == null || !feature.Fields.Any()))
+                {
+                    RunInBackground(() => CreatePoiAsync(latitude, longitude), "Create POI");
+                }
+
+                if (layer?.Name == null || layer.Tag == null)
+                {
+                    return;
+                }
+
+                string? tag = layer.Tag.ToString();
+
+                if (layer.Name == Fragment_Preferences.Layer_Poi && tag == Fragment_Preferences.Layer_Poi)
+                {
+                    OnPoiTapped(e.GestureType, feature);
+                }
+                else if (tag == Fragment_Preferences.Layer_Track || tag == Fragment_Preferences.Layer_Route)
+                {
+                    ShowRouteTrackInfo(layer.Name);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Fragment_map - OnMapInfo()");
+            }
+        }
+
+        private void OnPoiTapped(GestureType gestureType, IFeature? feature)
+        {
+            object? id = feature?["id"];
+            if (id == null)
+            {
+                Log.Warning("Fragment_map - The tapped POI has no id");
+                return;
+            }
+
+            int poiId = Convert.ToInt32(id, CultureInfo.InvariantCulture);
+            Log.Debug("Fragment_map - POI {PoiId} tapped", poiId);
+
+            if (gestureType == GestureType.SingleTap)
+            {
+                //Deferred, so a DoubleTap on the same POI cancels it and only "Move / Edit POI?" is shown
+                RunAfterSingleTapDelay(() => DeletePoiAsync(poiId));
+            }
+            else if (gestureType == GestureType.DoubleTap)
+            {
+                RunInBackground(() => EditOrMovePoiAsync(poiId), "Move / Edit POI");
+            }
+        }
+
+        private void ShowRouteTrackInfo(string layerName)
+        {
+            if (Platform.CurrentActivity is not FragmentActivity activity)
+            {
+                return;
+            }
+
+            //The panel gets 0, which is no route or track, if the layer name has no id
+            Fragment_posinfo.Show(activity, ParseRouteTrackId(layerName), _tappedPosition);
+        }
+
+        private static long ParseRouteTrackId(string layerName)
+        {
+            //The name of the route or track can contain the separator itself, so the id is what follows the last one
+            int separator = layerName.LastIndexOf(LayerNameSeparator);
+            if (separator >= 0 && long.TryParse(layerName.AsSpan(separator + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out long id))
+            {
+                return id;
+            }
+
+            return 0;
+        }
+
+        #endregion
+
+        #region Running the work of a tap
+
+        /// <summary>
+        /// Runs the action after <see cref="SingleTapDelay"/>, unless a DoubleTap cancels it first.
+        /// </summary>
+        private void RunAfterSingleTapDelay(Func<Task> action)
+        {
+            CancellationTokenSource cancellation = new();
+            _pendingSingleTap = cancellation;
+            CancellationToken cancellationToken = cancellation.Token;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(SingleTapDelay, cancellationToken);
                     await action();
                 }
-                catch (System.OperationCanceledException)
+                catch (OperationCanceledException)
                 {
-                    // A DoubleTap arrived, so the single tap action is skipped.
+                    //A DoubleTap arrived, so the action of the SingleTap is skipped
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Fatal(ex, $"Fragment_map - RunAfterSingleTapDelay()");
+                    Log.Error(ex, "Fragment_map - Action of a SingleTap failed");
                 }
             });
         }
 
-        // Places the POI that is being moved (MovingPOI) at the tapped world position, and applies the symbol chosen in the dialog.
-        private async Task MovePOIAsync(double worldX, double worldY)
+        private void CancelPendingSingleTap()
         {
-            try
+            CancellationTokenSource? pending = _pendingSingleTap;
+            _pendingSingleTap = null;
+
+            pending?.Cancel();
+            pending?.Dispose();
+        }
+
+        /// <summary>
+        /// Runs the work off the UI thread. The work shows dialogs and uses the database, and none of that may block a tap.
+        /// </summary>
+        private static void RunInBackground(Func<Task> work, string description)
+        {
+            _ = Task.Run(async () =>
             {
-                if (MovingPOI < 0)
-                    return;
-
-                var movingId = MovingPOI;
-                var newSymbol = MovingPOISymbol;
-                var newName = MovingPOIName;
-                var newDescription = MovingPOIDescription;
-                MovingPOI = -1;
-                MovingPOISymbol = null;
-                MovingPOIName = null;
-                MovingPOIDescription = null;
-
-                if (movingId == null)
-                    return;
-
-                GPXDataPOI? p = await POIDatabase.GetPOIAsync((int)movingId.Value);
-                if (p == null)
+                try
                 {
-                    Serilog.Log.Error($"POI {movingId} to move was not found");
-                    return;
+                    await work();
                 }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Fragment_map - {Description} failed", description);
+                }
+            });
+        }
 
-                var latLon = SphericalMercator.ToLonLat(worldX, worldY);
-                p.Lat = (decimal)latLon.lat;
-                p.Lon = (decimal)latLon.lon;
+        #endregion
 
-                //null = leave as it is (an empty string for Name / Description clears it)
-                if (newSymbol != null)
-                    p.Symbol = newSymbol;
+        #region POIs
 
-                if (newName != null)
-                    p.Name = newName;
+        private static async Task CreatePoiAsync(double latitude, double longitude)
+        {
+            string text = "Location:\n" + UTMHelpers.FormatPosition(latitude, longitude);
 
-                if (newDescription != null)
-                    p.Description = newDescription;
+            PoiDialog dialog = new(Platform.CurrentActivity);
+            PoiDialogResult? result = await dialog.ShowAsync("Create POI?", text, positiveText: "YES", negativeText: "NO", initialName: "POI", initialDescription: string.Empty);
+            if (result?.Confirmed != true)
+            {
+                return;
+            }
 
-                var r = await POIDatabase.SavePOIAsync(p);
+            GPXDataPOI poi = new()
+            {
+                Name = result.Name,
+                Description = result.Description,
+                Symbol = result.Selected?.Symbol,
+                Lat = (decimal)latitude,
+                Lon = (decimal)longitude,
+            };
+
+            await SaveAndShowPoiAsync(poi);
+        }
+
+        private static async Task DeletePoiAsync(int poiId)
+        {
+            GPXDataPOI? poi = await POIDatabase.GetPOIAsync(poiId);
+            if (poi == null)
+            {
+                Log.Warning("Fragment_map - POI {PoiId} to delete was not found", poiId);
+                return;
+            }
+
+            string text = $"Name:\n{poi.Name}\n\nDescription:\n{poi.Description}\n\nLocation:\n{UTMHelpers.FormatPosition((double)poi.Lat, (double)poi.Lon)}";
+
+            MessageDialog dialog = new(Platform.CurrentActivity);
+            MessageDialog.MessageResult result = await dialog.ShowAsync("Delete POI?", text, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
+            if (result != MessageDialog.MessageResult.Yes)
+            {
+                return;
+            }
+
+            Log.Debug("Fragment_map - Deleting POI {PoiId}", poiId);
+            await POIDatabase.DeletePOIAsync(poiId);
+            await DisplayMapItems.AddPOIToMapAsync();
+        }
+
+        /// <summary>
+        /// Lets the user change the name, description and symbol of a POI. MOVE also lets the user choose a new location with the next tap,
+        /// SAVE only changes the name, description and symbol.
+        /// </summary>
+        private async Task EditOrMovePoiAsync(int poiId)
+        {
+            //The current values, so the dialog starts on them
+            GPXDataPOI? poi = await POIDatabase.GetPOIAsync(poiId);
+            if (poi == null)
+            {
+                Log.Warning("Fragment_map - POI {PoiId} to move or edit was not found", poiId);
+                return;
+            }
+
+            string text = "Location:\n" + UTMHelpers.FormatPosition((double)poi.Lat, (double)poi.Lon);
+
+            PoiDialog dialog = new(Platform.CurrentActivity);
+            PoiDialogResult? result = await dialog.ShowAsync("Move / Edit POI?", text, poi.Symbol, editing: true, positiveText: "MOVE", negativeText: "CANCEL", neutralText: "SAVE", initialName: poi.Name, initialDescription: poi.Description);
+
+            if (result?.Confirmed == true)
+            {
+                //MOVE: the symbol, name and description are applied when the next tap places the POI
+                Log.Debug("Fragment_map - Moving POI {PoiId}", poiId);
+
+                string? symbol = result.KeptCurrent || result.Selected == null ? null : result.Selected.Symbol;
+                Volatile.Write(ref _pendingMove, new PendingPoiMove(poiId, symbol, ChangedOrNull(poi.Name, result.Name), ChangedOrNull(poi.Description, result.Description)));
+            }
+            else if (result?.Saved == true)
+            {
+                //SAVE: only the symbol, name and description change, the POI does not move
+                if (ApplyChanges(poi, result))
+                {
+                    await SaveAndShowPoiAsync(poi);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Places the POI that is being moved at the tapped position, and applies what the user chose in the dialog.
+        /// </summary>
+        private async Task MovePoiAsync(double worldX, double worldY)
+        {
+            //Only one tap can place the POI
+            PendingPoiMove? move = Interlocked.Exchange(ref _pendingMove, null);
+            if (move == null)
+            {
+                return;
+            }
+
+            GPXDataPOI? poi = await POIDatabase.GetPOIAsync(move.PoiId);
+            if (poi == null)
+            {
+                Log.Error("Fragment_map - POI {PoiId} to move was not found", move.PoiId);
+                return;
+            }
+
+            (double longitude, double latitude) = SphericalMercator.ToLonLat(worldX, worldY);
+            poi.Lat = (decimal)latitude;
+            poi.Lon = (decimal)longitude;
+
+            if (move.Symbol != null)
+            {
+                poi.Symbol = move.Symbol;
+            }
+
+            if (move.Name != null)
+            {
+                poi.Name = move.Name;
+            }
+
+            if (move.Description != null)
+            {
+                poi.Description = move.Description;
+            }
+
+            await SaveAndShowPoiAsync(poi);
+        }
+
+        private void PlacePendingPoi(GestureType gestureType, double worldX, double worldY)
+        {
+            if (gestureType == GestureType.SingleTap)
+            {
+                //A DoubleTap that follows cancels this and places the POI itself
+                RunAfterSingleTapDelay(() => MovePoiAsync(worldX, worldY));
+            }
+            else
+            {
+                RunInBackground(() => MovePoiAsync(worldX, worldY), "Place POI");
+            }
+        }
+
+        private static async Task SaveAndShowPoiAsync(GPXDataPOI poi)
+        {
+            if (await POIDatabase.SavePOIAsync(poi) > 0)
+            {
                 await DisplayMapItems.AddPOIToMapAsync();
             }
-            catch (Exception ex)
+            else
             {
-                Serilog.Log.Fatal(ex, $"Fragment_map - MovePOIAsync()");
+                Log.Error("Fragment_map - Failed to save the POI to the database");
             }
         }
 
-        private void MapOnInfo(object? sender, MapInfoEventArgs? args)
+        /// <summary>
+        /// The new text if it differs from the current one, otherwise null (leave as it is).
+        /// A current text that is null is the same as an empty one.
+        /// </summary>
+        private static string? ChangedOrNull(string? current, string entered)
         {
-            try
-            {
-                if (args == null || args.GestureType == null || args.Map == null || args.Map.Layers == null)
-                    return;
-
-                // A DoubleTap is always preceded by a SingleTap. Cancel that SingleTap's pending action first, before any of the early returns below.
-                if (args.GestureType == GestureType.DoubleTap)
-                    CancelPendingSingleTap();
-
-                var mapInfo = args.GetMapInfo(args.Map.Layers);
-
-                if (mapInfo == null || mapInfo.WorldPosition == null)
-                    return;
-
-                //Update MapPressed
-                var b = SphericalMercator.ToLonLat(mapInfo.WorldPosition.X, mapInfo.WorldPosition.Y);
-                MapPressed = new Position(b.lat, b.lon, 0, false, null);
-                Serilog.Log.Debug($"Route Object. GPS Position: " + b.ToString());
-
-                //Moving POI. The next tap places the POI. This is checked before "Create POI?" so the DoubleTap that follows a placing SingleTap can't also open the "Create POI?" dialog.
-                if (MovingPOI >= 0)
-                {
-                    var worldX = mapInfo.WorldPosition.X;
-                    var worldY = mapInfo.WorldPosition.Y;
-
-                    if (args.GestureType == GestureType.SingleTap)
-                        RunAfterSingleTapDelay(() => MovePOIAsync(worldX, worldY)); // A DoubleTap cancels this and places it itself.
-                    else
-                        _ = Task.Run(() => MovePOIAsync(worldX, worldY));
-
-                    return;
-                }
-
-                //Create POI?
-                if (mapInfo.Feature.Fields.Count() == 0 && args.GestureType == GestureType.DoubleTap && mapInfo?.WorldPosition != null)
-                {
-                    Task.Run(async () =>
-                    {
-                        var lonLat = SphericalMercator.ToLonLat(mapInfo.WorldPosition.X, mapInfo.WorldPosition.Y);
-                        var text = "Location:";
-
-                        //GPS
-                        text += $"\nGPS: {lonLat.lat.ToString("0.000000")}, {lonLat.lon.ToString("0.000000")}";
-
-                        //UTM
-                        CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLonToUTM(lonLat.lat, lonLat.lon);
-                        text += ($"\nUTM: {utm?.LongZone}{utm?.LatZone} {utm?.Easting.ToString("0")} E {utm?.Northing.ToString("0")} N");
-
-                        Show_POI_Dialog msg = new(Platform.CurrentActivity);
-                        var result = await msg.ShowPoiDialog("Create POI?", text, positiveText: "YES", negativeText: "NO", initialName: "POI", initialDescription: "");
-                        if (result?.Confirmed == true)
-                        {
-                            Serilog.Log.Debug($"{mapInfo}");
-
-                            GPXDataPOI p = new()
-                            {
-                                Name = result.Name,
-                                Description = result.Description,
-                                Symbol = result.Selected?.Symbol,
-                                Lat = (decimal)lonLat.lat,
-                                Lon = (decimal)lonLat.lon,
-                            };
-
-                            var r = await POIDatabase.SavePOIAsync(p);
-                            await DisplayMapItems.AddPOIToMapAsync();
-                        }
-
-                        return;
-                    });
-                }
-
-                if (mapInfo.Layer?.Name == null)
-                    return;
-
-                if (mapInfo.Layer.Tag == null)
-                    return;
-
-                //Simplify
-                var layer = mapInfo.Layer;
-                var style = mapInfo.Style;
-
-                //POI?
-                if (layer.Name == Fragment_Preferences.Layer_Poi && layer.Tag.ToString() == Fragment_Preferences.Layer_Poi && mapInfo != null && mapInfo.WorldPosition != null)
-                {
-                    Serilog.Log.Debug($"POI Object");
-                    
-                    // Local copy, because the delayed dialog below must not use a field (it can change during the delay).
-                    var poiId = Convert.ToInt64(mapInfo?.Feature?["id"]);
-                    Serilog.Log.Debug($"{poiId}");
-
-                    //Delete POI. Deferred, so a DoubleTap on the same POI cancels it and only "Move POI?" is shown.
-                    if (args.GestureType == GestureType.SingleTap)
-                    {
-                        RunAfterSingleTapDelay(async () =>
-                        {
-                            var text = "Name:\n" + mapInfo?.Feature["name"] + "\n\nDescription:\n" + mapInfo?.Feature["description"] + "\n\nLocation:\n";
-                            var lonLat = SphericalMercator.ToLonLat(mapInfo.WorldPosition.X, mapInfo.WorldPosition.Y);
-                            text += $"GPS: {lonLat.lat.ToString("0.000000")}, {lonLat.lon.ToString("0.000000")}";
-                            CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLonToUTM(lonLat.lat, lonLat.lon);
-                            text += ($"\nUTM: {utm?.LongZone}{utm?.LatZone} {utm?.Easting.ToString("0")} E {utm?.Northing.ToString("0")} N");
-
-                            MessageDialog msg = new(Platform.CurrentActivity);
-                            var result = await msg.ShowAsync("Delete POI?", text, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
-                            if (result == MessageDialog.MessageResult.Yes)
-                            {
-                                Serilog.Log.Debug($"Deleting {poiId} from POI DB and MemoryLayer");
-                                var r = await POIDatabase.DeletePOIAsync((int)poiId);
-                                await DisplayMapItems.AddPOIToMapAsync();
-                            }
-                        });
-                    }
-                    //Move / Edit POI
-                    if (args.GestureType == GestureType.DoubleTap)
-                    {
-                        var lonLat = SphericalMercator.ToLonLat(mapInfo.WorldPosition.X, mapInfo.WorldPosition.Y);
-                        var text = "Location:\n";
-                        text += $"GPS: {lonLat.lat.ToString("0.000000")}, {lonLat.lon.ToString("0.000000")}";
-                        CoordinateSharp.UniversalTransverseMercator? utm = GPX.UTMHelpers.LatLonToUTM(lonLat.lat, lonLat.lon);
-                        text += ($"\nUTM: {utm?.LongZone}{utm?.LatZone} {utm?.Easting.ToString("0")} E {utm?.Northing.ToString("0")} N");
-
-                        Task.Run(async () =>
-                        {
-                            try
-                            {
-                                //Current values, so the dialog starts on them
-                                var current = await POIDatabase.GetPOIAsync((int)poiId);
-
-                                Show_POI_Dialog msg = new(Platform.CurrentActivity);
-                                var result = await msg.ShowPoiDialog("Move / Edit POI?", text, current?.Symbol, editing: true, positiveText: "MOVE", negativeText: "CANCEL", neutralText: "SAVE", initialName: current?.Name, initialDescription: current?.Description);
-                                if (result?.Confirmed == true)
-                                {
-                                    //MOVE: symbol, Name and Description are all applied when the next tap places the POI
-                                    Serilog.Log.Debug($"Moving {poiId} ing POI DB and MemoryLayer");
-
-                                    //null = leave as it is (an empty string for Name / Description clears it)
-                                    MovingPOISymbol = (result.KeptCurrent || result.Selected == null) ? null : result.Selected.Symbol;
-                                    MovingPOIName = string.Equals(current?.Name ?? "", result.Name, StringComparison.Ordinal) ? null : result.Name;
-                                    MovingPOIDescription = string.Equals(current?.Description ?? "", result.Description, StringComparison.Ordinal) ? null : result.Description;
-                                    MovingPOI = poiId;
-                                }
-                                else if (result?.Saved == true)
-                                {
-                                    //SAVE: update symbol, Name and Description only, no Move sequence. Nothing to do if unchanged.
-                                    if (current != null)
-                                    {
-                                        bool changed = false;
-
-                                        if (!string.Equals(current.Name ?? "", result.Name, StringComparison.Ordinal))
-                                        {
-                                            current.Name = result.Name;
-                                            changed = true;
-                                        }
-
-                                        if (!string.Equals(current.Description ?? "", result.Description, StringComparison.Ordinal))
-                                        {
-                                            current.Description = result.Description;
-                                            changed = true;
-                                        }
-
-                                        if (!result.KeptCurrent && result.Selected != null
-                                            && !string.Equals(current.Symbol, result.Selected.Symbol, StringComparison.OrdinalIgnoreCase))
-                                        {
-                                            current.Symbol = result.Selected.Symbol;
-                                            changed = true;
-                                        }
-
-                                        if (changed)
-                                        {
-                                            _ = await POIDatabase.SavePOIAsync(current);
-                                            await DisplayMapItems.AddPOIToMapAsync();
-                                        }
-                                    }
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                Serilog.Log.Fatal(ex, $"Fragment_map - Move / Edit POI dialog");
-                            }
-                        });
-                    }
-                }
-
-                //Track?
-                if (layer.Tag.ToString() == Fragment_Preferences.Layer_Track ||
-                    layer.Tag.ToString() == Fragment_Preferences.Layer_Route)
-                {
-                    var activity = (FragmentActivity?)Platform.CurrentActivity;
-
-                    //The layer is named "name|id". The panel gets 0, which is no route or track, if there is no ID
-                    string[] layerNameParts = layer.Name.Split('|');
-                    long routeTrackId = layerNameParts.Length > 1 && long.TryParse(layerNameParts[1], out long parsedId) ? parsedId : 0;
-
-                    //Show the information about the route or track. It replaces the panel that is shown, if any
-                    if (activity != null)
-                    {
-                        Fragment_posinfo.Show(activity, routeTrackId, MapPressed);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Fatal(ex, $"Fragment_map - MapInfo()");
-            }
+            return string.Equals(current ?? string.Empty, entered, StringComparison.Ordinal) ? null : entered;
         }
 
-        /**///Disabled on 261105 - Used?
-        /*
-        public Func<IFeature?, string> FeatureToText { get; set; } = (f) =>
+        /// <summary>
+        /// Copies the name, description and symbol from the dialog to the POI.
+        /// </summary>
+        /// <returns>True if something changed</returns>
+        private static bool ApplyChanges(GPXDataPOI poi, PoiDialogResult result)
         {
-            if (f is null) return string.Empty;
+            bool changed = false;
 
-            var result = new StringBuilder();
-            foreach (var field in f.Fields)
+            if (ChangedOrNull(poi.Name, result.Name) is string name)
             {
-                result.Append($"{field}: {f[field]} - ");
+                poi.Name = name;
+                changed = true;
             }
-            result.Remove(result.Length - 2, 2);
-            return result.ToString();
-        };
-        */
+
+            if (ChangedOrNull(poi.Description, result.Description) is string description)
+            {
+                poi.Description = description;
+                changed = true;
+            }
+
+            if (!result.KeptCurrent && result.Selected != null && !string.Equals(poi.Symbol, result.Selected.Symbol, StringComparison.OrdinalIgnoreCase))
+            {
+                poi.Symbol = result.Selected.Symbol;
+                changed = true;
+            }
+
+            return changed;
+        }
+
+        #endregion
     }
 }

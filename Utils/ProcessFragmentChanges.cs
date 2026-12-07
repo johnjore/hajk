@@ -95,7 +95,7 @@ namespace hajk
         {
             ViewStates state = visible ? ViewStates.Visible : ViewStates.Invisible;
 
-            var mapControl = Fragment_map.mapControl;
+            var mapControl = Fragment_map.MapControl;
             if (mapControl != null)
             {
                 mapControl.Visibility = state;

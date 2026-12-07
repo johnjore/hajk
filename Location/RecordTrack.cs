@@ -614,7 +614,7 @@ namespace hajk
 
         private static GenericCollectionLayer<List<IFeature>>? FindTrackLayer()
         {
-            return Fragment_map.map.Layers.FindLayer(Fragment_Preferences.Layer_Track).FirstOrDefault() as GenericCollectionLayer<List<IFeature>>;
+            return Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.Layer_Track).FirstOrDefault() as GenericCollectionLayer<List<IFeature>>;
         }
 
         private static GenericCollectionLayer<List<IFeature>> AddTrackLayer()
@@ -626,7 +626,7 @@ namespace hajk
                 Style = DisplayMapItems.CreateStyle("Red"),
             };
 
-            Fragment_map.map.Layers.Add(layer);
+            Fragment_map.Map.Layers.Add(layer);
             return layer;
         }
 

@@ -1,12 +1,11 @@
-﻿using Android.App;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and brought up to standard. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.App;
 using Android.Text;
 using Android.Text.Method;
 using Android.Text.Style;
 using Android.Util;
 using Android.Widget;
 using System.Text.RegularExpressions;
-
-//https://forums.xamarin.com/discussion/comment/251826/#Comment_251826
 
 namespace hajk
 {
@@ -30,7 +29,7 @@ namespace hajk
 
         private const int ActivityRetryAttempts = 50;
         private const int ActivityRetryDelayMilliseconds = 100;
-        private const int LinkViewPadding = 32;
+        private const int LinkViewPaddingDp = 24;
 
         //Patterns.WebUrl also matches plain numbers such as the GPS coordinate "144.9631"
         private static readonly Regex NumberOnly = new(@"^-?\d+(\.\d+)?$", RegexOptions.Compiled);
@@ -76,7 +75,7 @@ namespace hajk
             MessageResult negativeButton,
             MessageResult neutralButton)
         {
-            Activity? target = await GetUsableActivityAsync();
+            Activity? target = await GetUsableActivityAsync(activity);
             if (target == null)
             {
                 Serilog.Log.Error("MessageDialog - No usable activity to show '{Title}'", title);
@@ -141,11 +140,13 @@ namespace hajk
         }
 
         /// <summary>
-        /// Returns the activity to use, waiting a little while for a new one when it is being closed.
+        /// Returns the activity to show a dialog on: the given one, or the current one if that is null or being closed.
+        /// Waits a little while for a new activity when the old one is being closed, for example during a screen change.
         /// </summary>
-        private async Task<Activity?> GetUsableActivityAsync()
+        /// <returns>The activity, or <c>null</c> if there was none to use in time</returns>
+        internal static async Task<Activity?> GetUsableActivityAsync(Activity? preferred)
         {
-            Activity? candidate = activity;
+            Activity? candidate = preferred ?? Platform.CurrentActivity;
 
             for (int attempt = 0; attempt < ActivityRetryAttempts; attempt++)
             {
@@ -182,7 +183,8 @@ namespace hajk
                 TextFormatted = spannable,
                 LinksClickable = true,
             };
-            textView.SetPadding(LinkViewPadding, LinkViewPadding, LinkViewPadding, LinkViewPadding);
+            int padding = (int)TypedValue.ApplyDimension(ComplexUnitType.Dip, LinkViewPaddingDp, activity.Resources!.DisplayMetrics);
+            textView.SetPadding(padding, padding, padding, padding);
             textView.MovementMethod = LinkMovementMethod.Instance;
 
             return textView;

@@ -142,13 +142,13 @@ namespace Utils
             try
             {
                 //Take a copy first, as layers can't be removed while the collection is enumerated
-                List<ILayer> layers = hajk.Fragments.Fragment_map.map.Layers
+                List<ILayer> layers = hajk.Fragments.Fragment_map.Map.Layers
                     .Where(layer => (string?)layer.Tag == Fragment_Preferences.Layer_Route || (string?)layer.Tag == Fragment_Preferences.Layer_Track)
                     .ToList();
 
                 foreach (ILayer layer in layers)
                 {
-                    hajk.Fragments.Fragment_map.map.Layers.Remove(layer);
+                    hajk.Fragments.Fragment_map.Map.Layers.Remove(layer);
                 }
 
                 return true;

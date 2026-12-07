@@ -248,14 +248,14 @@ namespace hajk
             PreferenceManager.GetDefaultSharedPreferences(Platform.AppContext)?.UnregisterOnSharedPreferenceChangeListener(this);
 
             bool lockMapRotation = Preferences.Get("MapLockNorth", false);
-            if (Fragment_map.map != null)
+            if (Fragment_map.Map != null)
             {
                 if (lockMapRotation)
                 {
-                    Fragment_map.map.Navigator.RotateTo(0, 0);
+                    Fragment_map.Map.Navigator.RotateTo(0, 0);
                 }
 
-                Fragment_map.map.Navigator.RotationLock = lockMapRotation;
+                Fragment_map.Map.Navigator.RotationLock = lockMapRotation;
             }
 
             Log.Verbose("Set map rotation (lock or not): {LockMapRotation}", lockMapRotation);

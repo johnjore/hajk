@@ -32,7 +32,7 @@ namespace hajk
                     return;
                 }
 
-                if (Fragment_map.map.Layers.FindLayer(LocationLayerName).FirstOrDefault() is WritableLayer layer)
+                if (Fragment_map.Map.Layers.FindLayer(LocationLayerName).FirstOrDefault() is WritableLayer layer)
                 {
                     layer.Clear();
                     layer.Add(CreateLocationMarker(position));
@@ -40,12 +40,12 @@ namespace hajk
                 }
                 else
                 {
-                    Fragment_map.map.Layers.Add(CreateLocationLayer(position));
+                    Fragment_map.Map.Layers.Add(CreateLocationLayer(position));
                 }
 
                 if (navigate)
                 {
-                    var navigator = Fragment_map.map.Navigator;
+                    var navigator = Fragment_map.Map.Navigator;
                     navigator.PanLock = false;
                     navigator.RotationLock = false;
                     navigator.CenterOn(position);

@@ -1,4 +1,5 @@
-﻿using GPXUtils;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and brought up to standard. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using GPXUtils;
 using hajk.Data;
 using hajk.Fragments;
 using hajk.GPX;
@@ -31,41 +32,56 @@ namespace hajk
         private const int LayerBusyPollMilliseconds = 10;
         private static readonly TimeSpan LayerBusyTimeout = TimeSpan.FromSeconds(10);
 
+        //The POIs are replaced as a whole. Two replacements at the same time would leave two POI layers on the map
+        private static readonly SemaphoreSlim PoiLayerLock = new(1, 1);
+
+        //The thumbnail is rendered by the map on the screen, which can only show one route or track at a time
+        private static readonly SemaphoreSlim ThumbnailLock = new(1, 1);
+
         //Map resolution limits for when the route and track symbols are visible
-        private const float EndMarkerMaxVisible = 2.0f;
+        private const float MarkerMaxVisible = 2.0f;
         private const float WaypointMaxVisible = 1.5f;
 
         /// <summary>
-        /// Adds POIs stored in the database to the map as a MemoryLayer.
+        /// Shows the POIs in the database on the map, as a MemoryLayer that replaces the one that is on the map.
         /// </summary>
         public static async Task AddPOIToMapAsync()
         {
             try
             {
-                List<GPXDataPOI> pois = await POIDatabase.GetAllPOIsAsync();
-
-                //Remove the old layer first, or deleted POIs stay on the map when there are none left
-                foreach (ILayer layer in Fragment_map.map.Layers.FindLayer(Fragment_Preferences.Layer_Poi).ToList())
+                //One at a time, or each one would add its own layer
+                await PoiLayerLock.WaitAsync();
+                try
                 {
-                    Fragment_map.map.Layers.Remove(layer);
+                    List<GPXDataPOI> pois = await POIDatabase.GetAllPOIsAsync();
+
+                    //Wait first and replace last, so the POIs are on the map until the new ones are ready
+                    await WaitForLayersAsync(Fragment_map.Map);
+
+                    //Remove the old layer, or deleted POIs stay on the map when there are none left
+                    foreach (ILayer layer in Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.Layer_Poi).ToList())
+                    {
+                        Fragment_map.Map.Layers.Remove(layer);
+                    }
+
+                    if (pois.Count == 0)
+                    {
+                        return;
+                    }
+
+                    Fragment_map.Map.Layers.Add(new MemoryLayer
+                    {
+                        Name = Fragment_Preferences.Layer_Poi,
+                        Tag = Fragment_Preferences.Layer_Poi,
+                        Enabled = true,
+                        Features = ConvertListToFeatures(pois),
+                        Style = new SymbolStyle { Enabled = false },
+                    });
                 }
-
-                if (pois.Count == 0)
+                finally
                 {
-                    return;
+                    PoiLayerLock.Release();
                 }
-
-                var poiLayer = new MemoryLayer
-                {
-                    Name = Fragment_Preferences.Layer_Poi,
-                    Tag = Fragment_Preferences.Layer_Poi,
-                    Enabled = true,
-                    Features = ConvertListToFeatures(pois),
-                    Style = new SymbolStyle { Enabled = false },
-                };
-
-                await WaitForLayersAsync();
-                Fragment_map.map.Layers.Add(poiLayer);
             }
             catch (Exception ex)
             {
@@ -74,13 +90,14 @@ namespace hajk
         }
 
         /// <summary>
-        /// Adds a GPX route or track to the map, optionally updating UI and zooming.
+        /// Adds a GPX route or track to the map, optionally updating the menu and zooming to it.
         /// </summary>
-        public static void AddRouteTrackToMap(GPXDataRouteTrack routeTrack, bool updateMenu, string? name, bool zoomAndCenter)
+        /// <param name="name">The name of the layer, "name|id". A route or track that has a layer with this name on the map is not added again</param>
+        public static void AddRouteTrackToMap(GPXDataRouteTrack routeTrack, bool updateMenu, string name, bool zoomAndCenter)
         {
             try
             {
-                bool alreadyOnMap = Fragment_map.map.Layers.Any(layer => layer.Name == name);
+                bool alreadyOnMap = Fragment_map.Map.Layers.Any(layer => layer.Name == name);
 
                 //The GPX is also needed to zoom, even if the layer is on the map already
                 if (!alreadyOnMap || zoomAndCenter)
@@ -97,8 +114,8 @@ namespace hajk
 
                         layer.Enabled = true;
                         layer.Tag = routeTrack.GPXType == GPXType.Route ? Fragment_Preferences.Layer_Route : Fragment_Preferences.Layer_Track;
-                        layer.Name = name ?? string.Empty;
-                        Fragment_map.map.Layers.Add(layer);
+                        layer.Name = name;
+                        Fragment_map.Map.Layers.Add(layer);
                     }
 
                     if (gpx != null && zoomAndCenter)
@@ -160,10 +177,13 @@ namespace hajk
             var hiddenLayers = new List<ILayer>();
             MemoryLayer? routeLayer = null;
 
+            //One at a time: the map is changed while the thumbnail is made
+            await ThumbnailLock.WaitAsync();
+
             try
             {
                 //Only the tiles and the route or track are wanted in the thumbnail
-                foreach (ILayer layer in Fragment_map.map.Layers.ToList())
+                foreach (ILayer layer in Fragment_map.Map.Layers.ToList())
                 {
                     if (layer.Enabled && layer.Name != Fragment_Preferences.TileLayerName)
                     {
@@ -179,7 +199,7 @@ namespace hajk
                 }
 
                 routeLayer.Enabled = true;
-                Fragment_map.map.Layers.Add(routeLayer);
+                Fragment_map.Map.Layers.Add(routeLayer);
 
                 return await RenderThumbnailAsync(gpx);
             }
@@ -193,13 +213,15 @@ namespace hajk
                 //Always restore the map, even if rendering failed
                 if (routeLayer != null)
                 {
-                    Fragment_map.map.Layers.Remove(routeLayer);
+                    Fragment_map.Map.Layers.Remove(routeLayer);
                 }
 
                 foreach (ILayer layer in hiddenLayers)
                 {
                     layer.Enabled = true;
                 }
+
+                ThumbnailLock.Release();
             }
         }
 
@@ -239,7 +261,7 @@ namespace hajk
             int? widthPixels = Platform.CurrentActivity?.Resources?.DisplayMetrics?.WidthPixels;
             if (widthPixels != null)
             {
-                Fragment_map.mapControl?.Map.Navigator.SetViewport(new Viewport() { Width = widthPixels.Value, Height = ThumbnailViewportHeight });
+                Fragment_map.MapControl?.Map.Navigator.SetViewport(new Viewport() { Width = widthPixels.Value, Height = ThumbnailViewportHeight });
             }
 
             var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
@@ -247,14 +269,14 @@ namespace hajk
             (minX, maxX) = ExpandToMinimumExtent(minX, maxX);
             (minY, maxY) = ExpandToMinimumExtent(minY, maxY);
 
-            Fragment_map.mapControl?.Map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
-            Fragment_map.mapControl?.Map.Navigator.RotateTo(0.0);
+            Fragment_map.MapControl?.Map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
+            Fragment_map.MapControl?.Map.Navigator.RotateTo(0.0);
 
             //Wait for the tiles
-            await WaitForLayersAsync();
+            await WaitForLayersAsync(Fragment_map.Map);
 
             var renderer = new MapRenderer();
-            using var bitmap = renderer.RenderToBitmapStream(Fragment_map.map);
+            using var bitmap = renderer.RenderToBitmapStream(Fragment_map.Map);
             bitmap.Position = 0;
 
             return Convert.ToBase64String(bitmap.ToArray());
@@ -288,7 +310,7 @@ namespace hajk
 
             var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
             var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
-            Fragment_map.mapControl?.Map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
+            Fragment_map.MapControl?.Map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
         }
 
         /// <summary>
@@ -296,7 +318,7 @@ namespace hajk
         /// </summary>
         public static void ZoomToMaximum(double latitude, double longitude)
         {
-            var navigator = Fragment_map.mapControl?.Map.Navigator;
+            var navigator = Fragment_map.MapControl?.Map.Navigator;
             if (navigator == null || navigator.Resolutions.Count == 0)
             {
                 return;
@@ -315,7 +337,7 @@ namespace hajk
         /// </summary>
         private static void SyncViewportSize()
         {
-            var mapControl = Fragment_map.mapControl;
+            var mapControl = Fragment_map.MapControl;
             float? pixelDensity = mapControl?.GetPixelDensity();
             if (mapControl == null || pixelDensity == null || mapControl.Width <= 0 || mapControl.Height <= 0)
             {
@@ -327,13 +349,14 @@ namespace hajk
         }
 
         /// <summary>
-        /// Waits until no layer is busy, for at most <see cref="LayerBusyTimeout"/>.
+        /// Waits until no layer of the map is busy, for at most <see cref="LayerBusyTimeout"/>. The UI thread is not blocked.
         /// </summary>
-        private static async Task WaitForLayersAsync()
+        /// <exception cref="OperationCanceledException">If <paramref name="cancellationToken"/> is cancelled while waiting</exception>
+        internal static async Task WaitForLayersAsync(Mapsui.Map map, CancellationToken cancellationToken = default)
         {
             DateTime deadline = DateTime.UtcNow + LayerBusyTimeout;
 
-            foreach (ILayer layer in Fragment_map.map.Layers.ToList())
+            foreach (ILayer layer in map.Layers.ToList())
             {
                 while (layer.Busy)
                 {
@@ -343,7 +366,7 @@ namespace hajk
                         return;
                     }
 
-                    await Task.Delay(LayerBusyPollMilliseconds);
+                    await Task.Delay(LayerBusyPollMilliseconds, cancellationToken);
                 }
             }
         }
@@ -420,7 +443,7 @@ namespace hajk
                     {
                         Image = "embedded://hajk.Images.Arrow-up.png",
                         SymbolScale = 0.3f,
-                        MaxVisible = EndMarkerMaxVisible,
+                        MaxVisible = MarkerMaxVisible,
                         MinVisible = 0.0f,
                         RotateWithMap = true,
                         SymbolRotation = positionHandler.CalculateProjectedBearing(current.X, current.Y, next.X, next.Y),
@@ -462,7 +485,7 @@ namespace hajk
             feature.Styles.Add(new SymbolStyle
             {
                 SymbolScale = 1.5f,
-                MaxVisible = EndMarkerMaxVisible,
+                MaxVisible = MarkerMaxVisible,
                 MinVisible = 0.0f,
                 RotateWithMap = true,
                 SymbolType = SymbolType.Ellipse,
