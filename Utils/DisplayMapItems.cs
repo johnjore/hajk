@@ -12,6 +12,7 @@ using Mapsui.Nts.Extensions;
 using Mapsui.Projections;
 using Mapsui.Rendering.Skia;
 using Mapsui.Styles;
+using Mapsui.Tiling.Layers;
 using NetTopologySuite.Geometries;
 using SharpGPX;
 using SharpGPX.GPX1_1;
@@ -35,8 +36,9 @@ namespace hajk
         //The POIs are replaced as a whole. Two replacements at the same time would leave two POI layers on the map
         private static readonly SemaphoreSlim PoiLayerLock = new(1, 1);
 
-        //The thumbnail is rendered by the map on the screen, which can only show one route or track at a time
-        private static readonly SemaphoreSlim ThumbnailLock = new(1, 1);
+        //The width of a thumbnail if the width of the screen is not known
+        private const int DefaultThumbnailWidthPixels = 1080;
+        private const string ThumbnailCrs = "EPSG:3857";
 
         //Map resolution limits for when the route and track symbols are visible
         private const float MarkerMaxVisible = 2.0f;
@@ -165,6 +167,8 @@ namespace hajk
 
         /// <summary>
         /// Creates a map thumbnail for a given route or track.
+        /// The thumbnail is rendered by a map of its own, with only the tiles and the route or track on it. It uses the tile source of the
+        /// map on the screen, so it has the same tiles and the same offline cache, and the map on the screen is never touched.
         /// </summary>
         /// <returns>The thumbnail as a Base64 string, or <c>null</c> if it could not be created.</returns>
         public static async Task<string?> CreateThumbnailAsync(GPXType? gpxType, GpxClass? gpx)
@@ -174,24 +178,19 @@ namespace hajk
                 return null;
             }
 
-            var hiddenLayers = new List<ILayer>();
-            MemoryLayer? routeLayer = null;
+            boundsType? bounds = gpx.GetBounds();
+            if (bounds == null)
+            {
+                Serilog.Log.Warning("DisplayMapItems - The GPX has no bounds, no thumbnail created");
+                return null;
+            }
 
-            //One at a time: the map is changed while the thumbnail is made
-            await ThumbnailLock.WaitAsync();
+            Mapsui.Map? map = null;
+            TileLayer? tileLayer = null;
+            MemoryLayer? routeLayer = null;
 
             try
             {
-                //Only the tiles and the route or track are wanted in the thumbnail
-                foreach (ILayer layer in Fragment_map.Map.Layers.ToList())
-                {
-                    if (layer.Enabled && layer.Name != Fragment_Preferences.TileLayerName)
-                    {
-                        layer.Enabled = false;
-                        hiddenLayers.Add(layer);
-                    }
-                }
-
                 routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), gpxType);
                 if (routeLayer == null)
                 {
@@ -199,9 +198,22 @@ namespace hajk
                 }
 
                 routeLayer.Enabled = true;
-                Fragment_map.Map.Layers.Add(routeLayer);
 
-                return await RenderThumbnailAsync(gpx);
+                map = new Mapsui.Map { CRS = ThumbnailCrs };
+
+                //No scale bar and no performance widget in the thumbnail
+                map.Widgets.Clear();
+
+                //The tiles first, so the route or track is drawn on top of them
+                tileLayer = CreateThumbnailTileLayer();
+                if (tileLayer != null)
+                {
+                    map.Layers.Add(tileLayer);
+                }
+
+                map.Layers.Add(routeLayer);
+
+                return await RenderThumbnailAsync(map, bounds);
             }
             catch (Exception ex)
             {
@@ -210,19 +222,30 @@ namespace hajk
             }
             finally
             {
-                //Always restore the map, even if rendering failed
-                if (routeLayer != null)
-                {
-                    Fragment_map.Map.Layers.Remove(routeLayer);
-                }
-
-                foreach (ILayer layer in hiddenLayers)
-                {
-                    layer.Enabled = true;
-                }
-
-                ThumbnailLock.Release();
+                //The map first, as it still uses the layers. The tile source belongs to the map on the screen and stays
+                map?.Dispose();
+                tileLayer?.Dispose();
+                routeLayer?.Dispose();
             }
+        }
+
+        /// <summary>
+        /// A tile layer for the thumbnail map, that uses the tile source of the map on the screen.
+        /// </summary>
+        /// <returns>The tile layer, or <c>null</c> if the map on the screen has none</returns>
+        private static TileLayer? CreateThumbnailTileLayer()
+        {
+            TileLayer? visibleTileLayer = Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.TileLayerName).OfType<TileLayer>().FirstOrDefault();
+            if (visibleTileLayer == null)
+            {
+                Serilog.Log.Warning("DisplayMapItems - The map has no tile layer, the thumbnail only has the route or track");
+                return null;
+            }
+
+            return new TileLayer(visibleTileLayer.TileSource)
+            {
+                Name = Fragment_Preferences.TileLayerName,
+            };
         }
 
         public static IStyle? CreateStyle(string? colour)
@@ -247,39 +270,49 @@ namespace hajk
         }
 
         /// <summary>
-        /// Zooms the map to the extent of a GPX, then renders the map to an image.
+        /// Zooms the thumbnail map to the extent of the GPX, waits for the tiles and the symbols, then renders the map to an image.
         /// </summary>
-        private static async Task<string?> RenderThumbnailAsync(GpxClass gpx)
+        private static async Task<string?> RenderThumbnailAsync(Mapsui.Map map, boundsType bounds)
         {
-            boundsType? bounds = gpx.GetBounds();
-            if (bounds == null)
-            {
-                Serilog.Log.Warning("DisplayMapItems - The GPX has no bounds, no thumbnail created");
-                return null;
-            }
-
-            int? widthPixels = Platform.CurrentActivity?.Resources?.DisplayMetrics?.WidthPixels;
-            if (widthPixels != null)
-            {
-                Fragment_map.MapControl?.Map.Navigator.SetViewport(new Viewport() { Width = widthPixels.Value, Height = ThumbnailViewportHeight });
-            }
+            map.Navigator.SetSize(GetThumbnailWidthPixels(), ThumbnailViewportHeight);
 
             var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
             var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
             (minX, maxX) = ExpandToMinimumExtent(minX, maxX);
             (minY, maxY) = ExpandToMinimumExtent(minY, maxY);
 
-            Fragment_map.MapControl?.Map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
-            Fragment_map.MapControl?.Map.Navigator.RotateTo(0.0);
+            map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
 
-            //Wait for the tiles
-            await WaitForLayersAsync(Fragment_map.Map);
+            //A map of its own has not loaded the images of the symbols (the arrows and the end markers) yet
+            await map.RenderService.ImageSourceCache.FetchAllImageDataAsync(Mapsui.Styles.Image.SourceToSourceId);
+
+            //The tiles. The tile server can be slow or not reachable, so how long to wait is limited
+            try
+            {
+                await map.RefreshDataAsync().WaitAsync(LayerBusyTimeout);
+            }
+            catch (TimeoutException)
+            {
+                Serilog.Log.Warning("DisplayMapItems - Not all tiles arrived in time for the thumbnail");
+            }
+
+            await WaitForLayersAsync(map);
 
             var renderer = new MapRenderer();
-            using var bitmap = renderer.RenderToBitmapStream(Fragment_map.Map);
+            using var bitmap = renderer.RenderToBitmapStream(map);
             bitmap.Position = 0;
 
             return Convert.ToBase64String(bitmap.ToArray());
+        }
+
+        /// <summary>
+        /// The width of the screen in pixels, which is the width of a thumbnail.
+        /// </summary>
+        private static int GetThumbnailWidthPixels()
+        {
+            Android.Content.Res.Resources? resources = Platform.CurrentActivity?.Resources ?? Android.App.Application.Context.Resources;
+
+            return resources?.DisplayMetrics?.WidthPixels ?? DefaultThumbnailWidthPixels;
         }
 
         private static (double Min, double Max) ExpandToMinimumExtent(double min, double max)
