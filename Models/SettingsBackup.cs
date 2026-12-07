@@ -1,0 +1,52 @@
+﻿namespace hajk.Models
+{
+    /// <summary>
+    /// The preferences in a backup, saved as a JSON file. The property names are the names in the file.
+    /// The names of the preferences themselves (the keys in the preference store) are not the same, see <c>Backup</c> and <c>Fragment_restore</c>.
+    /// </summary>
+    public sealed class SettingsBackup
+    {
+        /// <summary>
+        /// The version of the file layout. Raise it when a property is renamed or changes meaning: a file with another
+        /// version is not restored, as the settings that are not in it would be restored as 0 or false.
+        /// </summary>
+        public const int CurrentFormat = 1;
+
+        /// <summary>0 in a file that has no format, as the files made before the format was added</summary>
+        public int Format { get; set; }
+
+        //What to include in a backup
+        public bool BackupPreferences { get; set; }
+        public bool BackupRouteTrackData { get; set; }
+        public bool BackupPoiData { get; set; }
+        public bool BackupMapTiles { get; set; }
+        public bool BackupElevationData { get; set; }
+        public int KeepBackupCount { get; set; }
+        public bool EnableBackupAtStartup { get; set; }
+
+        //Map
+        public bool DrawPoiOnGui { get; set; }
+        public bool DrawTracksOnGui { get; set; }
+        public bool DrawTrackOnGui { get; set; }
+        public bool MapLockNorth { get; set; }
+        public string? TileBrowseSource { get; set; }
+        public string? CustomServerUrl { get; set; }
+        public string? CustomToken { get; set; }
+        public string? MapboxToken { get; set; }
+        public string? StadiaToken { get; set; }
+        public string? ThunderforestToken { get; set; }
+        public long MapScale { get; set; }
+        public string? MapUtmZone { get; set; }
+
+        //Track recording and off-route warning
+        public int TrackRecordingIntervalSeconds { get; set; }
+        public bool EnableOffRouteWarning { get; set; }
+        public int OffRouteCheckIntervalSeconds { get; set; }
+        public int OffTrackDistanceWarningMeters { get; set; }
+        public int OffTrackRouteSnoozeMinutes { get; set; }
+
+        //GPX routes and tracks sorting
+        public int GpxSortingChoice { get; set; }
+        public int GpxSortingOrder { get; set; }
+    }
+}

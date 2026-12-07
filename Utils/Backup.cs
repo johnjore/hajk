@@ -37,7 +37,7 @@ namespace hajk
         [
             new(PreferencesKey, () => "Preferences", "Preferences...", "Done with Preferences", "Could not backup Preferences", BackupPreferences),
             new(RouteTrackDataKey, () => $"Route/Track Data ({FileSizeBytes(LiveDataPath(Fragment_Preferences.RouteDB)) / BytesPerMB} MB)", "Route & track data...", "Done with route & track data", "Could not backup Route & Track data", BackupRouteTrackData),
-            new(PoiDataKey, () => $"POI Data ({FileSizeBytes(LiveDataPath(Fragment_Preferences.POIDB)) / BytesPerKB} KB)", "POI Data...", "Done with POI Data", "Could not backup POI Data", BackupPOIData),
+            new(PoiDataKey, () => $"POI Data ({FileSizeBytes(LiveDataPath(Fragment_Preferences.POIDB)) / BytesPerKB} KB)", "POI Data...", "Done with POI Data", "Could not backup POI Data", BackupPoiData),
             new(MapTilesKey, () => $"Map Tiles ({Utils.Misc.DirectorySizeBytes(new DirectoryInfo(Fragment_Preferences.MapFolder)) / BytesPerMB} MB)", "Map Tiles...", "Done with map tiles", "Could not backup map tiles", BackupMapTiles),
             new(ElevationDataKey, () => $"Elevation Data ({Utils.Misc.DirectorySizeBytes(new DirectoryInfo(GetGeoTiffFolder())) / BytesPerMB} MB)", "Elevation data...", "Done with elevation data", "Failed to backup Elevation data", BackupElevationData),
         ];
@@ -258,46 +258,48 @@ namespace hajk
             try
             {
                 Serilog.Log.Information("Backup - Preferences");
-                var prefSettings = new Models.DefaultPrefSettings.DefaultPrefSettings
+                var settings = new Models.SettingsBackup
                 {
-                    //RecordingTrack and TrackLocation are not saved: there is no need to restore them
-                    DrawPOIOnGui = Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b),
-                    freq_s_OffRoute = GetInt("freq_s_OffRoute", Fragment_Preferences.freq_OffRoute_s),
-                    EnableOffRouteWarning = Preferences.Get("EnableOffRouteWarning", Fragment_Preferences.EnableOffRouteWarning),
-                    OffTrackDistanceWarning_m = GetInt("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m),
-                    OffTrackRouteSnooze_m = GetInt("OffTrackRouteSnooze_m", Fragment_Preferences.OffRouteSnooze_m),
+                    Format = Models.SettingsBackup.CurrentFormat,
 
+                    //What to include in a backup
+                    BackupPreferences = Preferences.Get(PreferencesKey, true),
+                    BackupRouteTrackData = Preferences.Get(RouteTrackDataKey, true),
+                    BackupPoiData = Preferences.Get(PoiDataKey, true),
+                    BackupMapTiles = Preferences.Get(MapTilesKey, true),
+                    BackupElevationData = Preferences.Get(ElevationDataKey, true),
+                    KeepBackupCount = GetInt("KeepNBackups", Fragment_Preferences.KeepNBackups),
+                    EnableBackupAtStartup = Preferences.Get("EnableBackupAtStartup", Fragment_Preferences.EnableBackupAtStartup),
+
+                    //Map
+                    DrawPoiOnGui = Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b),
                     DrawTracksOnGui = Preferences.Get("DrawTracksOnGui", Fragment_Preferences.DrawTracksOnGui_b),
                     DrawTrackOnGui = Preferences.Get("DrawTrackOnGui", Fragment_Preferences.DrawTrackOnGui_b),
-                    freq = GetInt("freq", Fragment_Preferences.freq_s),
                     MapLockNorth = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b),
-                    OSM_Browse_Source = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource),
-                    CustomServerURL = Preferences.Get("CustomServerURL", ""),
+                    TileBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource),
+                    CustomServerUrl = Preferences.Get("CustomServerURL", ""),
                     CustomToken = Preferences.Get("CustomToken", ""),
                     MapboxToken = Preferences.Get("MapboxToken", ""),
                     StadiaToken = Preferences.Get("StadiaToken", ""),
                     ThunderforestToken = Preferences.Get("ThunderforestToken", ""),
+                    MapScale = Preferences.Get("mapScale", Fragment_Preferences.DefaultMapScale),
+                    MapUtmZone = Preferences.Get("mapUTMZone", Fragment_Preferences.DefaultUTMZone),
 
-                    mapScale = Preferences.Get("mapScale", Fragment_Preferences.DefaultMapScale),
-                    mapUTMZone = Preferences.Get("mapUTMZone", Fragment_Preferences.DefaultUTMZone),
-
-                    //Backup Settings
-                    BackupPreferences = Preferences.Get(PreferencesKey, true),
-                    BackupRouteTrackData = Preferences.Get(RouteTrackDataKey, true),
-                    BackupPOIData = Preferences.Get(PoiDataKey, true),
-                    BackupMapTiles = Preferences.Get(MapTilesKey, true),
-                    BackupElevationData = Preferences.Get(ElevationDataKey, true),
-                    KeepNBackups = GetInt("KeepNBackups", Fragment_Preferences.KeepNBackups),
-                    EnableBackupAtStartup = Preferences.Get("EnableBackupAtStartup", Fragment_Preferences.EnableBackupAtStartup),
+                    //Track recording and off-route warning. RecordingTrack and TrackLocation are not saved: there is no need to restore them
+                    TrackRecordingIntervalSeconds = GetInt("freq", Fragment_Preferences.freq_s),
+                    EnableOffRouteWarning = Preferences.Get("EnableOffRouteWarning", Fragment_Preferences.EnableOffRouteWarning),
+                    OffRouteCheckIntervalSeconds = GetInt("freq_s_OffRoute", Fragment_Preferences.freq_OffRoute_s),
+                    OffTrackDistanceWarningMeters = GetInt("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m),
+                    OffTrackRouteSnoozeMinutes = GetInt("OffTrackRouteSnooze_m", Fragment_Preferences.OffRouteSnooze_m),
 
                     //GPX Routes / Track Sorting Preferences
-                    GPXSortingChoice = Preferences.Get(GpxData.SortingChoiceKey, Fragment_Preferences.GPXSortingChoice),
-                    GPXSortingOrder = Preferences.Get(GpxData.SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder),
+                    GpxSortingChoice = Preferences.Get(GpxData.SortingChoiceKey, Fragment_Preferences.GPXSortingChoice),
+                    GpxSortingOrder = Preferences.Get(GpxData.SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder),
                 };
 
                 //The restore sets the same switch before it reads the file
                 AppContext.SetSwitch("System.Reflection.NullabilityInfoContext.IsSupported", true);
-                File.WriteAllText(Path.Combine(backupFolder, Fragment_Preferences.SavedSettings), JsonSerializer.Serialize(prefSettings));
+                File.WriteAllText(Path.Combine(backupFolder, Fragment_Preferences.SavedSettings), JsonSerializer.Serialize(settings));
             }
             catch (Exception ex)
             {
@@ -311,7 +313,7 @@ namespace hajk
 
         private static bool BackupRouteTrackData(string backupFolder) => BackupDatabase("Route & Track Data", Fragment_Preferences.RouteDB, backupFolder);
 
-        private static bool BackupPOIData(string backupFolder) => BackupDatabase("POI Data", Fragment_Preferences.POIDB, backupFolder);
+        private static bool BackupPoiData(string backupFolder) => BackupDatabase("POI Data", Fragment_Preferences.POIDB, backupFolder);
 
         private static bool BackupDatabase(string description, string databaseFileName, string backupFolder)
         {
