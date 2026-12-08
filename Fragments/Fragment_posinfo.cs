@@ -121,7 +121,7 @@ namespace hajk.Fragments
                     await PositionInfoPage.ShowRouteAsync(view, routeTrackId, cancellationToken);
                 }
             }
-            catch (OperationCanceledException)
+            catch (System.OperationCanceledException)
             {
                 //The panel was closed before it was filled
             }
