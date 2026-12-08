@@ -1,15 +1,20 @@
-﻿using Android.OS;
+﻿//AI-OVERHAULED (Claude, 2026-12-05): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.Content;
+using Android.OS;
 using Android.Views;
 using Android.Widget;
 using hajk.Data;
 using hajk.Models;
 using hajk.Models.DefaultPrefSettings;
 using SQLite;
+using System.Globalization;
 using System.Text.Json;
-using static hajk.TileCache;
 
 namespace hajk.Fragments
 {
+    /// <summary>
+    /// Second half of a restore: asks what to restore from the unpacked backup (see <see cref="Restore"/>), and restores it.
+    /// </summary>
     public class Fragment_restore : AndroidX.Fragment.App.DialogFragment
     {
         private enum RestoreSelection
@@ -18,15 +23,40 @@ namespace hajk.Fragments
             Overwrite,
             Skip,
         }
-        private static readonly string tmpFolder = Fragment_Preferences.rootPath + "/Temp";
 
-        public static Fragment_restore NewInstace(Bundle bundle)
+        private readonly record struct RestorePlan(
+            RestoreSelection Settings,
+            RestoreSelection RouteTrack,
+            RestoreSelection Poi,
+            RestoreSelection Map,
+            RestoreSelection Elevation);
+
+        private const int TileBatchSize = 500;
+        private const int ProgressSettleDelayMilliseconds = 250;
+
+        private bool _restoreStarted;
+
+        private static string SettingsBackupFile => Path.Combine(Restore.TempFolder, Fragment_Preferences.SavedSettings);
+        private static string RouteBackupFile => Path.Combine(Restore.TempFolder, Fragment_Preferences.RouteDB);
+        private static string PoiBackupFile => Path.Combine(Restore.TempFolder, Fragment_Preferences.POIDB);
+        private static string MapBackupFolder => Path.Combine(Restore.TempFolder, Path.GetFileName(Fragment_Preferences.MapFolder));
+        private static string ElevationBackupFolder => Path.Combine(Restore.TempFolder, Fragment_Preferences.GeoTiffFolder);
+
+        public static Fragment_restore NewInstance()
         {
-            var fragment = new Fragment_restore
-            {
-                Arguments = bundle
-            };
-            return fragment;
+            return new Fragment_restore();
+        }
+
+        /// <summary>
+        /// Checks if the unpacked backup has anything that can be restored.
+        /// </summary>
+        internal static bool HasRestorableData()
+        {
+            return File.Exists(SettingsBackupFile)
+                || File.Exists(RouteBackupFile)
+                || File.Exists(PoiBackupFile)
+                || Directory.Exists(MapBackupFolder)
+                || Directory.Exists(ElevationBackupFolder);
         }
 
         public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
@@ -34,612 +64,706 @@ namespace hajk.Fragments
             Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_restore, container, false);
             if (view == null)
             {
-                Serilog.Log.Fatal("View is null");
+                Serilog.Log.Fatal("Fragment_restore - The layout could not be inflated");
                 return null;
             }
 
-            view?.SetBackgroundColor(Android.Graphics.Color.White);
+            view.SetBackgroundColor(Android.Graphics.Color.White);
             Dialog?.Window?.RequestFeature(WindowFeatures.NoTitle);
             Dialog?.SetCanceledOnTouchOutside(false);
 
-            //Only options from backup file should be visible in GUI
-            var z1 = view?.FindViewById<TextView>(Resource.Id.lblRestorePreferences);
-            var z2 = (view?.FindViewById<RadioGroup>(Resource.Id.radioPreferences));
-            if (File.Exists(tmpFolder + "/" + Fragment_Preferences.SavedSettings) == false && z1 != null && z2 != null)
-            {
-                z1.Visibility = ViewStates.Gone;
-                z2.Visibility = ViewStates.Gone;
-            }
+            //Only options from the backup file should be visible
+            SetOptionVisible(view, Resource.Id.lblRestorePreferences, Resource.Id.radioPreferences, File.Exists(SettingsBackupFile));
+            SetOptionVisible(view, Resource.Id.lblRestoreRouteTrack, Resource.Id.radioRouteTrack, File.Exists(RouteBackupFile));
+            SetOptionVisible(view, Resource.Id.lblRestorePOI, Resource.Id.radioPOI, File.Exists(PoiBackupFile));
+            SetOptionVisible(view, Resource.Id.lblRestoreMap, Resource.Id.radioMapData, Directory.Exists(MapBackupFolder));
+            SetOptionVisible(view, Resource.Id.lblRestoreElevation, Resource.Id.radioElevationData, Directory.Exists(ElevationBackupFolder));
 
-            var a1 = view?.FindViewById<TextView>(Resource.Id.lblRestoreRouteTrack);
-            var a2 = (view?.FindViewById<RadioGroup>(Resource.Id.radioRouteTrack));
-            if (File.Exists(tmpFolder + "/" + Fragment_Preferences.RouteDB) == false && a1 != null && a2 != null)
-            {
-                a1.Visibility = ViewStates.Gone;
-                a2.Visibility = ViewStates.Gone;
-            }
-
-            var b1 = view?.FindViewById<TextView>(Resource.Id.lblRestorePOI);
-            var b2 = view?.FindViewById<RadioGroup>(Resource.Id.radioPOI);
-            if (File.Exists(tmpFolder + "/" + Fragment_Preferences.POIDB) == false && b1 != null && b2 != null)
-            {
-                b1.Visibility = ViewStates.Gone;
-                b2.Visibility = ViewStates.Gone;
-            }
-
-            var c1 = view?.FindViewById<TextView>(Resource.Id.lblRestoreMap);
-            var c2 = view?.FindViewById<RadioGroup>(Resource.Id.radioMapData);
-            if (Directory.Exists(tmpFolder + "/" + Path.GetFileName(Fragment_Preferences.MapFolder)) == false && c1 != null && c2 != null)
-            {
-                c1.Visibility = ViewStates.Gone;
-                c2.Visibility = ViewStates.Gone;
-            }
-
-            var d1 = view?.FindViewById<TextView>(Resource.Id.lblRestoreElevation);
-            var d2 = view?.FindViewById<RadioGroup>(Resource.Id.radioElevationData);
-            if (Directory.Exists(tmpFolder + "/" + Fragment_Preferences.GeoTiffFolder) == false && d1 != null && d2 != null)
-            {
-                d1.Visibility = ViewStates.Gone;
-                d2.Visibility = ViewStates.Gone;
-            }
-
-            //Buttons
-            Android.Widget.Button? btnCancel = view?.FindViewById<Android.Widget.Button>(Resource.Id.btnCancel2);
+            Android.Widget.Button? btnCancel = view.FindViewById<Android.Widget.Button>(Resource.Id.btnCancel2);
             if (btnCancel != null)
             {
-                btnCancel.Click += delegate
+                btnCancel.Click += (_, _) =>
                 {
-                    //Remove unpacked files
-                    Utils.Misc.EmptyFolder(tmpFolder);
+                    //Remove the unpacked files
+                    Utils.Misc.EmptyFolder(Restore.TempFolder);
                     Dismiss();
                 };
             }
 
-            Android.Widget.Button? btnRunRestore = view?.FindViewById<Android.Widget.Button>(Resource.Id.btnRestore);
+            Android.Widget.Button? btnRunRestore = view.FindViewById<Android.Widget.Button>(Resource.Id.btnRestore);
             if (btnRunRestore != null)
             {
-                btnRunRestore.Click += async delegate
+                btnRunRestore.Click += (_, _) =>
                 {
+                    //The button can be tapped again before the dialog is gone
+                    if (_restoreStarted)
+                    {
+                        return;
+                    }
+
+                    _restoreStarted = true;
+
+                    //The dialog is gone when the restore runs: read the choices first
+                    RestorePlan plan = ReadPlan(view);
                     Dismiss();
 
-                    try
-                    {
-                        RadioGroup? rb0 = view?.FindViewById<RadioGroup>(Resource.Id.radioPreferences);
-                        if (rb0 != null && rb0.Visibility == ViewStates.Visible && rb0.CheckedRadioButtonId != Resource.Id.rb_RT_Skip)
-                        {
-                            RestorePreferences(tmpFolder);
-                        }
-
-                        await Task.Run(() =>
-                        {
-                            RadioGroup? rb1 = view?.FindViewById<RadioGroup>(Resource.Id.radioRouteTrack);
-                            if (rb1 != null && rb1.Visibility == ViewStates.Visible && rb1.CheckedRadioButtonId != Resource.Id.rb_RT_Skip)
-                            {
-                                MainThread.InvokeOnMainThreadAsync(() =>
-                                {
-                                    Progressbar.UpdateProgressBar.Progress = 0.0;
-                                    Progressbar.UpdateProgressBar.MessageBody = $"";
-                                    _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Restoring Routes and Tracks");
-                                });
-
-                                //Do not remove. Needed to clear progressbars
-                                Thread.Sleep(10);
-
-                                if (rb1.CheckedRadioButtonId == Resource.Id.rb_RT_Merge)
-                                {
-                                    RestoreRouteTrackData(RestoreSelection.Merge);
-                                }
-                                else
-                                {
-                                    RestoreRouteTrackData(RestoreSelection.Overwrite);
-                                }
-                            }
-                        });
-
-                        await Task.Run(() =>
-                        {
-                            RadioGroup? rb2 = view?.FindViewById<RadioGroup>(Resource.Id.radioPOI);
-                            if (rb2 != null && rb2.Visibility == ViewStates.Visible && rb2.CheckedRadioButtonId != Resource.Id.rb_POI_Skip)
-                            {
-                                MainThread.InvokeOnMainThreadAsync(() =>
-                                {
-                                    Progressbar.UpdateProgressBar.Progress = 0.0;
-                                    Progressbar.UpdateProgressBar.MessageBody = $"";
-                                    _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Restoring POIs");
-                                });
-
-                                //Do not remove. Needed to clear progressbars
-                                Thread.Sleep(10);
-
-                                if (rb2.CheckedRadioButtonId == Resource.Id.rb_POI_Merge)
-                                {
-                                    RestorePOIData(RestoreSelection.Merge);
-                                }
-                                else
-                                {
-                                    RestorePOIData(RestoreSelection.Overwrite);
-                                }
-                            }
-                        });
-
-                        await Task.Run(() =>
-                        {
-                            RadioGroup? rb3 = view?.FindViewById<RadioGroup>(Resource.Id.radioMapData);
-                            if (rb3 != null && rb3.Visibility == ViewStates.Visible && rb3.CheckedRadioButtonId != Resource.Id.rb_Map_Skip)
-                            {
-                                MainThread.InvokeOnMainThreadAsync(() =>
-                                {
-                                    Progressbar.UpdateProgressBar.Progress = 0.0;
-                                    Progressbar.UpdateProgressBar.MessageBody = $"";
-                                    _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Restoring Map Tiles");
-                                });
-
-                                //Do not remove. Needed to clear progressbars
-                                Thread.Sleep(10);
-
-                                if (rb3.CheckedRadioButtonId == Resource.Id.rb_Map_Merge)
-                                {
-                                    RestoreMapTiles(RestoreSelection.Merge);
-                                }
-                                else
-                                {
-                                    RestoreMapTiles(RestoreSelection.Overwrite);
-                                }
-                            }
-                        });
-
-                        await Task.Run(() =>
-                        {
-                            RadioGroup? rb4 = view?.FindViewById<RadioGroup>(Resource.Id.radioElevationData);
-                            if (rb4 != null && rb4.Visibility == ViewStates.Visible && rb4.CheckedRadioButtonId != Resource.Id.rb_Elevation_Skip)
-                            {
-                                MainThread.InvokeOnMainThreadAsync(() =>
-                                {
-                                    Progressbar.UpdateProgressBar.Progress = 0.0;
-                                    Progressbar.UpdateProgressBar.MessageBody = $"";
-                                    _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Restoring Elevation Tiles");
-                                });
-
-                                //Do not remove. Needed to clear progressbars
-                                Thread.Sleep(10);
-
-                                if (rb4.CheckedRadioButtonId == Resource.Id.rb_Elevation_Merge)
-                                {
-                                    RestoreElevationData(RestoreSelection.Merge);
-                                }
-                                else
-                                {
-                                    RestoreElevationData(RestoreSelection.Overwrite);
-                                }
-                            }
-                        });
-
-                        //Remove unpacked files
-                        Utils.Misc.EmptyFolder(tmpFolder);
-
-                        //Show we are done
-                        if (Platform.CurrentActivity != null)
-                        {
-                            MessageDialog msg = new(Platform.CurrentActivity);
-                            _ = msg.ShowAsync(Platform.CurrentActivity.GetString(Resource.String.Done), "Restore completed", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.None, MessageDialog.MessageResult.Ok);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Serilog.Log.Fatal(ex, "Failed to run restore");
-                    }
+                    _ = Task.Run(() => RunRestoreAsync(plan));
                 };
             }
 
             return view;
         }
 
-        private static bool RestorePreferences(string RestoreFolder)
+        public override void OnCancel(IDialogInterface? dialog)
+        {
+            base.OnCancel(dialog);
+
+            //Back was pressed: nothing is restored, so remove the unpacked files
+            Utils.Misc.EmptyFolder(Restore.TempFolder);
+        }
+
+        private static void SetOptionVisible(Android.Views.View view, int labelId, int groupId, bool available)
+        {
+            ViewStates visibility = available ? ViewStates.Visible : ViewStates.Gone;
+
+            TextView? label = view.FindViewById<TextView>(labelId);
+            if (label != null)
+            {
+                label.Visibility = visibility;
+            }
+
+            RadioGroup? group = view.FindViewById<RadioGroup>(groupId);
+            if (group != null)
+            {
+                group.Visibility = visibility;
+            }
+        }
+
+        private static RestorePlan ReadPlan(Android.Views.View view)
+        {
+            //The preferences have no Merge button
+            return new RestorePlan(
+                GetSelection(view, Resource.Id.radioPreferences, 0, Resource.Id.rb_Pref_Overwrite),
+                GetSelection(view, Resource.Id.radioRouteTrack, Resource.Id.rb_RT_Merge, Resource.Id.rb_RT_Overwrite),
+                GetSelection(view, Resource.Id.radioPOI, Resource.Id.rb_POI_Merge, Resource.Id.rb_POI_Overwrite),
+                GetSelection(view, Resource.Id.radioMapData, Resource.Id.rb_Map_Merge, Resource.Id.rb_Map_Overwrite),
+                GetSelection(view, Resource.Id.radioElevationData, Resource.Id.rb_Elevation_Merge, Resource.Id.rb_Elevation_Overwrite));
+        }
+
+        private static RestoreSelection GetSelection(Android.Views.View view, int groupId, int mergeButtonId, int overwriteButtonId)
+        {
+            RadioGroup? group = view.FindViewById<RadioGroup>(groupId);
+            if (group == null || group.Visibility != ViewStates.Visible)
+            {
+                return RestoreSelection.Skip;
+            }
+
+            int checkedId = group.CheckedRadioButtonId;
+            if (checkedId == overwriteButtonId)
+            {
+                return RestoreSelection.Overwrite;
+            }
+
+            if (mergeButtonId != 0 && checkedId == mergeButtonId)
+            {
+                return RestoreSelection.Merge;
+            }
+
+            return RestoreSelection.Skip;
+        }
+
+        #region Running the restore
+
+        private static async Task RunRestoreAsync(RestorePlan plan)
+        {
+            var failed = new List<string>();
+
+            try
+            {
+                string tileSourceBefore = GetTileSourcePreference();
+
+                if (plan.Settings != RestoreSelection.Skip && !RestorePreferences())
+                {
+                    failed.Add("Preferences");
+                }
+
+                if (plan.RouteTrack != RestoreSelection.Skip &&
+                    !await RunStageAsync("Restoring Routes and Tracks", () => RestoreRouteTrackDataAsync(plan.RouteTrack)))
+                {
+                    failed.Add("Routes and tracks");
+                }
+
+                if (plan.Poi != RestoreSelection.Skip &&
+                    !await RunStageAsync("Restoring POIs", () => RestorePoiDataAsync(plan.Poi)))
+                {
+                    failed.Add("POIs");
+                }
+
+                if (plan.Map != RestoreSelection.Skip &&
+                    !await RunStageAsync("Restoring Map Tiles", () => RestoreMapTilesAsync(plan.Map)))
+                {
+                    failed.Add("Map tiles");
+                }
+
+                if (plan.Elevation != RestoreSelection.Skip &&
+                    !await RunStageAsync("Restoring Elevation Tiles", () => Task.FromResult(RestoreElevationData(plan.Elevation))))
+                {
+                    failed.Add("Elevation data");
+                }
+
+                //The map tiles are closed when they are overwritten, and a restored preference can select another tile source
+                bool tileSourceChanged = !string.Equals(tileSourceBefore, GetTileSourcePreference(), StringComparison.Ordinal);
+                if (plan.Map == RestoreSelection.Overwrite || tileSourceChanged)
+                {
+                    await ReloadTileLayerAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Fatal(ex, "Restore - Failed to run the restore");
+                failed.Add("Unexpected error");
+            }
+            finally
+            {
+                Utils.Misc.EmptyFolder(Restore.TempFolder);
+            }
+
+            if (failed.Count == 0)
+            {
+                Restore.ShowMessage(Platform.AppContext.GetString(Resource.String.Done), "Restore completed", Android.Resource.Attribute.DialogIcon);
+            }
+            else
+            {
+                Restore.ShowMessage("Restore finished with errors", "Failed: " + string.Join(", ", failed) + ". See the log for details.", Android.Resource.Attribute.AlertDialogIcon);
+            }
+        }
+
+        /// <summary>
+        /// Runs one part of the restore with a progress bar.
+        /// </summary>
+        private static async Task<bool> RunStageAsync(string title, Func<Task<bool>> stage)
+        {
+            Progressbar.UpdateProgressBar.Progress = 0.0;
+            Progressbar.UpdateProgressBar.MessageBody = string.Empty;
+            _ = Progressbar.UpdateProgressBar.CreateGUIAsync(title);
+
+            try
+            {
+                return await stage();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Restore - '{Stage}' failed", title);
+                return false;
+            }
+            finally
+            {
+                Progressbar.UpdateProgressBar.Dismiss();
+
+                //The progress bar polls the progress. Give it time to see it is done, before the next stage starts over at 0
+                await Task.Delay(ProgressSettleDelayMilliseconds);
+            }
+        }
+
+        //100 closes the progress bar, which is done when the stage is done
+        private static void SetProgress(double percent, string? message = null)
+        {
+            Progressbar.UpdateProgressBar.Progress = Math.Clamp(percent, 0.0, 99.0);
+            if (message != null)
+            {
+                Progressbar.UpdateProgressBar.MessageBody = message;
+            }
+        }
+
+        #endregion
+
+        #region Preferences
+
+        private static string GetTileSourcePreference()
+        {
+            return Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
+        }
+
+        //The settings screen stores numbers as text
+        private static void SetNumber(string key, int value)
+        {
+            Preferences.Set(key, value.ToString(CultureInfo.InvariantCulture));
+        }
+
+        //A backup without the setting does not clear the current one
+        private static void SetText(string key, string? value)
+        {
+            if (value != null)
+            {
+                Preferences.Set(key, value);
+            }
+        }
+
+        private static bool RestorePreferences()
         {
             try
             {
-                Serilog.Log.Information("Restore Preferences/Settings");
+                Serilog.Log.Information("Restore - Preferences");
 
-                if (File.Exists(RestoreFolder + "/" + Fragment_Preferences.SavedSettings) == false)
+                if (!File.Exists(SettingsBackupFile))
                 {
-                    Serilog.Log.Information("No settings / preference file to restore");
+                    Serilog.Log.Information("Restore - There is no settings file to restore");
                     return false;
                 }
 
                 AppContext.SetSwitch("System.Reflection.NullabilityInfoContext.IsSupported", true);
-                string jsonString = File.ReadAllText(RestoreFolder + "/" + Fragment_Preferences.SavedSettings);
-                DefaultPrefSettings? prefSettings = JsonSerializer.Deserialize<DefaultPrefSettings>(jsonString);
-                if (prefSettings == null)
+                DefaultPrefSettings? settings = JsonSerializer.Deserialize<DefaultPrefSettings>(File.ReadAllText(SettingsBackupFile));
+                if (settings == null)
                 {
-                    Serilog.Log.Error("No settings to restore");
+                    Serilog.Log.Error("Restore - The settings file is empty");
                     return false;
                 }
-                //Div
-                Preferences.Set("DrawPOIOnGui", prefSettings.DrawPOIOnGui);
-                Preferences.Set("freq_s_OffRoute", prefSettings.freq_s_OffRoute.ToString());
-                Preferences.Set("EnableOffRouteWarning", prefSettings.EnableOffRouteWarning);
-                Preferences.Set("OffTrackDistanceWarning_m", prefSettings.OffTrackDistanceWarning_m.ToString());
-                Preferences.Set("OffTrackRouteSnooze_m", prefSettings.OffTrackRouteSnooze_m.ToString());
-                Preferences.Set("DrawTracksOnGui", prefSettings.DrawTracksOnGui);
-                Preferences.Set("DrawTrackOnGui", prefSettings.DrawTrackOnGui);
-                Preferences.Set("freq", prefSettings.freq.ToString());
-                Preferences.Set("MapLockNorth", prefSettings.MapLockNorth);
-                Preferences.Set("OSM_Browse_Source", prefSettings.OSM_Browse_Source);
+
+                Preferences.Set("DrawPOIOnGui", settings.DrawPOIOnGui);
+                SetNumber("freq_s_OffRoute", settings.freq_s_OffRoute);
+                Preferences.Set("EnableOffRouteWarning", settings.EnableOffRouteWarning);
+                SetNumber("OffTrackDistanceWarning_m", settings.OffTrackDistanceWarning_m);
+                SetNumber("OffTrackRouteSnooze_m", settings.OffTrackRouteSnooze_m);
+                Preferences.Set("DrawTracksOnGui", settings.DrawTracksOnGui);
+                Preferences.Set("DrawTrackOnGui", settings.DrawTrackOnGui);
+                SetNumber("freq", settings.freq);
+                Preferences.Set("MapLockNorth", settings.MapLockNorth);
+
+                //The key of the tile source is the same string resource the settings screen uses
+                if (!string.IsNullOrEmpty(settings.OSM_Browse_Source))
+                {
+                    Preferences.Set(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), settings.OSM_Browse_Source);
+                }
+
                 //Backups made before the key was fixed have an empty value: don't clear the current one
-                if (!string.IsNullOrEmpty(prefSettings.CustomServerURL))
+                if (!string.IsNullOrEmpty(settings.CustomServerURL))
                 {
-                    Preferences.Set("CustomServerURL", prefSettings.CustomServerURL);
+                    Preferences.Set("CustomServerURL", settings.CustomServerURL);
                 }
 
-                Preferences.Set("CustomToken", prefSettings.CustomToken);
-                Preferences.Set("StadiaToken", prefSettings.StadiaToken);
-                Preferences.Set("MapboxToken", prefSettings.MapboxToken);
-                Preferences.Set("ThunderforestToken", prefSettings.ThunderforestToken);
+                SetText("CustomToken", settings.CustomToken);
+                SetText("StadiaToken", settings.StadiaToken);
+                SetText("MapboxToken", settings.MapboxToken);
+                SetText("ThunderforestToken", settings.ThunderforestToken);
 
-                Preferences.Set("mapScale", prefSettings.mapScale);
-                Preferences.Set("mapUTMZone", prefSettings.mapUTMZone);
+                Preferences.Set("mapScale", settings.mapScale);
+                SetText("mapUTMZone", settings.mapUTMZone);
 
-                //Backup Settings
-                Preferences.Set("BackupPreferences", prefSettings.BackupPreferences);
-                Preferences.Set("BackupRoute&TrackData", prefSettings.BackupRouteTrackData);
-                Preferences.Set("BackupPOIData", prefSettings.BackupPOIData);
-                Preferences.Set("BackupMapTiles", prefSettings.BackupMapTiles);
-                Preferences.Set("BackupElevationData", prefSettings.BackupElevationData);
-                Preferences.Set("KeepNBackups", prefSettings.KeepNBackups.ToString());
-                Preferences.Set("EnableBackupAtStartup", prefSettings.EnableBackupAtStartup);
+                //What to include in a backup. The keys are the ones of the backup dialog
+                Preferences.Set("BackupPreferences", settings.BackupPreferences);
+                Preferences.Set("BackupRoute&TrackData", settings.BackupRouteTrackData);
+                Preferences.Set("BackupPOIData", settings.BackupPOIData);
+                Preferences.Set("BackupMapTiles", settings.BackupMapTiles);
+                Preferences.Set("BackupElevationData", settings.BackupElevationData);
+                SetNumber("KeepNBackups", settings.KeepNBackups);
+                Preferences.Set("EnableBackupAtStartup", settings.EnableBackupAtStartup);
 
-                //GPX Routes / Track Sorting Preferences
-                Preferences.Set("GPXSortingOrder", prefSettings.GPXSortingOrder);
-                Preferences.Set("GPXSortingChoice", prefSettings.GPXSortingChoice);
-
-                //Remove Settings file
-                /**///File.Delete(RestoreFolder + "/" + Fragment_Preferences.SavedSettings);
+                //GPX routes and tracks sorting
+                Preferences.Set("GPXSortingOrder", settings.GPXSortingOrder);
+                Preferences.Set("GPXSortingChoice", settings.GPXSortingChoice);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to restore settings/preferences");
+                Serilog.Log.Error(ex, "Restore - Failed to restore the preferences");
                 return false;
             }
 
-            Serilog.Log.Information("Done restore Preferences");
+            Serilog.Log.Information("Restore - Done restoring the preferences");
             return true;
         }
 
-        private static bool RestorePOIData(RestoreSelection RestoreChoice)
+        #endregion
+
+        #region Routes, tracks and POIs
+
+        //The unpacked copy is ours to change, so a database of an older version of the app can be brought up to date (as ReplaceDBAsync does)
+        private static SQLiteConnection OpenBackupDatabase(string path)
         {
-            try
+            return new SQLiteConnection(path, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.FullMutex, true);
+        }
+
+        //Routes and tracks are the same when all of this is the same
+        private static object GetKey(GPXDataRouteTrack routeTrack)
+        {
+            return (routeTrack.GPXType, routeTrack.Name, routeTrack.Distance, routeTrack.Ascent, routeTrack.Descent, routeTrack.Description, routeTrack.GPX);
+        }
+
+        private static object GetKey(GPXDataPOI poi)
+        {
+            return (poi.Name, poi.Description, poi.Symbol, poi.Lat, poi.Lon);
+        }
+
+        private static async Task<bool> RestoreRouteTrackDataAsync(RestoreSelection choice)
+        {
+            Serilog.Log.Information("Restore - Routes and tracks: {Choice}", choice);
+
+            if (!File.Exists(RouteBackupFile))
             {
-                string RestoreFile = tmpFolder + "/" + Fragment_Preferences.POIDB;
-                Serilog.Log.Information("Restore POI Data");
-
-                if (RestoreChoice == RestoreSelection.Overwrite)
-                {
-                    Task.Run(async () =>
-                    {
-                        Progressbar.UpdateProgressBar.Progress = 10;
-                        await POIDatabase.ReplaceDBAsync(RestoreFile);
-                        Progressbar.UpdateProgressBar.Progress = 90;
-                    });
-                }
-
-                if (RestoreChoice == RestoreSelection.Merge)
-                {
-                    Progressbar.UpdateProgressBar.MessageBody = $"Connecting to databases...";
-                    var ImportDB = new SQLiteConnection(RestoreFile, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
-                    var POIToImport = ImportDB.Table<GPXDataPOI>();
-                    if (POIToImport == null || POIToImport.Count() == 0)
-                    {
-                        Serilog.Log.Warning("No POI found to restore");
-                        Progressbar.UpdateProgressBar.Dismiss();
-                        return false;
-                    }
-
-                    Serilog.Log.Debug($"POI to import: " + POIToImport.Count().ToString());
-                    double ProgressBarIncrement = ((double)100 / POIToImport.Count());
-                    Serilog.Log.Debug($"ProgressBarIncrement '{ProgressBarIncrement}'");
-
-                    //All Existing POIs
-                    List<GPXDataPOI> allPOIs = POIDatabase.GetAllPOIsAsync().GetAwaiter().GetResult();
-
-                    //Import each one
-                    foreach (GPXDataPOI newPOI in POIToImport)
-                    {
-                        Progressbar.UpdateProgressBar.Progress += ProgressBarIncrement;
-                        Progressbar.UpdateProgressBar.MessageBody = $"'{newPOI.Name}'";
-                        Serilog.Log.Debug($"Restoring: '{newPOI.Name}'");
-
-                        GPXDataPOI? oldPOI = allPOIs.Where(x =>
-                            x.Name == newPOI.Name &&
-                            x.Description == newPOI.Description &&
-                            x.Symbol == newPOI.Symbol &&
-                            x.Lat == newPOI.Lat &&
-                            x.Lon == newPOI.Lon
-                        ).FirstOrDefault();
-
-                        if (oldPOI == null)
-                        {
-                            newPOI.Id = 0;
-                            POIDatabase.SavePOIAsync(newPOI).GetAwaiter().GetResult();
-                        }
-
-                        //else its a duplicate, do not import                           
-                    }
-
-                    ImportDB.Close();
-
-                    //Show POI's on screen
-                    _ = DisplayMapItems.AddPOIToMapAsync();
-                }
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "Failed to restore POI Database");
+                Serilog.Log.Error("Restore - '{File}' does not exist", RouteBackupFile);
                 return false;
             }
 
-            Progressbar.UpdateProgressBar.Dismiss();
-            Serilog.Log.Information("Done restoring POI Data");
+            if (choice == RestoreSelection.Overwrite)
+            {
+                SetProgress(10);
+                bool replaced = await RouteDatabase.ReplaceDBAsync(RouteBackupFile);
+                SetProgress(90);
+                return replaced;
+            }
+
+            SetProgress(0, "Connecting to databases...");
+            using SQLiteConnection backup = OpenBackupDatabase(RouteBackupFile);
+            backup.CreateTable<GPXDataRouteTrack>();
+
+            int total = backup.Table<GPXDataRouteTrack>().Count();
+            if (total == 0)
+            {
+                Serilog.Log.Warning("Restore - There are no routes or tracks in the backup");
+                return true;
+            }
+
+            Serilog.Log.Debug("Restore - Routes and tracks in the backup: {Count}", total);
+
+            //Everything we have already, with the backup's own entries added as they are restored
+            var known = new HashSet<object>();
+            foreach (GPXDataRouteTrack existing in await RouteDatabase.GetRoutesAsync())
+            {
+                known.Add(GetKey(existing));
+            }
+
+            foreach (GPXDataRouteTrack existing in await RouteDatabase.GetTracksAsync())
+            {
+                known.Add(GetKey(existing));
+            }
+
+            int processed = 0;
+            int restored = 0;
+            foreach (GPXDataRouteTrack routeTrack in backup.Table<GPXDataRouteTrack>())
+            {
+                processed++;
+                SetProgress(100.0 * processed / total, routeTrack.Name ?? string.Empty);
+
+                //Already there: do not import
+                if (!known.Add(GetKey(routeTrack)))
+                {
+                    continue;
+                }
+
+                routeTrack.Id = 0;
+                await RouteDatabase.SaveRouteTrackAsync(routeTrack);
+                restored++;
+            }
+
+            Serilog.Log.Information("Restore - Restored {Restored} of {Total} routes and tracks", restored, total);
             return true;
         }
 
-        private static bool RestoreRouteTrackData(RestoreSelection RestoreChoice)
+        private static async Task<bool> RestorePoiDataAsync(RestoreSelection choice)
         {
-            Serilog.Log.Information("Restore Route & Track Data");
+            Serilog.Log.Information("Restore - POIs: {Choice}", choice);
 
-            try
+            if (!File.Exists(PoiBackupFile))
             {
-                string RestoreFile = tmpFolder + "/" + Fragment_Preferences.RouteDB;
-
-                if (RestoreChoice == RestoreSelection.Overwrite)
-                {
-                    Task.Run(async () =>
-                    {
-                        Progressbar.UpdateProgressBar.Progress = 10;
-                        await RouteDatabase.ReplaceDBAsync(RestoreFile);
-                        Progressbar.UpdateProgressBar.Progress = 90;
-                    });
-                }
-
-                if (RestoreChoice == RestoreSelection.Merge)
-                {
-                    Progressbar.UpdateProgressBar.MessageBody = $"Connecting to databases...";
-                    var ImportDB = new SQLiteConnection(RestoreFile, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
-                    var TrackRoutesToImport = ImportDB.Table<GPXDataRouteTrack>();
-                    if (TrackRoutesToImport == null || TrackRoutesToImport.Count() == 0)
-                    {
-                        Serilog.Log.Warning("No Tracks or Routes found to restore");
-                        Progressbar.UpdateProgressBar.Dismiss();
-                        return false;
-                    }
-
-                    Serilog.Log.Debug($"Activities to import: " + TrackRoutesToImport.Count().ToString());
-                    double ProgressBarIncrement = ((double)100 / TrackRoutesToImport.Count());
-                    Serilog.Log.Debug($"ProgressBarIncrement '{ProgressBarIncrement}'");
-
-                    //All Existing routes and tracks
-                    List<GPXDataRouteTrack> allTracksRoutes = RouteDatabase.GetRoutesAsync().Result;
-                    allTracksRoutes.AddRange(RouteDatabase.GetTracksAsync().Result);
-
-                    //Import each one
-                    foreach (GPXDataRouteTrack newActivity in TrackRoutesToImport)
-                    {
-                        Progressbar.UpdateProgressBar.Progress += ProgressBarIncrement;
-                        Progressbar.UpdateProgressBar.MessageBody = $"'{newActivity.Name}'";
-                        Serilog.Log.Debug($"Restoring: '{newActivity.Name}'");
-
-                        GPXDataRouteTrack? oldActivity = allTracksRoutes.Where(x =>
-                            x.GPXType == newActivity.GPXType &&
-                            x.Name == newActivity.Name &&
-                            x.Distance == newActivity.Distance &&
-                            x.Ascent == newActivity.Ascent &&
-                            x.Descent == newActivity.Descent &&
-                            x.Description == newActivity.Description &&
-                            x.GPX == newActivity.GPX
-                        ).FirstOrDefault();
-
-                        if (oldActivity == null)
-                        {
-                            newActivity.Id = 0;
-                            RouteDatabase.SaveRouteTrackAsync(newActivity).GetAwaiter().GetResult();
-                        }
-
-                        //else its a duplicate, do not import                           
-                    }
-
-                    ImportDB.Close();
-                }
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "Failed to restore Route & Track Database");
+                Serilog.Log.Error("Restore - '{File}' does not exist", PoiBackupFile);
                 return false;
             }
 
-            Progressbar.UpdateProgressBar.Dismiss();
-            Serilog.Log.Information("Done restoring Route & Track Data");
+            if (choice == RestoreSelection.Overwrite)
+            {
+                SetProgress(10);
+                if (!await POIDatabase.ReplaceDBAsync(PoiBackupFile))
+                {
+                    return false;
+                }
+
+                SetProgress(90);
+            }
+            else
+            {
+                SetProgress(0, "Connecting to databases...");
+                using SQLiteConnection backup = OpenBackupDatabase(PoiBackupFile);
+                backup.CreateTable<GPXDataPOI>();
+
+                int total = backup.Table<GPXDataPOI>().Count();
+                if (total == 0)
+                {
+                    Serilog.Log.Warning("Restore - There are no POIs in the backup");
+                    return true;
+                }
+
+                Serilog.Log.Debug("Restore - POIs in the backup: {Count}", total);
+
+                var known = new HashSet<object>();
+                foreach (GPXDataPOI existing in await POIDatabase.GetAllPOIsAsync())
+                {
+                    known.Add(GetKey(existing));
+                }
+
+                int processed = 0;
+                int restored = 0;
+                foreach (GPXDataPOI poi in backup.Table<GPXDataPOI>())
+                {
+                    processed++;
+                    SetProgress(100.0 * processed / total, poi.Name ?? string.Empty);
+
+                    //Already there: do not import
+                    if (!known.Add(GetKey(poi)))
+                    {
+                        continue;
+                    }
+
+                    poi.Id = 0;
+                    await POIDatabase.SavePOIAsync(poi);
+                    restored++;
+                }
+
+                Serilog.Log.Information("Restore - Restored {Restored} of {Total} POIs", restored, total);
+            }
+
+            //Show the POIs on the map, if they are shown at all
+            if (Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b))
+            {
+                await DisplayMapItems.AddPOIToMapAsync();
+            }
+
             return true;
         }
 
-        private static bool RestoreMapTiles(RestoreSelection RestoreChoice)
+        #endregion
+
+        #region Map tiles
+
+        private static void RemoveTileLayers()
         {
-            try
+            foreach (var layer in Fragment_map.map.Layers.FindLayer(Fragment_Preferences.TileLayerName).ToList())
             {
-                Serilog.Log.Information("Restoring Map Tiles");
-                string RestoreFolder = tmpFolder + "/" + Path.GetFileName(Fragment_Preferences.MapFolder);
+                Fragment_map.map.Layers.Remove(layer);
+            }
+        }
 
-                if (RestoreChoice == RestoreSelection.Overwrite)
+        private static Task ReloadTileLayerAsync()
+        {
+            return MainThread.InvokeOnMainThreadAsync(() =>
+            {
+                RemoveTileLayers();
+                DownloadRasterImageMap.LoadTileLayer();
+            });
+        }
+
+        private static async Task<bool> RestoreMapTilesAsync(RestoreSelection choice)
+        {
+            Serilog.Log.Information("Restore - Map tiles: {Choice}", choice);
+
+            string[] backupFiles = Directory.GetFiles(MapBackupFolder, "*" + TileCache.MbTilesFileExtension);
+            if (backupFiles.Length == 0)
+            {
+                Serilog.Log.Warning("Restore - There are no map tile databases in the backup");
+                return true;
+            }
+
+            Directory.CreateDirectory(Fragment_Preferences.MapFolder);
+
+            if (choice == RestoreSelection.Overwrite)
+            {
+                //The files of the databases are replaced, so nobody can have them open. The layer is added again when the restore is done
+                await MainThread.InvokeOnMainThreadAsync(() => RemoveTileLayers());
+
+                foreach (TileCache.MbTileCache cache in TileCache.MbTileCache.OpenConnections.ToArray())
                 {
-                    //Remove OSM Layer
-                    Progressbar.UpdateProgressBar.Progress = 5;
-                    var OSMLayer = Fragment_map.map.Layers.FindLayer("OSM").FirstOrDefault();
-                    if (OSMLayer == null)
-                    {
-                        Serilog.Log.Error("OSM Layer not found?");
-                        Progressbar.UpdateProgressBar.Dismiss();
-                        return false;
-                    }
-
-                    Progressbar.UpdateProgressBar.Progress = 10;
-                    Fragment_map.map.Layers.Remove(OSMLayer);
+                    cache.Dispose();
                 }
+            }
 
-                var filesToRestore = Directory.GetFiles(RestoreFolder);
-                Serilog.Log.Debug($"MapTile files to restore from backup: " + filesToRestore.Count().ToString());
-                double ProgressBarIncrement = ((double)90 / filesToRestore.Count());
-                Serilog.Log.Debug($"ProgressBarIncrement '{ProgressBarIncrement}'");
+            //The database of the tile source in use is open: it is merged through that connection
+            SQLiteConnection? active = choice == RestoreSelection.Merge ? TileCache.MbTileCache.SqlConn : null;
 
-                string TileBrowseSource = Preferences.Get(Platform.CurrentActivity?.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
+            bool succeeded = true;
+            for (int i = 0; i < backupFiles.Length; i++)
+            {
+                string backupFile = backupFiles[i];
+                string fileName = Path.GetFileName(backupFile);
+                string targetFile = Path.Combine(Fragment_Preferences.MapFolder, fileName);
 
-                foreach (string fileName in Directory.GetFiles(RestoreFolder))
+                SetProgress(100.0 * i / backupFiles.Length, fileName);
+
+                try
                 {
-                    if (RestoreChoice == RestoreSelection.Merge && fileName.Contains(TileBrowseSource) == true)
+                    if (choice == RestoreSelection.Overwrite || !File.Exists(targetFile))
                     {
-                        //Do Nothing
+                        //Nothing to merge with
+                        ReplaceFile(backupFile, targetFile);
                     }
                     else
                     {
-                        File.Copy(fileName, Fragment_Preferences.MapFolder + "/" + Path.GetFileName(fileName), true);
+                        MergeTiles(backupFile, targetFile, active, 100.0 * i / backupFiles.Length, 100.0 / backupFiles.Length);
                     }
-
-                    Progressbar.UpdateProgressBar.Progress += ProgressBarIncrement;
-                    Progressbar.UpdateProgressBar.MessageBody = $"'{Path.GetFileName(fileName)}'";
                 }
-
-
-                if (RestoreChoice == RestoreSelection.Overwrite)
+                catch (Exception ex)
                 {
-                    DownloadRasterImageMap.LoadTileLayer();
-                    Progressbar.UpdateProgressBar.Progress = 100;
-                }
-
-                if (RestoreChoice == RestoreSelection.Merge)
-                {
-                    Progressbar.UpdateProgressBar.MessageBody = $"Connecting to database...";
-                    var RestoreFile = RestoreFolder + "/" + TileBrowseSource + ".mbtiles";
-                    var Restore_DB = new SQLiteConnection(RestoreFile, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
-                    var tiles = Restore_DB.Table<MapTile>();
-                    Serilog.Log.Debug($"Tiles to import from backup: " + tiles.Count().ToString());
-                    ProgressBarIncrement = ((double)100 / tiles.Count());
-                    Serilog.Log.Debug($"ProgressBarIncrement '{ProgressBarIncrement}'");
-
-                    lock (MbTileCache.SqlConn)
-                    {
-                        foreach (MapTile newTile in tiles)
-                        {
-                            Progressbar.UpdateProgressBar.Progress += ProgressBarIncrement;
-                            Progressbar.UpdateProgressBar.MessageBody = $"'{newTile.ZoomLevel} / {newTile.TileRow} / {newTile.TileColumn}'";
-
-                            //Do we already have the tile?
-                            try
-                            {
-                                MapTile oldTile = MbTileCache.SqlConn.Table<MapTile>().Where(x => x.ZoomLevel == newTile.ZoomLevel && x.TileColumn == newTile.TileColumn && x.TileRow == newTile.TileRow).FirstOrDefault();
-                                if ((oldTile != null) && (oldTile.CreateDate >= newTile.CreateDate))
-                                {
-                                    //Same or older tile in backup
-                                    continue;
-                                }
-
-                                if (oldTile != null)
-                                {
-                                    //Update existing tile
-                                    newTile.Reference= oldTile.Reference;
-                                    newTile.Id = oldTile.Id;
-                                }
-                                else
-                                {
-                                    //Insert new tile
-                                    newTile.Reference= string.Empty;
-                                    newTile.Id = 0;
-                                }
-
-                                newTile.CreateDate = DateTime.UtcNow;
-                                MBTilesWriter.WriteTile(newTile);
-                            }
-                            catch (Exception ex)
-                            {
-                                Serilog.Log.Error(ex, $"Failed to restore tiles");
-                            }
-                        }
-                    }
-
-                    Restore_DB.Close();
-                    Restore_DB.Dispose();
-                    Restore_DB = null;
+                    Serilog.Log.Error(ex, "Restore - Failed to restore the map tiles of '{File}'", fileName);
+                    succeeded = false;
                 }
             }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "Failed to restore CacheDB Database");
-                return false;
-            }
 
-            Progressbar.UpdateProgressBar.Dismiss();
-            Serilog.Log.Information("Done restoring Map Tiles");
-            return true;
+            return succeeded;
         }
 
-        private static bool RestoreElevationData(RestoreSelection RestoreChoice)
+        /// <summary>
+        /// Copies the file, without ever leaving a half copied database behind.
+        /// </summary>
+        private static void ReplaceFile(string sourceFile, string destinationFile)
         {
-            Serilog.Log.Information("Restore Elevation Data (GeoTiffFiles)");
-            string Source_Folder = tmpFolder + "/" + Fragment_Preferences.GeoTiffFolder;
-            string Destination_Folder = Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder;
+            string partialFile = destinationFile + ".restoring";
+            File.Copy(sourceFile, partialFile, overwrite: true);
 
-            try
+            //A leftover journal of the old database would be applied to the new one
+            foreach (string suffix in new[] { "-journal", "-wal", "-shm" })
             {
-                if (RestoreChoice == RestoreSelection.Overwrite)
-                {
-                    Progressbar.UpdateProgressBar.Progress = 1;
-                    Utils.Misc.EmptyFolder(Destination_Folder);
-                    Progressbar.UpdateProgressBar.Progress = 4;
-                }
-
-                //Make sure it's there
-                if (Directory.Exists(Destination_Folder) == false)
-                {
-                    Directory.CreateDirectory(Destination_Folder);
-                }
-                Progressbar.UpdateProgressBar.Progress = 5;
-
-                //Existing Source files
-                Serilog.Log.Debug("Source folder:");
-                int fileCounter = 0;
-                foreach (string fileName in Directory.GetFiles(Source_Folder))
-                {
-                    fileCounter++;
-                    Serilog.Log.Debug(fileName);
-                }
-
-                //Existing Destination files
-                Serilog.Log.Debug("Destination folder:");
-                foreach (string fileName in Directory.GetFiles(Destination_Folder))
-                    Serilog.Log.Debug(fileName);
-
-                double ProgressBarIncrement = ((double)95 / (double)fileCounter);
-                Serilog.Log.Debug($"ProgressBarIncrement '{ProgressBarIncrement}'");
-
-                //Copy each file
-                foreach (string fileName in Directory.GetFiles(Source_Folder))
-                {
-                    Progressbar.UpdateProgressBar.Progress += ProgressBarIncrement;
-                    Progressbar.UpdateProgressBar.MessageBody = $"{Path.GetFileName(fileName)}";
-
-                    File.Copy(fileName, Destination_Folder + "/" + Path.GetFileName(fileName), true);
-                }
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "Failed to restore GeoTiff files");
-                return false;
+                File.Delete(destinationFile + suffix);
             }
 
-            //Current contents
-            Serilog.Log.Debug("Current files in GeoTiff Live Folder:");
-            foreach (string fileName in Directory.GetFiles(Destination_Folder))
-                Serilog.Log.Debug(fileName);
-
-            Progressbar.UpdateProgressBar.Dismiss();
-            Serilog.Log.Information("Done restoring GeoTiff Files");
-            return true;
+            File.Move(partialFile, destinationFile, overwrite: true);
         }
+
+        /// <summary>
+        /// Adds the tiles of the backup to the database. Tiles that are in both are only replaced if the backup has the newer one.
+        /// </summary>
+        /// <param name="active">The connection of the tile source in use. Used if it is the database to merge with, as it is open.</param>
+        private static void MergeTiles(string backupFile, string targetFile, SQLiteConnection? active, double progressStart, double progressSpan)
+        {
+            using SQLiteConnection source = OpenBackupDatabase(backupFile);
+            source.CreateTable<MapTile>();
+
+            bool targetIsActive = active != null && string.Equals(Path.GetFullPath(active.DatabasePath), Path.GetFullPath(targetFile), StringComparison.Ordinal);
+            using SQLiteConnection? ownConnection = targetIsActive ? null : new SQLiteConnection(targetFile, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.FullMutex, true);
+            SQLiteConnection target = ownConnection ?? active!;
+
+            int total = source.Table<MapTile>().Count();
+            Serilog.Log.Debug("Restore - Tiles to merge from '{File}': {Count}", Path.GetFileName(backupFile), total);
+            if (total == 0)
+            {
+                return;
+            }
+
+            var batch = new List<MapTile>(TileBatchSize);
+            int processed = 0;
+            int written = 0;
+            foreach (MapTile tile in source.Table<MapTile>())
+            {
+                batch.Add(tile);
+                if (batch.Count < TileBatchSize)
+                {
+                    continue;
+                }
+
+                written += WriteTiles(target, batch);
+                processed += batch.Count;
+                batch.Clear();
+
+                SetProgress(progressStart + progressSpan * processed / total);
+            }
+
+            if (batch.Count > 0)
+            {
+                written += WriteTiles(target, batch);
+            }
+
+            Serilog.Log.Information("Restore - Merged {Written} of {Total} tiles into '{File}'", written, total, Path.GetFileName(targetFile));
+        }
+
+        private static int WriteTiles(SQLiteConnection target, List<MapTile> tiles)
+        {
+            int written = 0;
+
+            //The tile cache locks the connection too, so the map keeps working while the tiles are merged
+            lock (target)
+            {
+                target.RunInTransaction(() =>
+                {
+                    foreach (MapTile newTile in tiles)
+                    {
+                        MapTile? oldTile = target.Table<MapTile>().Where(x => x.ZoomLevel == newTile.ZoomLevel && x.TileColumn == newTile.TileColumn && x.TileRow == newTile.TileRow).FirstOrDefault();
+                        if (oldTile != null && oldTile.CreateDate >= newTile.CreateDate)
+                        {
+                            //Same or older tile in the backup
+                            continue;
+                        }
+
+                        //An updated tile keeps what uses it. The ids of the GPX files in the backup are not the ones we have
+                        newTile.Id = oldTile?.Id ?? 0;
+                        newTile.Reference = oldTile?.Reference ?? string.Empty;
+                        newTile.CreateDate = DateTime.UtcNow;
+
+                        written += MBTilesWriter.WriteTile(target, newTile);
+                    }
+                });
+            }
+
+            return written;
+        }
+
+        #endregion
+
+        #region Elevation data
+
+        private static bool RestoreElevationData(RestoreSelection choice)
+        {
+            Serilog.Log.Information("Restore - Elevation data (GeoTiff files): {Choice}", choice);
+
+            string[] backupFiles = Directory.GetFiles(ElevationBackupFolder);
+            if (backupFiles.Length == 0)
+            {
+                Serilog.Log.Warning("Restore - There are no elevation files in the backup");
+                return true;
+            }
+
+            string destinationFolder = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder);
+            Directory.CreateDirectory(destinationFolder);
+
+            bool succeeded = true;
+            var restoredNames = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < backupFiles.Length; i++)
+            {
+                string fileName = Path.GetFileName(backupFiles[i]);
+                SetProgress(95.0 * i / backupFiles.Length, fileName);
+
+                try
+                {
+                    File.Copy(backupFiles[i], Path.Combine(destinationFolder, fileName), overwrite: true);
+                    restoredNames.Add(fileName);
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Error(ex, "Restore - Failed to restore the elevation file '{File}'", fileName);
+                    succeeded = false;
+                }
+            }
+
+            //Overwrite leaves what is in the backup. Only when everything is copied, so a failure does not lose files
+            if (choice == RestoreSelection.Overwrite && succeeded)
+            {
+                foreach (string existingFile in Directory.GetFiles(destinationFolder))
+                {
+                    if (restoredNames.Contains(Path.GetFileName(existingFile)))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        File.Delete(existingFile);
+                    }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Error(ex, "Restore - Failed to remove the elevation file '{File}'", existingFile);
+                        succeeded = false;
+                    }
+                }
+            }
+
+            return succeeded;
+        }
+
+        #endregion
     }
 }

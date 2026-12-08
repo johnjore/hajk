@@ -1,141 +1,333 @@
-﻿using Android.Content;
+﻿//AI-OVERHAULED (Claude, 2026-12-05): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.Content;
 using Android.Provider;
 using AndroidX.Fragment.App;
 using hajk.Fragments;
-using SharpCompress.Common;
-using SharpCompress.Readers;
+using Microsoft.Win32.SafeHandles;
+using System.IO.Compression;
 
 namespace hajk
 {
-    internal class Restore
+    /// <summary>
+    /// First half of a restore: the user picks a backup file, it is unpacked to <see cref="TempFolder"/>, and the restore options
+    /// dialog (<see cref="Fragment_restore"/>) is shown. The dialog does the actual restore from the unpacked files.
+    /// </summary>
+    internal static class Restore
     {
-        internal static readonly string mimeValue = "application/zip";
+        private const string MimeType = "application/zip";
 
-        public static void ShowRestoreDialogAsync()
+        /// <summary>
+        /// The folder a backup is unpacked to. It is emptied before a backup is unpacked, and when the restore is done or cancelled.
+        /// </summary>
+        internal static readonly string TempFolder = Path.Combine(Fragment_Preferences.rootPath, "Temp");
+
+        /// <summary>
+        /// Lets the user pick a backup file, unpacks it and shows the restore options.
+        /// </summary>
+        public static void ShowRestoreDialog()
         {
-            SafServices.OnFileSelected = (uri) =>
+            Android.App.Activity? activity = Platform.CurrentActivity;
+            if (activity == null)
             {
-                Task.Run(async () =>
-                {
-                    await MainThread.InvokeOnMainThreadAsync(() =>
-                    {
-                        Progressbar.UpdateProgressBar.Progress = 0.0;
-                        Progressbar.UpdateProgressBar.MessageBody = $"";
-                        _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Unpacking archive");
-                    });
+                Serilog.Log.Error("Restore - There is no current activity to show the file picker on");
+                return;
+            }
 
-                    if (UnPackArchive(Platform.AppContext, uri, Fragment_Preferences.rootPath + "/Temp") == false)
-                    {
-                        Serilog.Log.Error("Failed to unpack archive file");
-                        return;
-                    }
-
-                    //GUI options for restore
-                    FragmentActivity? activity = (FragmentActivity?)Platform.CurrentActivity;
-                    FragmentTransaction? fragmentTransaction = activity?.SupportFragmentManager.BeginTransaction();
-                    Fragment? fragmentPrev = activity?.SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
-                    if (fragmentPrev != null)
-                    {
-                        fragmentTransaction?.Remove(fragmentPrev);
-                    }
-
-                    fragmentTransaction?.AddToBackStack(null);
-
-                    Fragment_restore dialogFragment = Fragment_restore.NewInstace(null);
-                    if (fragmentTransaction != null)
-                    {
-                        dialogFragment.Show(fragmentTransaction, Fragment_Preferences.Fragment_Dialog);
-                    }
-                });
+            SafServices.OnFileSelected = uri =>
+            {
+                //The callback is for this request only
+                SafServices.OnFileSelected = null;
+                _ = Task.Run(() => UnpackAndShowOptionsAsync(uri));
             };
 
-            SafServices.LaunchFilePicker(Platform.CurrentActivity, mimeValue);
+            SafServices.LaunchFilePicker(activity, MimeType);
         }
 
-        public static string? GetDisplayNameFromUri(Context? context, Android.Net.Uri uri)
+        /// <summary>
+        /// Shows a message dialog. Can be called from any thread, and does not wait for the user to close it.
+        /// </summary>
+        internal static void ShowMessage(string title, string message, int iconAttribute)
         {
-            using var cursor = context?.ContentResolver?.Query(uri, null, null, null, null);
-            if (cursor != null && cursor.MoveToFirst())
+            MainThread.BeginInvokeOnMainThread(() =>
             {
-                int nameIndex = cursor.GetColumnIndex(OpenableColumns.DisplayName);
-                if (nameIndex >= 0)
-                    return cursor.GetString(nameIndex);
-            }
-            return null;
+                if (Platform.CurrentActivity == null)
+                {
+                    Serilog.Log.Warning("Restore - There is no activity to show the message '{Title}' on", title);
+                    return;
+                }
+
+                MessageDialog dialog = new(Platform.CurrentActivity);
+                _ = dialog.ShowAsync(title, message, iconAttribute, false);
+            });
         }
 
-        private static bool UnPackArchive(Context context, Android.Net.Uri? uri, string tmpFolder)
+        private static async Task UnpackAndShowOptionsAsync(Android.Net.Uri uri)
         {
-            var filename = GetDisplayNameFromUri(Platform.AppContext, uri);
-            if (string.IsNullOrEmpty(filename))
-                return false;
-
-            Serilog.Log.Information("SourceFile:" + filename);
-
             try
             {
-                //Make sure temp restore folder exists
-                if (!Directory.Exists(tmpFolder))
+                Progressbar.UpdateProgressBar.Progress = 0.0;
+                Progressbar.UpdateProgressBar.MessageBody = string.Empty;
+                _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Unpacking archive");
+
+                bool unpacked;
+                try
                 {
-                    try
-                    {
-                        Directory.CreateDirectory(tmpFolder);
-                    }
-                    catch (Exception ex)
-                    {
-                        Serilog.Log.Fatal(ex, $"Failed to Create Backup Folder");
-                        return false;
-                    }
+                    unpacked = UnpackArchive(Platform.AppContext, uri);
+                }
+                finally
+                {
+                    Progressbar.UpdateProgressBar.Dismiss();
                 }
 
-                //Count files in file to unpack
-                int Entries = 0;
-                using (Stream? stream = context?.ContentResolver?.OpenInputStream(uri))
-                using (var reader = ReaderFactory.OpenReader(stream))
+                if (!unpacked)
                 {
-                    while (reader.MoveToNextEntry())
-                    {
-                        Entries++;
-                    }
+                    Utils.Misc.EmptyFolder(TempFolder);
+                    ShowMessage("Restore failed", "The backup file could not be unpacked. See the log for details.", Android.Resource.Attribute.AlertDialogIcon);
+                    return;
                 }
 
-                double ProgressBarIncrement = ((double)100 / Entries);
-                Serilog.Log.Information($"Entries in Stream '{Entries}'. Each Progressbar increment is '{ProgressBarIncrement}'");
-
-                using (Stream stream = context?.ContentResolver?.OpenInputStream(uri))
-                using (var reader = ReaderFactory.OpenReader(stream))
+                if (!Fragment_restore.HasRestorableData())
                 {
-                    while (reader.MoveToNextEntry())
-                    {
-                        if (!reader.Entry.IsDirectory && reader.Entry.Key != null)
-                        {
-                            Progressbar.UpdateProgressBar.Progress += ProgressBarIncrement;
-                            Progressbar.UpdateProgressBar.MessageBody = $"{Path.GetFileName(reader.Entry.Key)}";
-                            Serilog.Log.Information($"Extracting filename: '{reader.Entry.Key}', Progress: {Progressbar.UpdateProgressBar.Progress}");
-
-                            reader.WriteEntryToDirectory(tmpFolder, new ExtractionOptions()
-                            {
-                                ExtractFullPath = true,
-                                Overwrite = true
-                            });
-                        }
-                    }
+                    Utils.Misc.EmptyFolder(TempFolder);
+                    ShowMessage("Nothing to restore", "The file does not contain any backup data.", Android.Resource.Attribute.AlertDialogIcon);
+                    return;
                 }
 
-                //Files from backup archive
-                foreach (string files in Directory.GetFiles(tmpFolder))
-                    Serilog.Log.Debug(files);
-
-                Progressbar.UpdateProgressBar.Dismiss();
-                Serilog.Log.Information("Done");
+                await MainThread.InvokeOnMainThreadAsync(() => ShowOptionsDialog());
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to unpack archive");
-                return false;
+                Serilog.Log.Error(ex, "Restore - Failed to show the restore options");
+                Utils.Misc.EmptyFolder(TempFolder);
+            }
+        }
+
+        private static void ShowOptionsDialog()
+        {
+            if (Platform.CurrentActivity is not FragmentActivity activity || activity.IsFinishing)
+            {
+                Serilog.Log.Error("Restore - There is no activity to show the restore options on");
+                Utils.Misc.EmptyFolder(TempFolder);
+                return;
             }
 
-            return true;
+            FragmentManager fragmentManager = activity.SupportFragmentManager;
+            FragmentTransaction transaction = fragmentManager.BeginTransaction();
+
+            Fragment? previous = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
+            if (previous != null)
+            {
+                transaction.Remove(previous);
+            }
+
+            Fragment_restore.NewInstance().Show(transaction, Fragment_Preferences.Fragment_Dialog);
+        }
+
+        /// <summary>
+        /// Unpacks the backup file to <see cref="TempFolder"/>, replacing whatever is in there.
+        /// </summary>
+        /// <returns><c>true</c> if the whole file was unpacked.</returns>
+        private static bool UnpackArchive(Context context, Android.Net.Uri uri)
+        {
+            try
+            {
+                (string? name, long size) = QueryFile(context, uri);
+                Serilog.Log.Information("Restore - Unpacking '{FileName}', the provider says {Size} bytes", name, size);
+
+                //Files of an earlier restore must not end up in this one
+                Utils.Misc.EmptyFolder(TempFolder);
+                Directory.CreateDirectory(TempFolder);
+
+                //The entries are stored, with their size after the data, as the backup is written to a stream that can't seek. Such an archive
+                //can only be read from its directory at the end of the file, which needs a stream that can seek
+                using Stream? archiveStream = OpenSeekableStream(context, uri, size);
+                if (archiveStream == null)
+                {
+                    Serilog.Log.Error("Restore - Unable to open '{Uri}'", uri);
+                    return false;
+                }
+
+                ExtractArchive(archiveStream, TempFolder);
+                SortFlatFiles();
+
+                foreach (string file in Directory.GetFiles(TempFolder, "*", SearchOption.AllDirectories))
+                {
+                    Serilog.Log.Debug("Restore - Unpacked '{File}'", file);
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Restore - Failed to unpack the archive");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Opens the file for reading, as a stream that can seek.
+        /// </summary>
+        /// <param name="size">The size the provider says the file has. Not always known, it can be 0 or less.</param>
+        private static Stream? OpenSeekableStream(Context context, Android.Net.Uri uri, long size)
+        {
+            //Most providers give access to the file itself, which can seek
+            try
+            {
+                using Android.OS.ParcelFileDescriptor? descriptor = context.ContentResolver?.OpenFileDescriptor(uri, "r");
+                if (descriptor != null)
+                {
+                    //The stream owns the file descriptor from now on
+                    var stream = new FileStream(new SafeFileHandle(new IntPtr(descriptor.DetachFd()), true), FileAccess.Read);
+                    if (stream.CanSeek)
+                    {
+                        Serilog.Log.Information("Restore - Reading the file in place, {Size} bytes", stream.Length);
+                        return stream;
+                    }
+
+                    stream.Dispose();
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Restore - The file can't be read in place");
+            }
+
+            //Others only give a stream of bytes (cloud storage): keep a copy of the file, which is removed when it is closed
+            using Stream? input = context.ContentResolver?.OpenInputStream(uri);
+            if (input == null)
+            {
+                return null;
+            }
+
+            Serilog.Log.Information("Restore - Copying the file before unpacking it");
+            Progressbar.UpdateProgressBar.MessageBody = "Copying the backup file";
+
+            string copyFile = TempFolder + ".zip";
+            using (FileStream output = File.Create(copyFile))
+            {
+                CopyWithProgress(input, output, size);
+            }
+
+            return new FileStream(copyFile, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.DeleteOnClose);
+        }
+
+        /// <summary>
+        /// Extracts all files of the zip archive to the folder.
+        /// </summary>
+        /// <exception cref="InvalidDataException">An entry would end up outside of the folder.</exception>
+        private static void ExtractArchive(Stream archiveStream, string destinationFolder)
+        {
+            using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read);
+
+            long totalBytes = archive.Entries.Sum(entry => entry.Length);
+            long extractedBytes = 0;
+
+            string root = Path.GetFullPath(destinationFolder) + Path.DirectorySeparatorChar;
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                //A folder has no name
+                if (string.IsNullOrEmpty(entry.Name))
+                {
+                    continue;
+                }
+
+                //Never write outside of the folder, whatever the entry is called
+                string destination = Path.GetFullPath(Path.Combine(destinationFolder, entry.FullName));
+                if (!destination.StartsWith(root, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException($"The entry '{entry.FullName}' is outside of the folder");
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                Progressbar.UpdateProgressBar.MessageBody = entry.Name;
+
+                using Stream input = entry.Open();
+                using FileStream output = File.Create(destination);
+
+                //Report while a big file (map tiles) is written. 100 closes the progress bar, which is done when everything is unpacked
+                var buffer = new byte[81920];
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    output.Write(buffer, 0, read);
+                    extractedBytes += read;
+                    if (totalBytes > 0)
+                    {
+                        Progressbar.UpdateProgressBar.Progress = Math.Min(99.0, 100.0 * extractedBytes / totalBytes);
+                    }
+                }
+            }
+        }
+
+        private static void CopyWithProgress(Stream input, Stream output, long size)
+        {
+            var buffer = new byte[81920];
+            long copiedBytes = 0;
+            int read;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                output.Write(buffer, 0, read);
+                copiedBytes += read;
+                if (size > 0)
+                {
+                    Progressbar.UpdateProgressBar.Progress = Math.Min(99.0, 100.0 * copiedBytes / size);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Backups store every file in the root of the archive. Put the map tiles and the elevation files in the folders the restore expects.
+        /// Archives that already have these folders are not changed.
+        /// </summary>
+        private static void SortFlatFiles()
+        {
+            string mapFolder = Path.Combine(TempFolder, Path.GetFileName(Fragment_Preferences.MapFolder));
+            string elevationFolder = Path.Combine(TempFolder, Fragment_Preferences.GeoTiffFolder);
+
+            foreach (string file in Directory.GetFiles(TempFolder))
+            {
+                string? destinationFolder = Path.GetExtension(file).ToLowerInvariant() switch
+                {
+                    TileCache.MbTilesFileExtension => mapFolder,
+                    ".tif" or ".tiff" => elevationFolder,
+                    _ => null,
+                };
+
+                if (destinationFolder == null)
+                {
+                    continue;
+                }
+
+                Directory.CreateDirectory(destinationFolder);
+                File.Move(file, Path.Combine(destinationFolder, Path.GetFileName(file)), overwrite: true);
+            }
+        }
+
+        /// <returns>The name and the size in bytes of the file. The name is <c>null</c> and the size -1 if the provider does not know them.</returns>
+        private static (string? Name, long Size) QueryFile(Context context, Android.Net.Uri uri)
+        {
+            using var cursor = context.ContentResolver?.Query(uri, null, null, null, null);
+            if (cursor == null || !cursor.MoveToFirst())
+            {
+                return (null, -1);
+            }
+
+            string? name = null;
+            long size = -1;
+
+            int nameIndex = cursor.GetColumnIndex(OpenableColumns.DisplayName);
+            if (nameIndex >= 0 && !cursor.IsNull(nameIndex))
+            {
+                name = cursor.GetString(nameIndex);
+            }
+
+            int sizeIndex = cursor.GetColumnIndex(OpenableColumns.Size);
+            if (sizeIndex >= 0 && !cursor.IsNull(sizeIndex))
+            {
+                size = cursor.GetLong(sizeIndex);
+            }
+
+            return (name, size);
         }
     }
 }
