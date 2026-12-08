@@ -3,8 +3,8 @@ using Android.Content;
 using Android.Provider;
 using AndroidX.Fragment.App;
 using hajk.Fragments;
-using SharpCompress.Common;
-using SharpCompress.Readers;
+using Microsoft.Win32.SafeHandles;
+using System.IO.Compression;
 
 namespace hajk
 {
@@ -132,47 +132,22 @@ namespace hajk
             try
             {
                 (string? name, long size) = QueryFile(context, uri);
-                Serilog.Log.Information("Restore - Unpacking '{FileName}', {Size} bytes", name, size);
+                Serilog.Log.Information("Restore - Unpacking '{FileName}', the provider says {Size} bytes", name, size);
 
                 //Files of an earlier restore must not end up in this one
                 Utils.Misc.EmptyFolder(TempFolder);
                 Directory.CreateDirectory(TempFolder);
 
-                using Stream? input = context.ContentResolver?.OpenInputStream(uri);
-                if (input == null)
+                //The entries are stored, with their size after the data, as the backup is written to a stream that can't seek. Such an archive
+                //can only be read from its directory at the end of the file, which needs a stream that can seek
+                using Stream? archiveStream = OpenSeekableStream(context, uri, size);
+                if (archiveStream == null)
                 {
                     Serilog.Log.Error("Restore - Unable to open '{Uri}'", uri);
                     return false;
                 }
 
-                //The file can be huge (map tiles), so read it once, and use the bytes read as the progress
-                using var counter = new CountingStream(input);
-                using IReader reader = ReaderFactory.OpenReader(counter);
-
-                //WriteEntryToDirectory refuses entries that would end up outside of the folder
-                var options = new ExtractionOptions
-                {
-                    ExtractFullPath = true,
-                    Overwrite = true,
-                };
-
-                while (reader.MoveToNextEntry())
-                {
-                    if (reader.Entry.IsDirectory || reader.Entry.Key == null)
-                    {
-                        continue;
-                    }
-
-                    Progressbar.UpdateProgressBar.MessageBody = Path.GetFileName(reader.Entry.Key);
-                    reader.WriteEntryToDirectory(TempFolder, options);
-
-                    //100 closes the progress bar: that is done when everything is unpacked
-                    if (size > 0)
-                    {
-                        Progressbar.UpdateProgressBar.Progress = Math.Min(99.0, 100.0 * counter.BytesRead / size);
-                    }
-                }
-
+                ExtractArchive(archiveStream, TempFolder);
                 SortFlatFiles();
 
                 foreach (string file in Directory.GetFiles(TempFolder, "*", SearchOption.AllDirectories))
@@ -186,6 +161,117 @@ namespace hajk
             {
                 Serilog.Log.Error(ex, "Restore - Failed to unpack the archive");
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Opens the file for reading, as a stream that can seek.
+        /// </summary>
+        /// <param name="size">The size the provider says the file has. Not always known, it can be 0 or less.</param>
+        private static Stream? OpenSeekableStream(Context context, Android.Net.Uri uri, long size)
+        {
+            //Most providers give access to the file itself, which can seek
+            try
+            {
+                using Android.OS.ParcelFileDescriptor? descriptor = context.ContentResolver?.OpenFileDescriptor(uri, "r");
+                if (descriptor != null)
+                {
+                    //The stream owns the file descriptor from now on
+                    var stream = new FileStream(new SafeFileHandle(new IntPtr(descriptor.DetachFd()), true), FileAccess.Read);
+                    if (stream.CanSeek)
+                    {
+                        Serilog.Log.Information("Restore - Reading the file in place, {Size} bytes", stream.Length);
+                        return stream;
+                    }
+
+                    stream.Dispose();
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Restore - The file can't be read in place");
+            }
+
+            //Others only give a stream of bytes (cloud storage): keep a copy of the file, which is removed when it is closed
+            using Stream? input = context.ContentResolver?.OpenInputStream(uri);
+            if (input == null)
+            {
+                return null;
+            }
+
+            Serilog.Log.Information("Restore - Copying the file before unpacking it");
+            Progressbar.UpdateProgressBar.MessageBody = "Copying the backup file";
+
+            string copyFile = TempFolder + ".zip";
+            using (FileStream output = File.Create(copyFile))
+            {
+                CopyWithProgress(input, output, size);
+            }
+
+            return new FileStream(copyFile, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.DeleteOnClose);
+        }
+
+        /// <summary>
+        /// Extracts all files of the zip archive to the folder.
+        /// </summary>
+        /// <exception cref="InvalidDataException">An entry would end up outside of the folder.</exception>
+        private static void ExtractArchive(Stream archiveStream, string destinationFolder)
+        {
+            using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read);
+
+            long totalBytes = archive.Entries.Sum(entry => entry.Length);
+            long extractedBytes = 0;
+
+            string root = Path.GetFullPath(destinationFolder) + Path.DirectorySeparatorChar;
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                //A folder has no name
+                if (string.IsNullOrEmpty(entry.Name))
+                {
+                    continue;
+                }
+
+                //Never write outside of the folder, whatever the entry is called
+                string destination = Path.GetFullPath(Path.Combine(destinationFolder, entry.FullName));
+                if (!destination.StartsWith(root, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException($"The entry '{entry.FullName}' is outside of the folder");
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                Progressbar.UpdateProgressBar.MessageBody = entry.Name;
+
+                using Stream input = entry.Open();
+                using FileStream output = File.Create(destination);
+
+                //Report while a big file (map tiles) is written. 100 closes the progress bar, which is done when everything is unpacked
+                var buffer = new byte[81920];
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    output.Write(buffer, 0, read);
+                    extractedBytes += read;
+                    if (totalBytes > 0)
+                    {
+                        Progressbar.UpdateProgressBar.Progress = Math.Min(99.0, 100.0 * extractedBytes / totalBytes);
+                    }
+                }
+            }
+        }
+
+        private static void CopyWithProgress(Stream input, Stream output, long size)
+        {
+            var buffer = new byte[81920];
+            long copiedBytes = 0;
+            int read;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                output.Write(buffer, 0, read);
+                copiedBytes += read;
+                if (size > 0)
+                {
+                    Progressbar.UpdateProgressBar.Progress = Math.Min(99.0, 100.0 * copiedBytes / size);
+                }
             }
         }
 
@@ -242,49 +328,6 @@ namespace hajk
             }
 
             return (name, size);
-        }
-
-        /// <summary>
-        /// Read-only pass-through stream that counts the bytes read. The inner stream is not disposed with it.
-        /// </summary>
-        private sealed class CountingStream(Stream inner) : Stream
-        {
-            public long BytesRead { get; private set; }
-
-            public override bool CanRead => true;
-            public override bool CanSeek => false;
-            public override bool CanWrite => false;
-            public override long Length => throw new NotSupportedException();
-
-            public override long Position
-            {
-                get => throw new NotSupportedException();
-                set => throw new NotSupportedException();
-            }
-
-            public override int Read(byte[] buffer, int offset, int count)
-            {
-                int read = inner.Read(buffer, offset, count);
-                BytesRead += read;
-                return read;
-            }
-
-            public override int Read(Span<byte> buffer)
-            {
-                int read = inner.Read(buffer);
-                BytesRead += read;
-                return read;
-            }
-
-            public override void Flush()
-            {
-            }
-
-            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-            public override void SetLength(long value) => throw new NotSupportedException();
-
-            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
     }
 }
