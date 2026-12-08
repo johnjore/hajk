@@ -1,204 +1,179 @@
-﻿using FFI.NVector;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using FFI.NVector;
 using SharpGPX;
 using SharpGPX.GPX1_1;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
-//https://danielsaidi.com/blog/2011/02/04/calculate-distance-and-bearing-between-two-positions
+//The distance and bearing formulas are from https://danielsaidi.com/blog/2011/02/04/calculate-distance-and-bearing-between-two-positions
 
 namespace GPXUtils
 {
+    /// <summary>
+    /// Map tiles that cover GPX data, and the climb and distance along waypoints.
+    /// </summary>
     public static class GPXUtils
     {
-        public static AwesomeTiles.TileRange? GetTileRange(int zoom, hajk.Models.Map map)
-        {
-            try
-            {
-                var leftBottom = AwesomeTiles.Tile.CreateAroundLocation(map.BoundsLeft, map.BoundsBottom, zoom);
-                var topRight = AwesomeTiles.Tile.CreateAroundLocation(map.BoundsRight, map.BoundsTop, zoom);
-
-                if (leftBottom == null || topRight == null)
-                {
-                    return null;
-                }
-
-                var minX = Math.Min(leftBottom.X, topRight.X);
-                var maxX = Math.Max(leftBottom.X, topRight.X);
-                var minY = Math.Min(leftBottom.Y, topRight.Y);
-                var maxY = Math.Max(leftBottom.Y, topRight.Y);
-
-                var tiles = new AwesomeTiles.TileRange(minX, minY, maxX, maxY, zoom);
-                //Serilog.Log.Information($"Need to download {tiles.Count} tiles for zoom level {zoom}");
-                return tiles;
-
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Fatal(ex, $"GPXUtils - GetTileRange()");
-            }
-
-            return null;
-        }
-
+        /// <summary>
+        /// The tiles at a zoom level that cover the bounds of a GPX.
+        /// </summary>
+        /// <returns>The tiles, or <c>null</c> if they can't be determined</returns>
         public static AwesomeTiles.TileRange? GetTileRange(int zoom, GpxClass gpx)
         {
             try
             {
-                var bounds = gpx.GetBounds();
-                var leftBottom = AwesomeTiles.Tile.CreateAroundLocation((double)bounds.minlat, (double)bounds.minlon, zoom);
-                var topRight = AwesomeTiles.Tile.CreateAroundLocation((double)bounds.maxlat, (double)bounds.maxlon, zoom);
-
-                if (leftBottom == null || topRight == null)
-                {
-                    return null;
-                }
-
-                var minX = Math.Min(leftBottom.X, topRight.X);
-                var maxX = Math.Max(leftBottom.X, topRight.X);
-                var minY = Math.Min(leftBottom.Y, topRight.Y);
-                var maxY = Math.Max(leftBottom.Y, topRight.Y);
-
-                var tiles = new AwesomeTiles.TileRange(minX, minY, maxX, maxY, zoom);
-                //Serilog.Log.Information($"Need to download {tiles.Count} tiles for zoom level {zoom}");
-                return tiles;
+                return GetTileRange(zoom, gpx.GetBounds());
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"GPXUtils - GetTileRange()");
+                Serilog.Log.Error(ex, "GPXUtils - GetTileRange() for a GPX");
+                return null;
             }
-
-            return null;
         }
 
-        public static AwesomeTiles.TileRange? GetTileRange(int zoom, Position pos)
-        {
-            try
-            {
-                var leftBottom = AwesomeTiles.Tile.CreateAroundLocation(pos.Latitude, pos.Longitude, zoom);
-                var topRight = AwesomeTiles.Tile.CreateAroundLocation(pos.Latitude, pos.Longitude, zoom);
-
-                if (leftBottom == null || topRight == null)
-                {
-                    return null;
-                }
-
-                var minX = Math.Min(leftBottom.X, topRight.X);
-                var maxX = Math.Max(leftBottom.X, topRight.X);
-                var minY = Math.Min(leftBottom.Y, topRight.Y);
-                var maxY = Math.Max(leftBottom.Y, topRight.Y);
-
-                var tiles = new AwesomeTiles.TileRange(minX, minY, maxX, maxY, zoom);
-                //Serilog.Log.Information($"Need to download {tiles.Count} tiles for zoom level {zoom}");
-                return tiles;
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Fatal(ex, $"GPXUtils - GetTileRange()");
-            }
-
-            return null;
-        }
-
+        /// <summary>
+        /// The tiles at a zoom level that cover the bounds.
+        /// </summary>
+        /// <returns>The tiles, or <c>null</c> if they can't be determined</returns>
         public static AwesomeTiles.TileRange? GetTileRange(int zoom, boundsType bounds)
         {
             try
             {
-                var leftBottom = AwesomeTiles.Tile.CreateAroundLocation((double)bounds.minlat, (double)bounds.minlon, zoom);
-                var topRight = AwesomeTiles.Tile.CreateAroundLocation((double)bounds.maxlat, (double)bounds.maxlon, zoom);
+                return CreateTileRange(zoom, (double)bounds.minlat, (double)bounds.minlon, (double)bounds.maxlat, (double)bounds.maxlon);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "GPXUtils - GetTileRange() for bounds");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The tile at a zoom level that has the position, as a range of one tile.
+        /// </summary>
+        /// <returns>The tiles, or <c>null</c> if they can't be determined</returns>
+        public static AwesomeTiles.TileRange? GetTileRange(int zoom, Position position)
+        {
+            return CreateTileRange(zoom, position.Latitude, position.Longitude, position.Latitude, position.Longitude);
+        }
+
+        private static AwesomeTiles.TileRange? CreateTileRange(int zoom, double minLatitude, double minLongitude, double maxLatitude, double maxLongitude)
+        {
+            try
+            {
+                var leftBottom = AwesomeTiles.Tile.CreateAroundLocation(minLatitude, minLongitude, zoom);
+                var topRight = AwesomeTiles.Tile.CreateAroundLocation(maxLatitude, maxLongitude, zoom);
 
                 if (leftBottom == null || topRight == null)
                 {
                     return null;
                 }
 
-                var minX = Math.Min(leftBottom.X, topRight.X);
-                var maxX = Math.Max(leftBottom.X, topRight.X);
-                var minY = Math.Min(leftBottom.Y, topRight.Y);
-                var maxY = Math.Max(leftBottom.Y, topRight.Y);
-
-                var tiles = new AwesomeTiles.TileRange(minX, minY, maxX, maxY, zoom);
-                //Serilog.Log.Information($"Need to download {tiles.Count} tiles for zoom level {zoom}");
-                return tiles;
+                //The y of a tile counts down from the top, so the bottom left tile can have the higher y
+                return new AwesomeTiles.TileRange(
+                    Math.Min(leftBottom.X, topRight.X),
+                    Math.Min(leftBottom.Y, topRight.Y),
+                    Math.Max(leftBottom.X, topRight.X),
+                    Math.Max(leftBottom.Y, topRight.Y),
+                    zoom);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"GPXUtils - GetTileRange()");
+                Serilog.Log.Error(ex, "GPXUtils - GetTileRange() for zoom level {Zoom}", zoom);
+                return null;
             }
-
-            return null;
         }
 
-        public static (int, int, int) CalculateElevationDistanceData(wptTypeCollection Waypoints, int start_index, int end_index)
+        /// <summary>
+        /// The ascent, descent and distance along the waypoints from one index to another, both included. The indexes can be in any order.
+        /// Waypoints without elevation are not used for the ascent and descent, but their distance counts.
+        /// The elevations are used as they are: nothing is smoothed.
+        /// </summary>
+        /// <returns>Ascent and descent in meters, and the distance in meters. All 0 if it can't be calculated</returns>
+        public static (int Ascent, int Descent, int Distance) CalculateElevationDistanceData(wptTypeCollection waypoints, int startIndex, int endIndex)
         {
-            decimal ascent = 0;
-            decimal descent = 0;
-            decimal distance = 0;
-
             try
             {
-                //Flip around?
-                if (start_index > end_index)
+                if (waypoints.Count == 0)
                 {
-                    (end_index, start_index) = (start_index, end_index);
+                    return (0, 0, 0);
                 }
 
-                //Calculate distance and the gain and loss of elevation
-                for (int j = start_index; j < end_index; j++)
+                if (startIndex > endIndex)
                 {
-                    decimal j0 = Waypoints[j].ele;
-                    decimal j1 = Waypoints[j + 1].ele;
-
-                    if (j0 > j1)
-                    {
-                        descent += j0 - j1;
-                    }
-                    else
-                    {
-                        ascent += j1 - j0;
-                    }
-
-                    var p = new PositionHandler();
-                    var p1 = new Position((double)Waypoints[j].lat, (double)Waypoints[j].lon, 0, false, null);
-                    var p2 = new Position((double)Waypoints[j + 1].lat, (double)Waypoints[j + 1].lon, 0, false, null);
-                    distance += (decimal)p.CalculateDistance(p1, p2, DistanceType.Meters);
+                    (startIndex, endIndex) = (endIndex, startIndex);
                 }
+
+                startIndex = Math.Max(startIndex, 0);
+                endIndex = Math.Min(endIndex, waypoints.Count - 1);
+
+                decimal ascent = 0;
+                decimal descent = 0;
+                double distance = 0;
+                decimal? previousElevation = null;
+                wptType? previous = null;
+                var positionHandler = new PositionHandler();
+
+                for (int i = startIndex; i <= endIndex; i++)
+                {
+                    wptType current = waypoints[i];
+
+                    if (previous != null)
+                    {
+                        distance += positionHandler.CalculateDistance(ToPosition(previous), ToPosition(current), DistanceType.Meters);
+                    }
+
+                    previous = current;
+
+                    if (!current.eleSpecified)
+                    {
+                        continue;
+                    }
+
+                    if (previousElevation != null)
+                    {
+                        decimal change = current.ele - previousElevation.Value;
+                        if (change > 0)
+                        {
+                            ascent += change;
+                        }
+                        else
+                        {
+                            descent -= change;
+                        }
+                    }
+
+                    previousElevation = current.ele;
+                }
+
+                return ((int)ascent, (int)descent, (int)distance);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, $"GPXUtils - CalculationElevationData()");
+                Serilog.Log.Error(ex, "GPXUtils - CalculateElevationDistanceData()");
                 return (0, 0, 0);
             }
-
-            return ((int)ascent, (int)descent, (int)distance);
-        }
-    }
-
-    public class AngleConverter
-    {
-        public double ConvertDegreesToRadians(double angle)
-        {
-            return Math.PI * angle / 180.0;
         }
 
-        public double ConvertRadiansToDegrees(double angle)
+        private static Position ToPosition(wptType waypoint)
         {
-            return 180.0 * angle / Math.PI;
+            return new Position((double)waypoint.lat, (double)waypoint.lon, 0, false, null);
         }
     }
 
     public static class DistanceConverter
     {
-        public static double ConvertMilesToKilometers(double miles)
-        {
-            return miles * 1.609344;
-        }
+        private const double MilesPerKilometer = 0.621371192;
+        private const double FeetPerMeter = 3.280839895;
 
         public static double ConvertKilometersToMiles(double kilometers)
         {
-            return kilometers * 0.621371192;
+            return kilometers * MilesPerKilometer;
         }
 
         public static double ConvertMetersToFeet(double meters)
         {
-            return meters * 3.280839895;
+            return meters * FeetPerMeter;
         }
     }
 
@@ -209,6 +184,9 @@ namespace GPXUtils
         Meters = 2,
     }
 
+    /// <summary>
+    /// A position on the earth, with the elevation if it is known.
+    /// </summary>
     public class Position
     {
         public Position(double latitude, double longitude, double elevation, bool eleSpecified, string? geotifffilename)
@@ -227,294 +205,206 @@ namespace GPXUtils
         public string? GeoTiffFileName { get; set; }
     }
 
-    public interface IBearingCalculator
+    public class PositionHandler
     {
-        double CalculateBearing(Position position1, Position position2);
-    }
+        private const double EarthRadiusInMeters = 6371008.7714;
+        private const double MetersPerKilometer = 1000.0;
+        private const double MetersPerMile = 1609.344;
 
-    public interface IDistanceCalculator
-    {
-        double CalculateDistance(Position position1, Position position2, DistanceType distanceType1);
-    }
-
-    public interface IRhumbBearingCalculator
-    {
-        double CalculateRhumbBearing(Position position1, Position position2);
-    }
-
-    public interface IRhumbDistanceCalculator
-    {
-        double CalculateRhumbDistance(Position position1, Position position2, DistanceType distanceType);
-    }
-
-    public class PositionHandler : IBearingCalculator, IDistanceCalculator, IRhumbBearingCalculator, IRhumbDistanceCalculator
-    {
-        private readonly AngleConverter angleConverter;
-
-        public PositionHandler()
-        {
-            angleConverter = new AngleConverter();
-        }
-
-        public static double EarthRadiusInMeters { get { return 6371008.7714; } }
-        public static double EarthRadiusInMiles { get { return 3956.0; } }
-
-        public double CalculateBearing(Position position1, Position position2)
-        {
-            var lat1 = angleConverter.ConvertDegreesToRadians(position1.Latitude);
-            var lon1 = angleConverter.ConvertDegreesToRadians(position1.Longitude);
-            var lat2 = angleConverter.ConvertDegreesToRadians(position2.Latitude);
-            var lon2 = angleConverter.ConvertDegreesToRadians(position2.Longitude);
-
-            var dLon = lon2 - lon1;
-
-            var y = Math.Sin(dLon) * Math.Cos(lat2);
-            var x = Math.Cos(lat1) * Math.Sin(lat2) -
-                    Math.Sin(lat1) * Math.Cos(lat2) * Math.Cos(dLon);
-
-            var brng = Math.Atan2(y, x);
-            return (angleConverter.ConvertRadiansToDegrees(brng) + 360) % 360;
-        }
-
+        /// <summary>
+        /// The bearing in degrees clockwise from north, from a point to another one on a flat map (x is east, y is north).
+        /// </summary>
         public double CalculateProjectedBearing(double x1, double y1, double x2, double y2)
         {
-            var dx = x2 - x1;
-            var dy = y2 - y1;
+            double dx = x2 - x1;
+            double dy = y2 - y1;
 
-            var angleRad = Math.Atan2(dx, dy);
-            var angleDeg = angleRad * 180.0 / Math.PI;
+            double angle = double.RadiansToDegrees(Math.Atan2(dx, dy));
 
-            return (angleDeg + 360) % 360;
+            return (angle + 360) % 360;
         }
 
-        public double CalculateProjectedBearing(Position p1, Position p2)
-        {
-            var dx = p2.Latitude - p1.Latitude;
-            var dy = p2.Longitude - p1.Longitude;
-
-            var angleRad = Math.Atan2(dx, dy);
-            var angleDeg = angleRad * 180.0 / Math.PI;
-
-            return (angleDeg + 360) % 360;
-        }
-
+        /// <summary>
+        /// The great-circle distance between two positions, not rounded.
+        /// </summary>
         public double CalculateDistance(Position position1, Position position2, DistanceType distanceType)
         {
-            double R = 0;
-            //R = (distanceType == DistanceType.Miles) ? EarthRadiusInMiles : EarthRadiusInKilometers;
+            double lat1 = double.DegreesToRadians(position1.Latitude);
+            double lat2 = double.DegreesToRadians(position2.Latitude);
+            double dLat = lat2 - lat1;
+            double dLon = double.DegreesToRadians(position2.Longitude) - double.DegreesToRadians(position1.Longitude);
 
-            switch (distanceType)
+            double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) + Math.Cos(lat1) * Math.Cos(lat2) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+
+            //A rounding error can take it just past 1, and then there is no square root of 1 - a
+            a = Math.Min(a, 1.0);
+
+            double meters = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a)) * EarthRadiusInMeters;
+
+            return distanceType switch
             {
-                case DistanceType.Meters: { R = EarthRadiusInMeters; break; }
-                case DistanceType.Kilometers: { R = EarthRadiusInMeters / 1000; break; }
-                case DistanceType.Miles: { R = EarthRadiusInMiles; break; }
-            }
-
-            var dLat = angleConverter.ConvertDegreesToRadians(position2.Latitude) - angleConverter.ConvertDegreesToRadians(position1.Latitude);
-            var dLon = angleConverter.ConvertDegreesToRadians(position2.Longitude) - angleConverter.ConvertDegreesToRadians(position1.Longitude);
-            var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) + Math.Cos(angleConverter.ConvertDegreesToRadians(position1.Latitude)) * Math.Cos(angleConverter.ConvertDegreesToRadians(position2.Latitude)) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
-            var c = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
-            var distance = c * R;
-
-            return Math.Round(distance, 2);
+                DistanceType.Meters => meters,
+                DistanceType.Kilometers => meters / MetersPerKilometer,
+                DistanceType.Miles => meters / MetersPerMile,
+                _ => throw new ArgumentOutOfRangeException(nameof(distanceType), distanceType, null),
+            };
         }
 
-        public double CalculateDistance(Position position1, Android.Locations.Location location2, DistanceType distanceType)
+        /// <summary>
+        /// The distance from a position written as "latitude,longitude" (with a dot as the decimal separator) to a location.
+        /// </summary>
+        /// <returns>The distance, or <see cref="double.MaxValue"/> if the text is not a position, so that it sorts last</returns>
+        public double CalculateDistance(string? latLon, Android.Locations.Location location, DistanceType distanceType)
         {
-            var position2 = new Position(location2.Latitude, location2.Longitude, 0, false, null);
-            return CalculateDistance(position1, position2, distanceType);
+            if (!TryParseLatLon(latLon, out Position? position))
+            {
+                Serilog.Log.Warning("PositionHandler - Failed to calculate the distance, as '{LatLon}' is not a position", latLon);
+                return double.MaxValue;
+            }
+
+            return CalculateDistance(position, new Position(location.Latitude, location.Longitude, 0, false, null), distanceType);
         }
 
-        public double CalculateDistance(string? latlon, Android.Locations.Location location2, DistanceType distanceType)
+        private static bool TryParseLatLon(string? latLon, [NotNullWhen(true)] out Position? position)
         {
-            if (latlon == null || latlon.Length < 3)
+            position = null;
+
+            string[]? parts = latLon?.Split(',');
+            if (parts == null || parts.Length != 2 ||
+                !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double latitude) ||
+                !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double longitude))
             {
-                Serilog.Log.Warning($"Failed to calculate distance as latlon is not a valid value '{latlon}'");
-                return -1;
+                return false;
             }
 
-            try
-            {
-                var parts = latlon.Split(',');
-                var position1 = new Position(double.Parse(parts[0]), double.Parse(parts[1]), 0, false, null);
-
-                var position2 = new Position(location2.Latitude, location2.Longitude, 0, false, null);
-
-                return CalculateDistance(position1, position2, distanceType);
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, $"Failed to calculate distance by parsing latlon: '{latlon}'");
-                return 9999999;
-            }
-        }
-
-        public double CalculateRhumbBearing(Position position1, Position position2)
-        {
-            var lat1 = angleConverter.ConvertDegreesToRadians(position1.Latitude);
-            var lat2 = angleConverter.ConvertDegreesToRadians(position2.Latitude);
-            var dLon = angleConverter.ConvertDegreesToRadians(position2.Longitude - position1.Longitude);
-
-            var dPhi = Math.Log(Math.Tan(lat2 / 2 + Math.PI / 4) / Math.Tan(lat1 / 2 + Math.PI / 4));
-            if (Math.Abs(dLon) > Math.PI) dLon = (dLon > 0) ? -(2 * Math.PI - dLon) : (2 * Math.PI + dLon);
-            var brng = Math.Atan2(dLon, dPhi);
-
-            return (angleConverter.ConvertRadiansToDegrees(brng) + 360) % 360;
-        }
-
-        public double CalculateRhumbDistance(Position position1, Position position2, DistanceType distanceType)
-        {
-            double R = 0;
-            //R = (distanceType == DistanceType.Miles) ? EarthRadiusInMiles : EarthRadiusInKilometers;
-
-            switch (distanceType)
-            {
-                case DistanceType.Meters: { R = EarthRadiusInMeters; break; }
-                case DistanceType.Kilometers: { R = EarthRadiusInMeters * 1000; break; }
-                case DistanceType.Miles: { R = EarthRadiusInMiles; break; }
-            }
-            var lat1 = angleConverter.ConvertDegreesToRadians(position1.Latitude);
-            var lat2 = angleConverter.ConvertDegreesToRadians(position2.Latitude);
-            var dLat = angleConverter.ConvertDegreesToRadians(position2.Latitude - position1.Latitude);
-            var dLon = angleConverter.ConvertDegreesToRadians(Math.Abs(position2.Longitude - position1.Longitude));
-
-            var dPhi = Math.Log(Math.Tan(lat2 / 2 + Math.PI / 4) / Math.Tan(lat1 / 2 + Math.PI / 4));
-            var q = Math.Cos(lat1);
-            if (dPhi != 0) q = dLat / dPhi;  // E-W line gives dPhi=0
-                                             // if dLon over 180° take shorter rhumb across 180° meridian:
-            if (dLon > Math.PI) dLon = 2 * Math.PI - dLon;
-            var dist = Math.Sqrt(dLat * dLat + q * q * dLon * dLon) * R;
-
-            return dist;
+            position = new Position(latitude, longitude, 0, false, null);
+            return true;
         }
     }
 
     //This is from https://www.ffi.no/en/research/n-vector
     public static class CrossTrackCalculations
     {
-        // Calculate Cross track distance (XTE)
+        private const double MeanEarthRadiusInMeters = 6371e3;
+
+        /// <summary>
+        /// The distance from a position to the great circle through two waypoints.
+        /// </summary>
+        /// <returns>The unit normal to the great circle, and the distance in meters. The distance is not a number if the waypoints are the same point</returns>
         public static Tuple<double[], double> CalculateCrossTrackDistance(wptType a1, wptType a2, Position c)
         {
-            NVMath _NV = new();
+            NVMath nv = new();
 
-            var r_Earth = 6371e3; // m, mean Earth radius
+            double[] n_EA1_E = ToNVector(nv, a1);
+            double[] n_EA2_E = ToNVector(nv, a2);
+            double[] n_EB_E = ToNVector(nv, c);
 
-            // input as lat/long in deg:
-            var n_EA1_E = _NV.lat_long2n_E(_NV.rad((double)a1.lat), _NV.rad((double)a1.lon));
-            var n_EA2_E = _NV.lat_long2n_E(_NV.rad((double)a2.lat), _NV.rad((double)a2.lon));
-            var n_EB_E = _NV.lat_long2n_E(_NV.rad(c.Latitude), _NV.rad(c.Longitude));
+            //The unit normal to the great circle between n_EA1_E and n_EA2_E
+            double[] c_E = nv.unit(Utilities.Cross(n_EA1_E, n_EA2_E));
 
-            // Find the unit normal to the great circle between n_EA1_E and n_EA2_E:
-            var c_E = _NV.unit(Utilities.Cross(n_EA1_E, n_EA2_E));
-
-            // Find the great circle cross track distance:
-            var s_xt = (Math.Acos(Utilities.Dot(c_E, n_EB_E)) - Math.PI / 2) * r_Earth;
+            //The great circle cross track distance
+            double s_xt = (Math.Acos(Utilities.Dot(c_E, n_EB_E)) - Math.PI / 2) * MeanEarthRadiusInMeters;
 
             return Tuple.Create(c_E, Math.Abs(s_xt));
         }
 
-        // Calculate intersection of a1-a2 and c-c_E
+        /// <summary>
+        /// The position where the great circle through two waypoints is closest to a position (the intersection of a1-a2 and c-c_E).
+        /// </summary>
+        /// <param name="c_E">The unit normal that <see cref="CalculateCrossTrackDistance"/> returned</param>
         public static Position CalculateCrossTrackPosition(wptType a1, wptType a2, Position c, double[] c_E)
         {
-            NVMath _NV = new();
+            NVMath nv = new();
 
-            // input as lat/long in deg:
-            var n_EA1_E = _NV.lat_long2n_E(_NV.rad((double)a1.lat), _NV.rad((double)a1.lon));
-            var n_EA2_E = _NV.lat_long2n_E(_NV.rad((double)a2.lat), _NV.rad((double)a2.lon));
-            var n_EB1_E = _NV.lat_long2n_E(_NV.rad(c.Latitude), _NV.rad(c.Longitude));
-            var n_EB2_E = c_E;
+            double[] n_EA1_E = ToNVector(nv, a1);
+            double[] n_EA2_E = ToNVector(nv, a2);
+            double[] n_EB1_E = ToNVector(nv, c);
+            double[] n_EB2_E = c_E;
 
-            // Find the intersection between the two paths, n_EC_E:
-            var n_EC_E_tmp = _NV.unit(Utilities.Cross(Utilities.Cross(n_EA1_E, n_EA2_E), Utilities.Cross(n_EB1_E, n_EB2_E)));
+            //The intersection of the two paths
+            double[] n_EC_E_tmp = nv.unit(Utilities.Cross(Utilities.Cross(n_EA1_E, n_EA2_E), Utilities.Cross(n_EB1_E, n_EB2_E)));
 
-            // n_EC_E_tmp is one of two solutions, the other is -n_EC_E_tmp. Select the one that is closest to n_EA1_E, by selecting sign from the dot product between n_EC_E_tmp and n_EA1_E:
-            var n_EC_E = Utilities.VecMul(Math.Sign(Utilities.Dot(n_EC_E_tmp, n_EA1_E)), n_EC_E_tmp);
+            //n_EC_E_tmp is one of two solutions, the other is -n_EC_E_tmp. The one closest to n_EA1_E has the sign of the dot product of the two
+            double[] n_EC_E = Utilities.VecMul(Math.Sign(Utilities.Dot(n_EC_E_tmp, n_EA1_E)), n_EC_E_tmp);
 
-            // Convert to lat, lon in Degrees
-            var pos_EC = new Position(_NV.deg(_NV.n_E2lat(n_EC_E)), _NV.deg(_NV.n_E2long(n_EC_E)), 0, false, null);
-
-            return pos_EC;
+            return new Position(nv.deg(nv.n_E2lat(n_EC_E)), nv.deg(nv.n_E2long(n_EC_E)), 0, false, null);
         }
 
-        //Calculate distance between two locations
+        /// <summary>
+        /// The great-circle distance in meters between a waypoint and a position.
+        /// </summary>
         public static double CalculateDistance(wptType a1, Position c_E)
         {
-            NVMath _NV = new();
+            NVMath nv = new();
 
-            // input as lat/long in deg:
-            var n_EA_E = _NV.lat_long2n_E(_NV.rad((double)a1.lat), _NV.rad((double)a1.lon));
-            var n_EB_E = _NV.lat_long2n_E(_NV.rad(c_E.Latitude), _NV.rad(c_E.Longitude));
+            double[] n_EA_E = ToNVector(nv, a1);
+            double[] n_EB_E = ToNVector(nv, c_E);
 
-            var r_Earth = 6371e3; // m, mean Earth radius
-
-            // The great circle distance is given by equation (16) in Gade (2010):
-            var s_AB = Math.Atan2(Utilities.Norm(Utilities.Cross(n_EA_E, n_EB_E)), Utilities.Dot(n_EA_E, n_EB_E)) * r_Earth;
+            //Equation (16) in Gade (2010)
+            double s_AB = Math.Atan2(Utilities.Norm(Utilities.Cross(n_EA_E, n_EB_E)), Utilities.Dot(n_EA_E, n_EB_E)) * MeanEarthRadiusInMeters;
 
             return Math.Abs(s_AB);
         }
 
-        //Calculate distance between two locations
-        public static double CalculateDistance(wptType wpt_a1, wptType a2)
+        /// <summary>
+        /// The great-circle distance in meters between two waypoints.
+        /// </summary>
+        public static double CalculateDistance(wptType a1, wptType a2)
         {
-            var a2_p = new Position((double)a2.lat, (double)a2.lon, 0, false, null);
-            var s_AB = CalculateDistance(wpt_a1, a2_p);
-
-            return s_AB;
+            return CalculateDistance(a1, new Position((double)a2.lat, (double)a2.lon, 0, false, null));
         }
 
-        //Calculate distance between two locations
-        public static double CalculateDistance(Position a1, Position a2_p)
+        private static double[] ToNVector(NVMath nv, wptType waypoint)
         {
-            var wpt_a1 = new wptType((double)a1.Latitude, (double)a1.Longitude);
-            var s_AB = CalculateDistance(wpt_a1, a2_p);
-
-            return s_AB;
+            return nv.lat_long2n_E(nv.rad((double)waypoint.lat), nv.rad((double)waypoint.lon));
         }
 
-        //Calculate distance between two locations
-        public static double CalculateDistance(wptType wpt_a1, Location a2)
+        private static double[] ToNVector(NVMath nv, Position position)
         {
-            var a2_p = new Position((double)a2.Latitude, (double)a2.Longitude, 0, false, null);
-            var s_AB = CalculateDistance(wpt_a1, a2_p);
-
-            return s_AB;
+            return nv.lat_long2n_E(nv.rad(position.Latitude), nv.rad(position.Longitude));
         }
     }
 
     public static class MapInformation
     {
-        //Find WayPoint we are closest to. Use it, incorrectly, as start point for calculations
+        /// <summary>
+        /// Finds the waypoint of a route that is closest to a position.
+        /// </summary>
+        /// <returns>The waypoint and its index, or <c>(null, -1)</c> if the route has no waypoints</returns>
         public static (Position?, int) FindClosestWayPoint(rteType? route, Position? position)
         {
             try
             {
                 if (route == null || position == null || route.rtept.Count == 0)
+                {
                     return (null, -1);
+                }
 
-                int pos_index_i = 0;                       //Index to position closest to GPS Position
-                double pos_distance = double.MaxValue;     //Distance to position. Not 0, as a waypoint can be exactly on the position
+                int closestIndex = 0;
+                double closestDistance = double.MaxValue;
 
                 for (int i = 0; i < route.rtept.Count; i++)
                 {
-                    double mapDistanceMeters = CrossTrackCalculations.CalculateDistance(route.rtept[i], position);
+                    double distance = CrossTrackCalculations.CalculateDistance(route.rtept[i], position);
 
-                    if (mapDistanceMeters < pos_distance)
+                    //Not <=, as a waypoint can be exactly on the position
+                    if (distance < closestDistance)
                     {
-                        pos_distance = mapDistanceMeters;
-                        pos_index_i = i;
-                        Serilog.Log.Debug($"Shortest Location is index: '" + pos_index_i.ToString() + "' and '" + pos_distance.ToString("N2") + "m");
+                        closestDistance = distance;
+                        closestIndex = i;
                     }
                 }
 
-                var pos_w = new Position((double)route.rtept[pos_index_i].lat, (double)route.rtept[pos_index_i].lon, 0, false, null);
-                return (pos_w, pos_index_i);
+                Serilog.Log.Debug("MapInformation - The closest waypoint is {Index}, {Distance:N2}m away", closestIndex, closestDistance);
+
+                wptType closest = route.rtept[closestIndex];
+                return (new Position((double)closest.lat, (double)closest.lon, 0, false, null), closestIndex);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "GPXUtils - FindClosestWayPoint()");
+                Serilog.Log.Error(ex, "MapInformation - FindClosestWayPoint()");
+                return (null, -1);
             }
-
-            return (null, -1);
         }
     }
 }

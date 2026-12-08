@@ -273,6 +273,9 @@ namespace hajk
             return min > max ? (min + adjustment, max - adjustment) : (min - adjustment, max + adjustment);
         }
 
+        /// <summary>
+        /// Zooms the map to the extent of a GPX, so that all of it is shown.
+        /// </summary>
         public static void ZoomToGpx(GpxClass gpx)
         {
             boundsType? bounds = gpx.GetBounds();
@@ -281,9 +284,46 @@ namespace hajk
                 return;
             }
 
+            SyncViewportSize();
+
             var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
             var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
             Fragment_map.mapControl?.Map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
+        }
+
+        /// <summary>
+        /// Centers the map on a position, at the highest zoom level of the map.
+        /// </summary>
+        public static void ZoomToMaximum(double latitude, double longitude)
+        {
+            var navigator = Fragment_map.mapControl?.Map.Navigator;
+            if (navigator == null || navigator.Resolutions.Count == 0)
+            {
+                return;
+            }
+
+            SyncViewportSize();
+
+            //The resolutions are the zoom levels of the tile layer. The smallest is the highest zoom level
+            var (x, y) = SphericalMercator.FromLonLat(longitude, latitude);
+            navigator.CenterOnAndZoomTo(new MPoint(x, y), navigator.Resolutions.Min());
+        }
+
+        /// <summary>
+        /// Gives the navigator the size of the map control again. The thumbnails change the size of the viewport of the map, and the map control only
+        /// sets it back when it is laid out. Zooming to an extent with the wrong size shows only a section of it.
+        /// </summary>
+        private static void SyncViewportSize()
+        {
+            var mapControl = Fragment_map.mapControl;
+            float? pixelDensity = mapControl?.GetPixelDensity();
+            if (mapControl == null || pixelDensity == null || mapControl.Width <= 0 || mapControl.Height <= 0)
+            {
+                return;
+            }
+
+            //Like the map control: the size is in device independent units, not in pixels
+            mapControl.Map.Navigator.SetSize(mapControl.Width / pixelDensity.Value, mapControl.Height / pixelDensity.Value);
         }
 
         /// <summary>
@@ -316,7 +356,11 @@ namespace hajk
                 return null;
             }
 
-            return GPXOptimize.Optimize(GpxClass.FromXml(routeTrack.GPX));
+            //Parsed here, so nothing else uses it and it can be optimized without making a copy
+            GpxClass gpx = GpxClass.FromXml(routeTrack.GPX);
+            GPXOptimize.OptimizeInPlace(gpx);
+
+            return gpx;
         }
 
         private static MemoryLayer? CreateLayer(GpxClass? gpx, GPXType? gpxType)
@@ -368,10 +412,6 @@ namespace hajk
                     Coordinate current = coords[i];
                     Coordinate next = coords[i + 1];
 
-                    //End points for line
-                    GPXUtils.Position p1 = new(current.X, current.Y, 0, false, null);
-                    GPXUtils.Position p2 = new(next.X, next.Y, 0, false, null);
-
                     //Quarter point on line for arrow
                     MPoint quarter = Utils.Misc.CalculateQuarter(current.Y, current.X, next.Y, next.X);
 
@@ -383,7 +423,7 @@ namespace hajk
                         MaxVisible = EndMarkerMaxVisible,
                         MinVisible = 0.0f,
                         RotateWithMap = true,
-                        SymbolRotation = positionHandler.CalculateProjectedBearing(p1, p2),
+                        SymbolRotation = positionHandler.CalculateProjectedBearing(current.X, current.Y, next.X, next.Y),
                         Offset = new Offset(0, 0),
                     });
                     features.Add(arrow);
