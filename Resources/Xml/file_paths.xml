@@ -1,5 +1,10 @@
 ﻿<?xml version="1.0" encoding="utf-8" ?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Fragment_Preferences.ShareFolder is "Sharing" below Environment.SpecialFolder.Personal. This covers it when that is the app's files folder -->
+    <files-path
+        name="shared_files_root"
+        path="Sharing/" />
+    <!-- The folder this file originally listed. Kept, so sharing from that folder keeps working -->
     <files-path
         name="shared_files"
         path="Documents/Sharing/" />

@@ -90,7 +90,10 @@ namespace hajk.GPX
                     return path;
                 });
 
-                Share.ShareFile(Android.App.Application.Context, fileToShare, GpxMimeType);
+                if (!Share.ShareFile(Android.App.Application.Context, fileToShare, GpxMimeType))
+                {
+                    ShowExportToast("Failed to share the file");
+                }
             }
             catch (Exception ex)
             {
