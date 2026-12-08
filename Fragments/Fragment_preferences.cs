@@ -73,7 +73,9 @@ namespace hajk
         public static readonly string Backups = rootPath + "/" + "Backups";                 //Working folder Backups
         public static readonly string MapFolder = LiveData + "/" + "MapTiles";              //Folder to store offline tiles (one file per MapSource)
         public static readonly string CheckpointGPX = LiveData + "/" + "Checkpoint.gpx";    //Checkpoint file for GPX recordings
-        public static readonly string ShareFolder = Path.Combine(rootPath, "Sharing");      //Folder for sharing files - Cleaned up app at startup
+        //Folder for sharing files - Cleaned up app at startup. Must be "Sharing" below the app's files folder: that is what the file provider hands out (Resources/Xml/file_paths.xml).
+        //Not below rootPath, as the Personal folder is not the files folder on every device (on some it is the "Documents" folder in it)
+        public static readonly string ShareFolder = Path.Combine(Android.App.Application.Context.FilesDir?.AbsolutePath ?? rootPath, "Sharing");
 
         public const int MinZoom = 0;                                   //MinZoom level to use
         public const int MaxZoom = 16;                                  //MaxZoom level to use

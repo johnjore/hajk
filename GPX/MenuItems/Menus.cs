@@ -3,6 +3,8 @@ using Android.Content;
 using Android.Views;
 using Android.Widget;
 using Serilog;
+using SharpGPX;
+using SharpGPX.GPX1_1;
 using System.Globalization;
 
 namespace hajk.GPX
@@ -85,6 +87,16 @@ namespace hajk.GPX
         private static string CreateSuggestedFileName(string? routeName)
         {
             return FileNameSanitizer.Sanitize(DateTime.Now.ToString("yyMMdd", CultureInfo.InvariantCulture) + "-" + routeName);
+        }
+
+        /// <summary>
+        /// The first point of the first route, or if there are no routes, of the first track.
+        /// </summary>
+        /// <returns>The point, or <c>null</c> if there are no points</returns>
+        private static wptType? GetStartPoint(GpxClass gpx)
+        {
+            return gpx.Routes.SelectMany(route => route.rtept).FirstOrDefault()
+                ?? gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).FirstOrDefault();
         }
 
         /// <summary>

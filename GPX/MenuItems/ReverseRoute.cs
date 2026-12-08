@@ -55,7 +55,11 @@ namespace hajk.GPX
 
                 record.Name += ReversedSuffix;
                 record.Description += ReversedSuffix;
-                record.GPXStartLocation = GetStartLocation(reversed) ?? record.GPXStartLocation;
+                if (GetStartPoint(reversed) is { } start)
+                {
+                    record.GPXStartLocation = $"{start.lat.ToString(CultureInfo.InvariantCulture)},{start.lon.ToString(CultureInfo.InvariantCulture)}";
+                }
+
                 record.GPX = reversed.ToXml();
 
                 //Id 0 saves it as a new route or track
@@ -110,20 +114,6 @@ namespace hajk.GPX
             {
                 (items[first], items[last]) = (items[last], items[first]);
             }
-        }
-
-        /// <summary>
-        /// The start of the route or track as "latitude,longitude", the format of <see cref="GPXDataRouteTrack.GPXStartLocation"/>.
-        /// </summary>
-        /// <returns>The start, or <c>null</c> if there are no points</returns>
-        private static string? GetStartLocation(GpxClass gpx)
-        {
-            wptType? start = gpx.Routes.SelectMany(route => route.rtept).FirstOrDefault()
-                ?? gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).FirstOrDefault();
-
-            return start == null
-                ? null
-                : $"{start.lat.ToString(CultureInfo.InvariantCulture)},{start.lon.ToString(CultureInfo.InvariantCulture)}";
         }
     }
 }

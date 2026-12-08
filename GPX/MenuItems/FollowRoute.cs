@@ -11,7 +11,7 @@ namespace hajk.GPX
     internal static partial class Menus
     {
         /// <summary>
-        /// Shows the route or track on the map, switches to the map and starts recording.
+        /// Shows the route or track on the map, switches to the map, zooms in on the start of it and starts recording.
         /// </summary>
         public static async Task FollowRoute(GPXViewHolder vh, ViewGroup parent)
         {
@@ -27,7 +27,8 @@ namespace hajk.GPX
                 return;
             }
 
-            DisplayMapItems.AddRouteTrackToMap(routeTrack, true, layerName, true);
+            //Not zoomed to the whole route: the map shows the start of it
+            DisplayMapItems.AddRouteTrackToMap(routeTrack, true, layerName, false);
             SwitchToMap(parent);
 
             //The route for the off-route detection. It is not the optimized one, so it has all waypoints. Its keywords hold the id of the route or track
@@ -35,6 +36,11 @@ namespace hajk.GPX
             activeRoute.Metadata ??= new metadataType();
             activeRoute.Metadata.keywords = id.ToString();
             MainActivity.ActiveRoute = activeRoute;
+
+            if (GetStartPoint(activeRoute) is { } start)
+            {
+                DisplayMapItems.ZoomToMaximum((double)start.lat, (double)start.lon);
+            }
 
             RecordTrack.StartRecording();
         }
