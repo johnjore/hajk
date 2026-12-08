@@ -65,11 +65,8 @@ namespace hajk
                 await RequestPermissionsAsync();
                 await StartLocationServiceAsync();
 
-                //Enable Compass Sensor
-                CompassData.EnableCompass();
-
                 //Disable battery optimization
-                Utilities.BatteryOptimization.SetDozeOptimization(this);
+                Utilities.BatteryOptimization.RequestIgnoreBatteryOptimizations(this);
 
                 await RunStartupTasksAsync();
             }
@@ -225,10 +222,10 @@ namespace hajk
             RunStep("Clean share folder", () => Share.CleanSharefolder());
 
             Log.Debug("Notify user if battery save mode is enabled?");
-            RunStep("Battery save mode notification", () => Utilities.BatteryOptimization.BatterySaveModeNotification());
+            RunStep("Battery save mode notification", () => Utilities.BatteryOptimization.NotifyWhenEnergySaverIsOn());
 
             Log.Debug("Notify user if location permission does not allow background collection");
-            await RunStepAsync("Location permission notification", () => Utilities.AppPermissions.LocationPermissionNotification(this));
+            await RunStepAsync("Location permission notification", () => Utilities.AppPermissions.NotifyIfBackgroundLocationNotGrantedAsync());
         }
 
         private static void RunStep(string name, Action step)
@@ -505,6 +502,10 @@ namespace hajk
         protected override void OnPause()
         {
             Log.Information("OnPause()");
+
+            //Only the compass button on the map uses the compass, and nobody sees it now
+            CompassData.DisableCompass();
+
             base.OnPause();
         }
 
@@ -512,6 +513,9 @@ namespace hajk
         {
             Log.Information("OnResume()");
             base.OnResume();
+
+            //Also runs after OnCreate, so this is where the compass is started at startup
+            CompassData.EnableCompass();
         }
 
         protected override void OnDestroy()

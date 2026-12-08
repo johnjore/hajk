@@ -52,7 +52,10 @@ namespace hajk.GPX
                 await DownloadRasterImageMap.ExportMapTilesAsync(gpx_to_export, fileToShare);
 
                 //Share
-                Share.ShareFile(Android.App.Application.Context, fileToShare, "application/octet-stream");
+                if (!Share.ShareFile(Android.App.Application.Context, fileToShare, "application/octet-stream"))
+                {
+                    ShowExportToast("Failed to share the file");
+                }
             })
             .SetNegativeButton(Resource.String.Cancel, delegate
             {
