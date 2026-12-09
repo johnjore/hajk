@@ -44,7 +44,7 @@ namespace hajk
                     return;
                 }
 
-                bool downloadOfflineMap = await AskAsync("Offline Map", "Download map for offline usage?");
+                bool downloadOfflineMap = await AskDownloadOfflineMapAsync();
 
                 //Importing is CPU heavy, so keep it off the UI thread
                 await Task.Run(() => ImportAsync(gpx, downloadOfflineMap));
@@ -92,7 +92,7 @@ namespace hajk
                     return;
                 }
 
-                bool downloadOfflineMap = await AskAsync("Offline Map", "Download map for offline usage?");
+                bool downloadOfflineMap = await AskDownloadOfflineMapAsync();
                 await Task.Run(() => ImportAsync(gpx, downloadOfflineMap));
             }
             catch (Exception ex)
@@ -264,6 +264,20 @@ namespace hajk
         private static Task<bool> ConfirmImportAsync(string fileName, GpxClass gpx)
         {
             return AskAsync($"'{fileName}'", DescribeContents(gpx));
+        }
+
+        /// <summary>
+        /// Asks if the maps should be downloaded for offline usage. If they should, but the selected map source can't be used for
+        /// downloading, the user is told why (once, not for every imported item) and the answer is no.
+        /// </summary>
+        private static async Task<bool> AskDownloadOfflineMapAsync()
+        {
+            if (!await AskAsync("Offline Map", "Download map for offline usage?"))
+            {
+                return false;
+            }
+
+            return await TileCache.GetBulkDownloadUrlTemplateAsync() != null;
         }
 
         private static async Task<bool> AskAsync(string title, string message)
@@ -538,7 +552,7 @@ namespace hajk
                     Log.Warning("GpxImporter - Not all elevation data was downloaded for route or track {Id}", id);
                 }
 
-                await DownloadRasterImageMap.DownloadMapAsync(bounds, id);
+                bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(bounds, id);
 
                 //Update with elevation data
                 GPXDataRouteTrack current = record;
@@ -580,7 +594,7 @@ namespace hajk
                     await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                ShowToast($"Finished downloads for '{record.Name}'");
+                ShowToast(mapDownloaded ? $"Finished downloads for '{record.Name}'" : $"Finished '{record.Name}', but not all map tiles were downloaded");
                 return true;
             }
             catch (Exception ex)
