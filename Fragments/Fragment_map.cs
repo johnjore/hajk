@@ -180,7 +180,7 @@ namespace hajk.Fragments
                     Margin = new MRect(10, 20),
                 });
             }
-            catch (OperationCanceledException)
+            catch (System.OperationCanceledException)
             {
                 //The view was destroyed before the layers were ready
             }
@@ -313,7 +313,7 @@ namespace hajk.Fragments
                     await Task.Delay(SingleTapDelay, cancellationToken);
                     await action();
                 }
-                catch (OperationCanceledException)
+                catch (System.OperationCanceledException)
                 {
                     //A DoubleTap arrived, so the action of the SingleTap is skipped
                 }
