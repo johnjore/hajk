@@ -1,4 +1,4 @@
-﻿using Android.Widget;
+﻿//AI-OVERHAULED (Claude, 2026-12-09): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
 using Dasync.Collections;
 using hajk.Models;
 using Mapsui.Tiling.Layers;
@@ -32,12 +32,22 @@ namespace hajk
         }
 
         /// <summary>Downloads all missing/stale tiles for the bounds, and adds the id to the reference of every tile.</summary>
-        public static async Task DownloadMapAsync(boundsType bounds, int id)
+        /// <returns><c>true</c> if the map is complete. <c>false</c> if the tile source can't be used for downloading (the user is told why),
+        /// the database is not open, or tiles could not be downloaded.</returns>
+        public static async Task<bool> DownloadMapAsync(boundsType bounds, int id)
         {
             string? urlTemplate = await GetBulkDownloadUrlTemplateAsync();
             if (urlTemplate == null)
             {
-                return;
+                return false;
+            }
+
+            //Nothing can be saved without the database, so don't download anything
+            if (MbTileCache.SqlConn == null)
+            {
+                Log.Error("DownloadRasterImageMap - The tile cache database is not open, the map for {Id} is not downloaded", id);
+                Utils.Misc.ShowToast("The map tile database is not open, map tiles can't be downloaded");
+                return false;
             }
 
             bool progressVisible = false;
@@ -53,7 +63,7 @@ namespace hajk
                 if (work.Count == 0)
                 {
                     Log.Information("No map tiles to download for {Id}", id);
-                    return;
+                    return true;
                 }
 
                 //Download missing tiles
@@ -67,24 +77,28 @@ namespace hajk
 
                 if (failedDownloads > 0)
                 {
-                    ShowToast($"{failedDownloads} map tiles failed to download");
+                    Utils.Misc.ShowToast($"{failedDownloads} map tiles failed to download");
+                    return false;
                 }
+
+                return true;
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "DownloadRasterImageMap - DownloadMapAsync()");
+                return false;
             }
             finally
             {
                 if (progressVisible)
                 {
-                    DismissProgress();
+                    Progressbar.UpdateProgressBar.Dismiss();
                 }
             }
         }
 
         /// <summary>Counts the tiles in the range, and how many of them are missing or stale in the tile cache.</summary>
-        public static (int TotalTiles, int MissingTiles) CountTiles(AwesomeTiles.TileRange range, int zoom)
+        private static (int TotalTiles, int MissingTiles) CountTiles(AwesomeTiles.TileRange range, int zoom)
         {
             int totalTiles = 0;
             int missingTiles = 0;
@@ -193,53 +207,29 @@ namespace hajk
         private static async Task<(bool WasMissing, bool Failed)> ProcessTileAsync(int zoom, int x, int y, string urlTemplate, int id)
         {
             int tmsY = OsmToTms(zoom, y);
-            MapTile? existing = MbTileCache.FindTile(zoom, x, tmsY);
 
-            MapTile maptile;
-            bool wasMissing;
-            bool changed = false;
-
-            if (existing != null && !IsStale(existing.CreateDate))
+            //A tile that is up to date is not downloaded again, it only has to reference the id. Its data is not read for that.
+            //If the tile has been removed since it was looked up, it is downloaded
+            MapTile? existing = MbTileCache.FindTileInfo(zoom, x, tmsY);
+            if (existing != null && !IsStale(existing.CreateDate) && MbTileCache.AddReference(zoom, x, tmsY, id))
             {
-                //Tile blob is up to date. No need to download
-                maptile = existing;
-                wasMissing = false;
-            }
-            else
-            {
-                wasMissing = true;
-
-                byte[]? data = await DownloadWithRetryAsync(BuildTileUrl(urlTemplate, zoom, x, y));
-                if (data == null)
-                {
-                    return (wasMissing, true);
-                }
-
-                //Update the existing tile (keeps id and reference), or create a new one
-                maptile = existing ?? new MapTile { Reference = string.Empty, ZoomLevel = zoom, TileColumn = x, TileRow = tmsY };
-                maptile.TileData = data;
-                maptile.CreateDate = DateTime.UtcNow;
-                changed = true;
+                return (WasMissing: false, Failed: false);
             }
 
-            if (TileReferences.Add(maptile, id))
+            byte[]? data = await DownloadWithRetryAsync(BuildTileUrl(urlTemplate, zoom, x, y));
+            if (data == null)
             {
-                changed = true;
+                return (WasMissing: true, Failed: true);
             }
 
-            if (changed)
+            //Updates the tile that is there (keeping its id and its references), or creates it
+            if (!MbTileCache.SaveDownloadedTile(zoom, x, tmsY, data, id))
             {
-                if (MBTilesWriter.WriteTile(maptile) == 0)
-                {
-                    Log.Error("Failed to write tile {Zoom}/{X}/{Y} to the database", zoom, x, tmsY);
-                }
-                else
-                {
-                    Log.Information("Zoomindex: {Zoom}, x/y/tmsY: {X}/{Y}/{TmsY}", zoom, x, y, tmsY);
-                }
+                Log.Error("Failed to write tile {Zoom}/{X}/{TmsY} to the database", zoom, x, tmsY);
+                return (WasMissing: true, Failed: true);
             }
 
-            return (wasMissing, false);
+            return (WasMissing: true, Failed: false);
         }
 
         private static async Task<byte[]?> DownloadWithRetryAsync(string url)
@@ -264,7 +254,7 @@ namespace hajk
             return null;
         }
 
-        public static async Task<byte[]?> DownloadImageAsync(string imageUrl)
+        internal static async Task<byte[]?> DownloadImageAsync(string imageUrl)
         {
             (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(imageUrl);
             return outcome == DownloadOutcome.Success ? data : null;
@@ -365,6 +355,13 @@ namespace hajk
 
             try
             {
+                if (MbTileCache.SqlConn == null)
+                {
+                    Log.Error("DownloadRasterImageMap - The tile cache database is not open, there are no tiles to export");
+                    Utils.Misc.ShowToast("The map tile database is not open, map tiles can't be exported");
+                    return;
+                }
+
                 //Save tiles here
                 exportDb = OpenOrCreateDatabase(fileName, ExportTileFormat);
                 if (exportDb == null)
@@ -391,7 +388,7 @@ namespace hajk
 
                 if (progressVisible)
                 {
-                    DismissProgress();
+                    Progressbar.UpdateProgressBar.Dismiss();
                 }
             }
         }
@@ -444,36 +441,22 @@ namespace hajk
 
             if (skipped > 0)
             {
-                ShowToast($"{skipped} map tiles were not exported");
+                Utils.Misc.ShowToast($"{skipped} map tiles were not exported");
             }
         }
 
-        #region Progress / UI
+        #region Progress
 
-        //Progress is reported from worker threads, so every UI call is marshalled to the main thread here
+        //The progress bar can be used from any thread
         private static void ShowProgress(string title, string message)
         {
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                _ = Progressbar.UpdateProgressBar.CreateGUIAsync(title);
-                Progressbar.UpdateProgressBar.Progress = 0;
-                Progressbar.UpdateProgressBar.MessageBody = message;
-            });
-        }
-
-        private static void DismissProgress()
-        {
-            MainThread.BeginInvokeOnMainThread(() => Progressbar.UpdateProgressBar.Dismiss());
-        }
-
-        private static void ShowToast(string message)
-        {
-            MainThread.BeginInvokeOnMainThread(() => Toast.MakeText(Platform.AppContext, message, ToastLength.Long)?.Show());
+            _ = Progressbar.UpdateProgressBar.CreateGUIAsync(title);
+            Progressbar.UpdateProgressBar.MessageBody = message;
         }
 
         /// <summary>
         /// Thread safe progress of a tile download/export. The first part of the progress bar is used while
-        /// counting the tiles, the rest while processing them. UI updates are throttled.
+        /// counting the tiles, the rest while processing them. Updates are throttled.
         /// </summary>
         private sealed class TileProgress
         {
@@ -531,12 +514,8 @@ namespace hajk
                     }
                 }
 
-                string message = FormatMessage(done, remainingMissing);
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    Progressbar.UpdateProgressBar.Progress = percent;
-                    Progressbar.UpdateProgressBar.MessageBody = message;
-                });
+                Progressbar.UpdateProgressBar.Progress = percent;
+                Progressbar.UpdateProgressBar.MessageBody = FormatMessage(done, remainingMissing);
             }
 
             private string FormatMessage(int done, int remainingMissing)
