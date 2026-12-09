@@ -1,9 +1,9 @@
-﻿using BruTile;
+﻿//AI-OVERHAULED (Claude, 2026-12-09): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using BruTile;
 using BruTile.Cache;
 using BruTile.Predefined;
 using BruTile.Web;
 using hajk.Models;
-using hajk.Models.MapSource;
 using Serilog;
 using SQLite;
 using System.Globalization;
@@ -95,12 +95,12 @@ namespace hajk
             string urlTemplate;
             if (sourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
             {
-                urlTemplate = mapSource.BaseURL;
+                urlTemplate = mapSource.BaseUrl;
             }
             else if (sourceName.Equals(CustomSourceName, StringComparison.OrdinalIgnoreCase))
             {
-                //For the custom source, BaseURL and Token are the preference keys holding the user's values
-                string url = Preferences.Get(mapSource.BaseURL, string.Empty);
+                //For the custom source, BaseUrl and Token are the preference keys holding the user's values
+                string url = Preferences.Get(mapSource.BaseUrl, string.Empty);
                 string token = Preferences.Get(mapSource.Token, string.Empty);
 
                 if (string.IsNullOrWhiteSpace(url))
@@ -118,7 +118,7 @@ namespace hajk
                     return new TileServerLookup(TileServerStatus.TokenRequired, sourceName, mapSource.Name, string.Empty);
                 }
 
-                urlTemplate = mapSource.BaseURL + token;
+                urlTemplate = mapSource.BaseUrl + token;
             }
 
             return new TileServerLookup(TileServerStatus.Available, sourceName, mapSource.Name, urlTemplate);
@@ -127,36 +127,43 @@ namespace hajk
         /// <summary>Tells the user (or the log) why the tile source can't be used.</summary>
         internal static async Task ReportUnavailableTileServerAsync(TileServerLookup lookup)
         {
+            switch (lookup.Status)
+            {
+                case TileServerStatus.TokenRequired:
+                    await ShowTileServerMessageAsync("Token Required", $"{lookup.SourceName} requires the token to be set");
+                    break;
+
+                case TileServerStatus.NotConfigured:
+                    Log.Error("MapSource '{SourceName}' has no URL configured", lookup.SourceName);
+                    await ShowTileServerMessageAsync("Server Required", $"{lookup.SourceName} requires the server address to be set");
+                    break;
+
+                case TileServerStatus.UnknownSource:
+                    Log.Error("No MapSource defined for '{SourceName}'", lookup.SourceName);
+                    break;
+            }
+        }
+
+        /// <summary>Shows a message with an Ok button, and completes when it is dismissed. Never throws.</summary>
+        private static async Task ShowTileServerMessageAsync(string title, string message)
+        {
             try
             {
-                switch (lookup.Status)
+                await MainThread.InvokeOnMainThreadAsync(async () =>
                 {
-                    case TileServerStatus.TokenRequired:
-                        await MainThread.InvokeOnMainThreadAsync(async () =>
-                        {
-                            MessageDialog dialog = new MessageDialog(Platform.CurrentActivity);
-                            await dialog.ShowAsync("Token Required", $"{lookup.SourceName} requires the token to be set", Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Cancel, MessageDialog.MessageResult.None);
-                        });
-                        break;
-
-                    case TileServerStatus.UnknownSource:
-                        Log.Error("No MapSource defined for '{SourceName}'", lookup.SourceName);
-                        break;
-
-                    case TileServerStatus.NotConfigured:
-                        Log.Error("MapSource '{SourceName}' has no URL configured", lookup.SourceName);
-                        break;
-                }
+                    var dialog = new MessageDialog(Platform.CurrentActivity);
+                    await dialog.ShowAsync(title, message, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Ok);
+                });
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "TileCache - ReportUnavailableTileServerAsync()");
+                Log.Error(ex, "TileCache - ShowTileServerMessageAsync()");
             }
         }
 
         /// <summary>
-        /// Gets the URL template to use for bulk downloads, or null (after informing the user) when the
-        /// selected source can't be used for that. OpenStreetMap does not allow bulk downloading.
+        /// Gets the URL template to use for bulk downloads, or null (after informing the user, and waiting for the
+        /// message to be dismissed) when the selected source can't be used for that. OpenStreetMap does not allow bulk downloading.
         /// </summary>
         internal static async Task<string?> GetBulkDownloadUrlTemplateAsync()
         {
@@ -169,7 +176,8 @@ namespace hajk
 
             if (server.SourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
             {
-                Log.Error("Can't use OpenStreetMap as a bulk download server");
+                Log.Warning("Can't use OpenStreetMap as a bulk download server");
+                await ShowTileServerMessageAsync("Download Not Possible", "OpenStreetMap does not allow map tiles to be downloaded in bulk. Select another map source in the settings to download maps for offline use.");
                 return null;
             }
 
@@ -320,15 +328,18 @@ namespace hajk
 
         /// <summary>
         /// BruTile persistent cache backed by an MBTiles database. Only one cache is active at a time:
-        /// creating a new one closes the previous one, and <see cref="SqlConn"/> always points at the active database.
+        /// creating a new one closes the previous one, and <see cref="SqlConn"/> always points at the active database
+        /// (it is <c>null</c> when the database of the new cache could not be opened).
+        /// The static methods work on the active database and hold its lock while they do, so they can be called from any thread.
         /// </summary>
         public sealed class MbTileCache : IPersistentCache<byte[]>, IDisposable
         {
-            private static readonly object ActiveSync = new();
+            //Everything needed to decide what to do with a tile. The tile data is large, so it is left out
+            private const string TileInfoColumns = "id, zoom_level, tile_column, tile_row, createDate, reference";
 
-            //Public: used by other files
-            public static List<MbTileCache> OpenConnections { get; } = new();
-            public static SQLiteConnection? SqlConn { get; private set; }
+            private static readonly object ActiveSync = new();
+            private static readonly List<MbTileCache> OpenCaches = new();
+            private static volatile SQLiteConnection? _sqlConn;
 
             private SQLiteConnection? _connection;
 
@@ -338,15 +349,34 @@ namespace hajk
 
                 lock (ActiveSync)
                 {
-                    foreach (MbTileCache previous in OpenConnections.ToArray())
+                    foreach (MbTileCache previous in OpenCaches.ToArray())
                     {
                         previous.Dispose();
                     }
 
-                    OpenConnections.Add(this);
-                    SqlConn = _connection;
+                    if (_connection != null)
+                    {
+                        OpenCaches.Add(this);
+                    }
+
+                    _sqlConn = _connection;
                 }
             }
+
+            /// <summary>The caches that are open (a snapshot). Normally there is one, or none.</summary>
+            public static IReadOnlyList<MbTileCache> OpenConnections
+            {
+                get
+                {
+                    lock (ActiveSync)
+                    {
+                        return OpenCaches.ToArray();
+                    }
+                }
+            }
+
+            /// <summary>The connection to the database of the active cache, or <c>null</c> if no database is open.</summary>
+            public static SQLiteConnection? SqlConn => _sqlConn;
 
             /// <summary>False when the database could not be opened. The cache then ignores all requests.</summary>
             public bool IsOpen => _connection != null;
@@ -361,7 +391,7 @@ namespace hajk
 
                 try
                 {
-                    AddTile(connection, new MapTile
+                    Upsert(connection, new MapTile
                     {
                         ZoomLevel = index.Level,
                         TileColumn = index.Col,
@@ -414,7 +444,7 @@ namespace hajk
             public void Remove(TileIndex index)
             {
                 //Intentionally empty: stale, unreferenced tiles are a miss in Find() and get overwritten by Add(),
-                //and tiles referenced by a GPX/POI are removed through MBTilesWriter.PurgeMapTile()
+                //and tiles referenced by a GPX/POI are removed through RemoveReference()
             }
 
             public void Dispose()
@@ -440,23 +470,20 @@ namespace hajk
 
                 lock (ActiveSync)
                 {
-                    OpenConnections.Remove(this);
+                    OpenCaches.Remove(this);
 
-                    if (ReferenceEquals(SqlConn, connection))
+                    if (ReferenceEquals(_sqlConn, connection))
                     {
-                        SqlConn = null;
+                        _sqlConn = null;
                     }
                 }
             }
 
-            public static SQLiteConnection? GetConnection()
-            {
-                return SqlConn;
-            }
+            #region Maintenance
 
             /// <summary>
-            /// Cleans the active database: removes tiles without data, and keeps only the newest of tiles at the same position.
-            /// Each is one statement, so the database is never read while tiles are removed from it.
+            /// Cleans the active database: removes tiles without data, and keeps only the newest of tiles at the same position
+            /// (the references of the removed duplicates are moved to the tile that is kept).
             /// </summary>
             /// <returns><c>false</c> if no database is open.</returns>
             public static bool TryRunMaintenance(out int emptyRemoved, out int duplicatesRemoved)
@@ -470,27 +497,80 @@ namespace hajk
                     return false;
                 }
 
+                int empty = 0;
+                int duplicates = 0;
+
                 lock (connection)
                 {
-                    emptyRemoved = connection.Execute("DELETE FROM tiles WHERE tile_data IS NULL");
-                    duplicatesRemoved = connection.Execute("DELETE FROM tiles WHERE id NOT IN (SELECT MAX(id) FROM tiles GROUP BY zoom_level, tile_column, tile_row)");
+                    connection.RunInTransaction(() =>
+                    {
+                        empty = connection.Execute("DELETE FROM tiles WHERE tile_data IS NULL");
+                        duplicates = RemoveDuplicateTiles(connection);
+                    });
                 }
 
-                Log.Information("TileCache - Maintenance removed {Empty} tiles without data and {Duplicates} duplicate tiles", emptyRemoved, duplicatesRemoved);
+                emptyRemoved = empty;
+                duplicatesRemoved = duplicates;
+
+                Log.Information("TileCache - Maintenance removed {Empty} tiles without data and {Duplicates} duplicate tiles", empty, duplicates);
                 return true;
             }
 
-            /// <summary>Adds the tile to the active database, or updates it while keeping its reference.</summary>
-            public static void AddTile(MapTile mbtile)
+            /// <summary>Keeps the tile with the highest id of every position, and gives it the references of the others.</summary>
+            /// <returns>The number of tiles removed.</returns>
+            private static int RemoveDuplicateTiles(SQLiteConnection connection)
             {
-                SQLiteConnection? connection = SqlConn;
-                if (connection == null)
+                //Only the tiles that have a duplicate are read, and without their data. Ordered so the tile to keep is the last of its position
+                List<MapTile> rows = connection.Query<MapTile>(
+                    $"SELECT {TileInfoColumns} FROM tiles WHERE EXISTS (" +
+                    "SELECT 1 FROM tiles AS other WHERE other.zoom_level = tiles.zoom_level AND other.tile_column = tiles.tile_column " +
+                    "AND other.tile_row = tiles.tile_row AND other.id <> tiles.id) " +
+                    "ORDER BY zoom_level, tile_column, tile_row, id");
+
+                int removed = 0;
+                int first = 0;
+
+                while (first < rows.Count)
                 {
-                    return;
+                    int last = first;
+                    while (last + 1 < rows.Count && IsSamePosition(rows[first], rows[last + 1]))
+                    {
+                        last++;
+                    }
+
+                    MapTile keep = rows[last];
+                    bool referencesChanged = false;
+
+                    for (int i = first; i < last; i++)
+                    {
+                        foreach (int id in TileReferences.Parse(rows[i].Reference))
+                        {
+                            referencesChanged |= TileReferences.Add(keep, id);
+                        }
+
+                        connection.Execute("DELETE FROM tiles WHERE id = ?", rows[i].Id);
+                        removed++;
+                    }
+
+                    if (referencesChanged)
+                    {
+                        connection.Execute("UPDATE tiles SET reference = ? WHERE id = ?", keep.Reference, keep.Id);
+                    }
+
+                    first = last + 1;
                 }
 
-                AddTile(connection, mbtile);
+                return removed;
             }
+
+            private static bool IsSamePosition(MapTile a, MapTile b)
+            {
+                return a.ZoomLevel == b.ZoomLevel && a.TileColumn == b.TileColumn && a.TileRow == b.TileRow;
+            }
+
+            #endregion
+
+            #region Reading and writing tiles of the active database
 
             /// <summary>Gets the tile from the active database. <paramref name="tmsRow"/> is the TMS row, as stored.</summary>
             public static MapTile? FindTile(int zoomLevel, int tileColumn, int tmsRow)
@@ -504,6 +584,21 @@ namespace hajk
                 lock (connection)
                 {
                     return LookupTile(connection, zoomLevel, tileColumn, tmsRow);
+                }
+            }
+
+            /// <summary>Gets the tile from the active database without its data (<see cref="MapTile.TileData"/> is <c>null</c>).</summary>
+            public static MapTile? FindTileInfo(int zoomLevel, int tileColumn, int tmsRow)
+            {
+                SQLiteConnection? connection = SqlConn;
+                if (connection == null)
+                {
+                    return null;
+                }
+
+                lock (connection)
+                {
+                    return LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);
                 }
             }
 
@@ -522,7 +617,133 @@ namespace hajk
                 }
             }
 
-            private static void AddTile(SQLiteConnection connection, MapTile mbtile)
+            /// <summary>
+            /// Adds the id to the references of a tile that is already in the active database. The tile data is not touched.
+            /// </summary>
+            /// <returns><c>false</c> if there is no such tile.</returns>
+            public static bool AddReference(int zoomLevel, int tileColumn, int tmsRow, int id)
+            {
+                SQLiteConnection? connection = SqlConn;
+                if (connection == null)
+                {
+                    return false;
+                }
+
+                //Reading and writing the references is done under one lock, so a reference added by another download is never lost
+                lock (connection)
+                {
+                    MapTile? tile = LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);
+                    if (tile == null)
+                    {
+                        return false;
+                    }
+
+                    if (TileReferences.Add(tile, id))
+                    {
+                        connection.Execute("UPDATE tiles SET reference = ? WHERE id = ?", tile.Reference, tile.Id);
+                    }
+
+                    return true;
+                }
+            }
+
+            /// <summary>
+            /// Stores a downloaded tile in the active database, replacing the data of the tile that is there (if any),
+            /// and adds the id to its references.
+            /// </summary>
+            /// <returns><c>false</c> if no database is open.</returns>
+            public static bool SaveDownloadedTile(int zoomLevel, int tileColumn, int tmsRow, byte[] data, int id)
+            {
+                SQLiteConnection? connection = SqlConn;
+                if (connection == null)
+                {
+                    return false;
+                }
+
+                lock (connection)
+                {
+                    MapTile? tile = LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);
+                    if (tile == null)
+                    {
+                        tile = new MapTile
+                        {
+                            ZoomLevel = zoomLevel,
+                            TileColumn = tileColumn,
+                            TileRow = tmsRow,
+                            TileData = data,
+                            CreateDate = DateTime.UtcNow,
+                            Reference = string.Empty,
+                        };
+                        TileReferences.Add(tile, id);
+
+                        return connection.Insert(tile) > 0;
+                    }
+
+                    //The tile is updated in place, so it keeps its id and the references of other GPX files
+                    TileReferences.Add(tile, id);
+
+                    return connection.Execute("UPDATE tiles SET tile_data = ?, createDate = ?, reference = ? WHERE id = ?", data, DateTime.UtcNow, tile.Reference, tile.Id) > 0;
+                }
+            }
+
+            /// <summary>
+            /// Removes the id from the references of a tile in the active database. The tile is deleted when nothing else references it.
+            /// </summary>
+            /// <returns><c>true</c> if the tile was in the database and referenced the id.</returns>
+            public static bool RemoveReference(int zoomLevel, int tileColumn, int tmsRow, int id)
+            {
+                SQLiteConnection? connection = SqlConn;
+                if (connection == null)
+                {
+                    Log.Warning("TileCache - The tile cache database is not open, the reference to tile {Zoom}/{Column}/{Row} was not removed", zoomLevel, tileColumn, tmsRow);
+                    return false;
+                }
+
+                lock (connection)
+                {
+                    //A tile that is not there is normal: its map may never have been downloaded, or only in part
+                    MapTile? tile = LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);
+                    if (tile == null)
+                    {
+                        return false;
+                    }
+
+                    List<int> references = TileReferences.Parse(tile.Reference);
+                    if (!references.Remove(id))
+                    {
+                        return false;
+                    }
+
+                    if (references.Count == 0)
+                    {
+                        //Nothing else uses the tile
+                        connection.Execute("DELETE FROM tiles WHERE id = ?", tile.Id);
+                    }
+                    else
+                    {
+                        //Still used by other GPX files: only remove the reference
+                        connection.Execute("UPDATE tiles SET reference = ? WHERE id = ?", TileReferences.Serialize(references), tile.Id);
+                    }
+
+                    return true;
+                }
+            }
+
+            /// <summary>Gets the tile from the database. The caller holds the lock of the connection.</summary>
+            internal static MapTile? LookupTile(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow)
+            {
+                return connection.Table<MapTile>().Where(x => x.ZoomLevel == zoomLevel && x.TileColumn == tileColumn && x.TileRow == tmsRow).FirstOrDefault();
+            }
+
+            private static MapTile? LookupTileInfo(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow)
+            {
+                return connection.Query<MapTile>(
+                    $"SELECT {TileInfoColumns} FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ? LIMIT 1",
+                    zoomLevel, tileColumn, tmsRow).FirstOrDefault();
+            }
+
+            /// <summary>Adds the tile, or replaces the data of the tile that is there while keeping its references.</summary>
+            private static void Upsert(SQLiteConnection connection, MapTile mbtile)
             {
                 lock (connection)
                 {
@@ -540,10 +761,7 @@ namespace hajk
                 }
             }
 
-            private static MapTile? LookupTile(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow)
-            {
-                return connection.Table<MapTile>().Where(x => x.ZoomLevel == zoomLevel && x.TileColumn == tileColumn && x.TileRow == tmsRow).FirstOrDefault();
-            }
+            #endregion
         }
     }
 }

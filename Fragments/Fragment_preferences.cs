@@ -7,7 +7,6 @@ using AndroidX.Preference;
 using Google.Android.Material.FloatingActionButton;
 using hajk.Fragments;
 using hajk.Models;
-using hajk.Models.MapSource;
 using Serilog;
 
 namespace hajk
