@@ -468,7 +468,7 @@ namespace hajk
 
             foreach (string folder in Directory.GetDirectories(Fragment_Preferences.Backups))
             {
-                Serilog.Log.Warning("Backup - Removing the leftover working folder '{Folder}'", folder);
+                Serilog.Log.Information("Backup - Removing the leftover working folder '{Folder}'", folder);
                 Utils.Misc.EmptyFolder(folder);
             }
         }
