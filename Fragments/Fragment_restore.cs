@@ -555,9 +555,9 @@ namespace hajk.Fragments
 
         private static void RemoveTileLayers()
         {
-            foreach (var layer in Fragment_map.map.Layers.FindLayer(Fragment_Preferences.TileLayerName).ToList())
+            foreach (var layer in Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.TileLayerName).ToList())
             {
-                Fragment_map.map.Layers.Remove(layer);
+                Fragment_map.Map.Layers.Remove(layer);
             }
         }
 

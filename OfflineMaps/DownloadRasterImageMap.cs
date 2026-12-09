@@ -349,7 +349,7 @@ namespace hajk
                 {
                     Name = Fragment_Preferences.TileLayerName,
                 };
-                Fragments.Fragment_map.map.Layers.Insert(0, tileLayer);
+                Fragments.Fragment_map.Map.Layers.Insert(0, tileLayer);
             }
             catch (Exception ex)
             {

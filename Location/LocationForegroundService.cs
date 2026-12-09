@@ -255,7 +255,7 @@ namespace hajk
                 }
 
                 LocationUpdater.UpdateLocationMarker(true, lastKnown);
-                Fragment_map.map.Navigator.ZoomToLevel(Fragment_Preferences.MaxZoom);
+                Fragment_map.Map.Navigator.ZoomToLevel(Fragment_Preferences.MaxZoom);
             }
             catch (Exception ex)
             {

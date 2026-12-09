@@ -572,7 +572,7 @@ namespace hajk
             fabCompass?.Background?.SetTintList(ColorStateList.ValueOf(tracking ? Android.Graphics.Color.Red : Android.Graphics.Color.ParseColor("#ff33b5e5")));
 
             //The map follows the location, so it can't be moved or rotated
-            var navigator = Fragment_map.mapControl?.Map?.Navigator;
+            var navigator = Fragment_map.MapControl?.Map?.Navigator;
             if (navigator != null)
             {
                 navigator.PanLock = tracking;

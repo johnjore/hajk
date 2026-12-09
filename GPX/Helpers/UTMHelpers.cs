@@ -3,6 +3,7 @@ using CoordinateSharp;
 using hajk.Data;
 using hajk.Models;
 using Serilog;
+using System.Globalization;
 
 namespace hajk.GPX
 {
@@ -49,6 +50,23 @@ namespace hajk.GPX
             }
 
             return id;
+        }
+
+        /// <summary>
+        /// Formats a position for a dialog: the GPS position on the first line and the UTM position on the second one.
+        /// The UTM line is left out if the position can not be converted. The numbers are always written with a decimal point.
+        /// </summary>
+        public static string FormatPosition(double latitude, double longitude)
+        {
+            string text = string.Create(CultureInfo.InvariantCulture, $"GPS: {latitude:0.000000}, {longitude:0.000000}");
+
+            UniversalTransverseMercator? utm = LatLonToUTM(latitude, longitude);
+            if (utm != null)
+            {
+                text += string.Create(CultureInfo.InvariantCulture, $"\nUTM: {utm.LongZone}{utm.LatZone} {utm.Easting:0} E {utm.Northing:0} N");
+            }
+
+            return text;
         }
 
         /// <summary>
