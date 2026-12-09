@@ -5,7 +5,6 @@ using Android.Views;
 using Android.Widget;
 using hajk.Data;
 using hajk.Models;
-using hajk.Models.DefaultPrefSettings;
 using SQLite;
 using System.Globalization;
 using System.Text.Json;
@@ -316,33 +315,45 @@ namespace hajk.Fragments
                 }
 
                 AppContext.SetSwitch("System.Reflection.NullabilityInfoContext.IsSupported", true);
-                DefaultPrefSettings? settings = JsonSerializer.Deserialize<DefaultPrefSettings>(File.ReadAllText(SettingsBackupFile));
+                SettingsBackup? settings = JsonSerializer.Deserialize<SettingsBackup>(File.ReadAllText(SettingsBackupFile));
                 if (settings == null)
                 {
                     Serilog.Log.Error("Restore - The settings file is empty");
                     return false;
                 }
 
-                Preferences.Set("DrawPOIOnGui", settings.DrawPOIOnGui);
-                SetNumber("freq_s_OffRoute", settings.freq_s_OffRoute);
-                Preferences.Set("EnableOffRouteWarning", settings.EnableOffRouteWarning);
-                SetNumber("OffTrackDistanceWarning_m", settings.OffTrackDistanceWarning_m);
-                SetNumber("OffTrackRouteSnooze_m", settings.OffTrackRouteSnooze_m);
+                //Without this check the settings that are not in an older file would be restored as 0 and false
+                if (settings.Format != SettingsBackup.CurrentFormat)
+                {
+                    Serilog.Log.Error("Restore - The settings file has format {Format}, this version of the app reads format {Expected}. The preferences are not restored", settings.Format, SettingsBackup.CurrentFormat);
+                    return false;
+                }
+
+                //What to include in a backup. The keys are the ones of the backup dialog
+                Preferences.Set("BackupPreferences", settings.BackupPreferences);
+                Preferences.Set("BackupRoute&TrackData", settings.BackupRouteTrackData);
+                Preferences.Set("BackupPOIData", settings.BackupPoiData);
+                Preferences.Set("BackupMapTiles", settings.BackupMapTiles);
+                Preferences.Set("BackupElevationData", settings.BackupElevationData);
+                SetNumber("KeepNBackups", settings.KeepBackupCount);
+                Preferences.Set("EnableBackupAtStartup", settings.EnableBackupAtStartup);
+
+                //Map
+                Preferences.Set("DrawPOIOnGui", settings.DrawPoiOnGui);
                 Preferences.Set("DrawTracksOnGui", settings.DrawTracksOnGui);
                 Preferences.Set("DrawTrackOnGui", settings.DrawTrackOnGui);
-                SetNumber("freq", settings.freq);
                 Preferences.Set("MapLockNorth", settings.MapLockNorth);
 
                 //The key of the tile source is the same string resource the settings screen uses
-                if (!string.IsNullOrEmpty(settings.OSM_Browse_Source))
+                if (!string.IsNullOrEmpty(settings.TileBrowseSource))
                 {
-                    Preferences.Set(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), settings.OSM_Browse_Source);
+                    Preferences.Set(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), settings.TileBrowseSource);
                 }
 
-                //Backups made before the key was fixed have an empty value: don't clear the current one
-                if (!string.IsNullOrEmpty(settings.CustomServerURL))
+                //An empty value is a setting that was never set: don't clear the current one
+                if (!string.IsNullOrEmpty(settings.CustomServerUrl))
                 {
-                    Preferences.Set("CustomServerURL", settings.CustomServerURL);
+                    Preferences.Set("CustomServerURL", settings.CustomServerUrl);
                 }
 
                 SetText("CustomToken", settings.CustomToken);
@@ -350,21 +361,19 @@ namespace hajk.Fragments
                 SetText("MapboxToken", settings.MapboxToken);
                 SetText("ThunderforestToken", settings.ThunderforestToken);
 
-                Preferences.Set("mapScale", settings.mapScale);
-                SetText("mapUTMZone", settings.mapUTMZone);
+                Preferences.Set("mapScale", settings.MapScale);
+                SetText("mapUTMZone", settings.MapUtmZone);
 
-                //What to include in a backup. The keys are the ones of the backup dialog
-                Preferences.Set("BackupPreferences", settings.BackupPreferences);
-                Preferences.Set("BackupRoute&TrackData", settings.BackupRouteTrackData);
-                Preferences.Set("BackupPOIData", settings.BackupPOIData);
-                Preferences.Set("BackupMapTiles", settings.BackupMapTiles);
-                Preferences.Set("BackupElevationData", settings.BackupElevationData);
-                SetNumber("KeepNBackups", settings.KeepNBackups);
-                Preferences.Set("EnableBackupAtStartup", settings.EnableBackupAtStartup);
+                //Track recording and off-route warning
+                SetNumber("freq", settings.TrackRecordingIntervalSeconds);
+                Preferences.Set("EnableOffRouteWarning", settings.EnableOffRouteWarning);
+                SetNumber("freq_s_OffRoute", settings.OffRouteCheckIntervalSeconds);
+                SetNumber("OffTrackDistanceWarning_m", settings.OffTrackDistanceWarningMeters);
+                SetNumber("OffTrackRouteSnooze_m", settings.OffTrackRouteSnoozeMinutes);
 
                 //GPX routes and tracks sorting
-                Preferences.Set("GPXSortingOrder", settings.GPXSortingOrder);
-                Preferences.Set("GPXSortingChoice", settings.GPXSortingChoice);
+                Preferences.Set("GPXSortingOrder", settings.GpxSortingOrder);
+                Preferences.Set("GPXSortingChoice", settings.GpxSortingChoice);
             }
             catch (Exception ex)
             {

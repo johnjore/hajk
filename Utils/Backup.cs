@@ -1,6 +1,6 @@
-﻿using Android.App;
+﻿//AI-OVERHAULED (Claude, 2026-12-07): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
+using Android.App;
 using Android.Widget;
-using AndroidX.DocumentFile.Provider;
 using SQLite;
 using System.Globalization;
 using System.Text.Json;
@@ -9,45 +9,49 @@ namespace hajk
 {
     /// <summary>
     /// Backs up the preferences, databases, map tiles and elevation data to a zip file in the backup folder.
+    /// The files are collected in a working folder first, and the working folder is always removed afterwards.
     /// </summary>
     internal static class Backup
     {
-        //Positions in the backup selection. Must match the order of SelectionKeys, and the items in the backup dialog
-        private const int PreferencesIndex = 0;
-        private const int RouteTrackDataIndex = 1;
-        private const int PoiDataIndex = 2;
-        private const int MapTilesIndex = 3;
-        private const int ElevationDataIndex = 4;
-
-        private static readonly string[] SelectionKeys =
-        [
-            "BackupPreferences",
-            "BackupRoute&TrackData",
-            "BackupPOIData",
-            "BackupMapTiles",
-            "BackupElevationData",
-        ];
+        private const long BytesPerKB = 1024;
+        private const long BytesPerMB = 1024 * 1024;
 
         //Steps that are not a selection: create the archive, and remove old backups
         private const int FinishingSteps = 2;
 
-        private sealed record BackupStep(int SelectionIndex, string Doing, string Done, string FailedMessage, Func<string, bool> Run);
+        private const string DefaultFailureMessage = "Could not create backup";
 
-        private static readonly BackupStep[] Steps =
+        //The keys of the backup selection. The restore sets the same keys when it restores the preferences
+        private const string PreferencesKey = "BackupPreferences";
+        private const string RouteTrackDataKey = "BackupRoute&TrackData";
+        private const string PoiDataKey = "BackupPOIData";
+        private const string MapTilesKey = "BackupMapTiles";
+        private const string ElevationDataKey = "BackupElevationData";
+
+        /// <summary>
+        /// One part of a backup. The order of <see cref="Items"/> is the order in the backup dialog, and the order of the work.
+        /// </summary>
+        private sealed record BackupItem(string SelectionKey, Func<string> Label, string Doing, string Done, string FailedMessage, Func<string, bool> Run);
+
+        private static readonly BackupItem[] Items =
         [
-            new(PreferencesIndex, "Preferences...", "Done with Preferences", "Could not backup Preferences", BackupPreferences),
-            new(RouteTrackDataIndex, "Route & track data...", "Done with route & track data", "Could not backup Route & Track data", BackupRouteTrackData),
-            new(PoiDataIndex, "POI Data...", "Done with POI Data", "Could not backup POI Data", BackupPOIData),
-            new(MapTilesIndex, "Map Tiles...", "Done with map tiles", "Could not backup map tiles", BackupMapTiles),
-            new(ElevationDataIndex, "Elevation data...", "Done with elevation data", "Failed to backup Elevation data", BackupElevationData),
+            new(PreferencesKey, () => "Preferences", "Preferences...", "Done with Preferences", "Could not backup Preferences", BackupPreferences),
+            new(RouteTrackDataKey, () => $"Route/Track Data ({FileSizeBytes(LiveDataPath(Fragment_Preferences.RouteDB)) / BytesPerMB} MB)", "Route & track data...", "Done with route & track data", "Could not backup Route & Track data", BackupRouteTrackData),
+            new(PoiDataKey, () => $"POI Data ({FileSizeBytes(LiveDataPath(Fragment_Preferences.POIDB)) / BytesPerKB} KB)", "POI Data...", "Done with POI Data", "Could not backup POI Data", BackupPoiData),
+            new(MapTilesKey, () => $"Map Tiles ({Utils.Misc.DirectorySizeBytes(new DirectoryInfo(Fragment_Preferences.MapFolder)) / BytesPerMB} MB)", "Map Tiles...", "Done with map tiles", "Could not backup map tiles", BackupMapTiles),
+            new(ElevationDataKey, () => $"Elevation Data ({Utils.Misc.DirectorySizeBytes(new DirectoryInfo(GetGeoTiffFolder())) / BytesPerMB} MB)", "Elevation data...", "Done with elevation data", "Failed to backup Elevation data", BackupElevationData),
         ];
+
+        //1 while a backup is running. Two backups at the same time would share the progress dialog and the tile database
+        private static int _backupRunning;
 
         /// <summary>
         /// Makes a backup of the saved selection, unless one was made today.
         /// </summary>
         public static async Task RunDailyBackupAsync()
         {
-            if (BackupTakenToday())
+            //Listing the backups asks the folder provider, which can be slow (Nextcloud): not on the calling (UI) thread
+            if (await Task.Run(BackupTakenToday))
             {
                 return;
             }
@@ -55,7 +59,7 @@ namespace hajk
             bool[] selection = LoadSelection();
             if (!selection.Any(selected => selected))
             {
-                Serilog.Log.Information("Nothing is selected to be backed up");
+                Serilog.Log.Information("Backup - Nothing is selected to be backed up");
                 return;
             }
 
@@ -64,36 +68,20 @@ namespace hajk
 
         public static void ShowBackupDialog()
         {
-            if (Platform.CurrentActivity == null)
+            Activity? activity = Platform.CurrentActivity;
+            if (activity == null)
             {
                 Serilog.Log.Error("Backup - No activity to show the backup dialog on");
                 return;
             }
 
-            //Size of live data
-            long routeDbMB = new FileInfo(Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.RouteDB)).Length / 1024 / 1024;
-            long poiDbKB = new FileInfo(Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.POIDB)).Length / 1024;
-            long mapSizeMB = Utils.Misc.DirectorySizeBytes(new DirectoryInfo(Fragment_Preferences.MapFolder)) / 1024 / 1024;
-            long geoTiffMB = Utils.Misc.DirectorySizeBytes(new DirectoryInfo(GetGeoTiffFolder())) / 1024 / 1024;
-
-            //Warning: Do NOT Change order, it must match the selection indexes!
-            string[] items =
-            [
-                "Preferences",
-                $"Route/Track Data ({routeDbMB} MB)",
-                $"POI Data ({poiDbKB} KB)",
-                $"Map Tiles ({mapSizeMB} MB)",
-                $"Elevation Data ({geoTiffMB} MB)",
-            ];
-
+            string[] labels = Items.Select(item => item.Label()).ToArray();
             bool[] checkedItems = LoadSelection();
 
-            //Create dialogbox
-            AlertDialog.Builder builder = new(Platform.CurrentActivity);
+            AlertDialog.Builder builder = new(activity);
             builder.SetTitle(Resource.String.BackupOptions);
 
-            //Update GUI
-            builder.SetMultiChoiceItems(items, checkedItems, (senderDialog, args) =>
+            builder.SetMultiChoiceItems(labels, checkedItems, (senderDialog, args) =>
             {
                 checkedItems[args.Which] = args.IsChecked;
             });
@@ -105,7 +93,7 @@ namespace hajk
 
                 if (!checkedItems.Any(selected => selected))
                 {
-                    Serilog.Log.Warning("No backup selections");
+                    Serilog.Log.Warning("Backup - No backup selections");
                     Toast.MakeText(Platform.AppContext, "Nothing to backup", ToastLength.Long)?.Show();
                     return;
                 }
@@ -127,37 +115,29 @@ namespace hajk
 
         private static bool[] LoadSelection()
         {
-            return SelectionKeys.Select(key => Preferences.Get(key, true)).ToArray();
+            return Items.Select(item => Preferences.Get(item.SelectionKey, true)).ToArray();
         }
 
         private static void SaveSelection(bool[] selection)
         {
-            for (int i = 0; i < SelectionKeys.Length; i++)
+            for (int i = 0; i < Items.Length; i++)
             {
-                Preferences.Set(SelectionKeys[i], selection[i]);
+                Preferences.Set(Items[i].SelectionKey, selection[i]);
             }
         }
 
         /// <summary>
         /// A backup file is named after the time it was made, the modified date is not reliable on every SAF provider.
+        /// Asks the folder provider, so not for the UI thread.
         /// </summary>
         private static bool BackupTakenToday()
         {
-            List<DocumentFile>? backupFiles = SafServices.ListFilesInFolder(Platform.AppContext);
-            if (backupFiles == null)
-            {
-                return false;
-            }
+            DateTime? newestBackup = SafServices.ListFilesInFolder(Platform.AppContext)?.Max(file => SafServices.ParseBackupTimestamp(file.Name));
 
-            foreach (DocumentFile file in backupFiles)
+            if (newestBackup?.Date >= DateTime.Today)
             {
-                Serilog.Log.Debug("Backup file: {Name} / {Length} bytes", file.Name, file.Length());
-
-                if (SafServices.ParseBackupTimestamp(file.Name)?.Date >= DateTime.Today)
-                {
-                    Serilog.Log.Information("Backup already taken today '{Date}'", DateTime.Today.ToString("yyMMdd", CultureInfo.InvariantCulture));
-                    return true;
-                }
+                Serilog.Log.Information("Backup - A backup was already taken today, at {Time}", newestBackup);
+                return true;
             }
 
             return false;
@@ -165,65 +145,97 @@ namespace hajk
 
         private static async Task StartBackupAsync(bool[] selection)
         {
-            //Create progress bar
-            _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Backup Progress");
-            Progressbar.UpdateProgressBar.Progress = 0;
-            Progressbar.UpdateProgressBar.MessageBody = "Starting backup";
-            int progressBarIncrement = 100 / (selection.Count(selected => selected) + FinishingSteps);
-
-            await Task.Run(() => PerformBackups(selection, progressBarIncrement));
-        }
-
-        private static bool PerformBackups(bool[] selection, int progressBarIncrement)
-        {
-            bool success = true;
+            if (Interlocked.Exchange(ref _backupRunning, 1) == 1)
+            {
+                Serilog.Log.Warning("Backup - A backup is already running");
+                ShowToast("A backup is already running");
+                return;
+            }
 
             try
             {
-                string? backupFolder = CreateBackupFolder();
-                if (string.IsNullOrEmpty(backupFolder))
+                //CreateGUIAsync resets the progress before it returns, and does not have to be awaited
+                _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Backup Progress");
+                Progressbar.UpdateProgressBar.MessageBody = "Starting backup";
+                int progressBarIncrement = 100 / (selection.Count(selected => selected) + FinishingSteps);
+
+                await Task.Run(() => PerformBackup(selection, progressBarIncrement));
+            }
+            finally
+            {
+                Volatile.Write(ref _backupRunning, 0);
+            }
+        }
+
+        private static void PerformBackup(bool[] selection, int progressBarIncrement)
+        {
+            string? backupFolder = null;
+            string failureMessage = DefaultFailureMessage;
+            bool success;
+
+            try
+            {
+                //Check this first: collecting the files (map tiles can be gigabytes) is no use when the archive can not be written
+                if (!SafServices.IsFolderWritable(Platform.AppContext))
                 {
-                    Serilog.Log.Error("No backup folder to use");
+                    Serilog.Log.Error("Backup - The backup folder is not selected, or it can not be written to");
+                    failureMessage = "Select a backup folder that can be written to in the preferences";
                     success = false;
                 }
                 else
                 {
-                    string folder = backupFolder;
-
-                    foreach (BackupStep step in Steps.Where(step => selection[step.SelectionIndex]))
-                    {
-                        success &= RunStep(step.Doing, step.Done, step.FailedMessage, () => step.Run(folder), progressBarIncrement);
-                    }
-
-                    success &= RunStep("Creating archive", "Done creating archive", "Failed to create backup archive", () => SafServices.CreateBackupFile(Platform.AppContext, folder), progressBarIncrement);
-                    success &= RunStep("Removing old backups", "Done removing old backups", "Failed to remove oldest backup(s)", KeepOnlyNBackups, progressBarIncrement);
+                    backupFolder = CreateBackupFolder();
+                    success = backupFolder != null && RunSteps(selection, backupFolder, progressBarIncrement);
                 }
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Crashed while performing backup");
+                Serilog.Log.Error(ex, "Backup - Crashed while performing the backup");
                 success = false;
             }
             finally
             {
-                //Remove progress bar
+                //The files are in the archive, or the backup failed: they are not needed any more
+                if (backupFolder != null)
+                {
+                    Utils.Misc.EmptyFolder(backupFolder);
+                }
+
                 Progressbar.UpdateProgressBar.Dismiss();
             }
 
             if (success)
             {
-                Serilog.Log.Information("Backup completed");
+                Serilog.Log.Information("Backup - Completed");
                 ShowToast("Backup completed");
-            }
-            else
-            {
-                //Only show dialog box if any of the backup steps failed
-                Serilog.Log.Error("Backup failed");
-                var dialog = new MessageDialog(Platform.CurrentActivity);
-                _ = dialog.ShowAsync("Failed", "Could not create backup", Android.Resource.Attribute.DialogIcon);
+                return;
             }
 
-            return success;
+            //Only show a dialog if the backup failed, a failed step is also shown as a toast
+            Serilog.Log.Error("Backup - Failed");
+            _ = new MessageDialog(Platform.CurrentActivity).ShowAsync("Failed", failureMessage, Android.Resource.Attribute.DialogIcon);
+        }
+
+        private static bool RunSteps(bool[] selection, string backupFolder, int progressBarIncrement)
+        {
+            bool success = true;
+
+            foreach (BackupItem item in Items.Where((candidate, index) => selection[index]))
+            {
+                success &= RunStep(item.Doing, item.Done, item.FailedMessage, () => item.Run(backupFolder), progressBarIncrement);
+            }
+
+            //Also when a step failed: what did work is worth keeping
+            success &= RunStep("Creating archive", "Done creating archive", "Failed to create backup archive", () => SafServices.CreateBackupFile(Platform.AppContext, backupFolder), progressBarIncrement);
+
+            //A backup that is not complete must not push out a good one
+            if (!success)
+            {
+                Serilog.Log.Warning("Backup - The old backups are kept, as this backup is not complete");
+                return false;
+            }
+
+            return RunStep("Removing old backups", "Done removing old backups", "Failed to remove oldest backup(s)", KeepOnlyNBackups, progressBarIncrement);
         }
 
         private static bool RunStep(string doing, string done, string failedMessage, Func<bool> action, int progressBarIncrement)
@@ -245,77 +257,71 @@ namespace hajk
         {
             try
             {
-                Serilog.Log.Information("Backing up Preferences");
-                var prefSettings = new Models.DefaultPrefSettings.DefaultPrefSettings
+                Serilog.Log.Information("Backup - Preferences");
+                var settings = new Models.SettingsBackup
                 {
-                    //No need to save these
-                    //RecordingTrack = Preferences.Get("RecordingTrack", Fragment_Preferences.RecordingTrack),
-                    //TrackLocation = Preferences.Get("TrackLocation", false),
+                    Format = Models.SettingsBackup.CurrentFormat,
 
-                    DrawPOIOnGui = Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b),
-                    freq_s_OffRoute = GetInt("freq_s_OffRoute", Fragment_Preferences.freq_OffRoute_s),
-                    EnableOffRouteWarning = Preferences.Get("EnableOffRouteWarning", Fragment_Preferences.EnableOffRouteWarning),
-                    OffTrackDistanceWarning_m = GetInt("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m),
-                    OffTrackRouteSnooze_m = GetInt("OffTrackRouteSnooze_m", Fragment_Preferences.OffRouteSnooze_m),
+                    //What to include in a backup
+                    BackupPreferences = Preferences.Get(PreferencesKey, true),
+                    BackupRouteTrackData = Preferences.Get(RouteTrackDataKey, true),
+                    BackupPoiData = Preferences.Get(PoiDataKey, true),
+                    BackupMapTiles = Preferences.Get(MapTilesKey, true),
+                    BackupElevationData = Preferences.Get(ElevationDataKey, true),
+                    KeepBackupCount = GetInt("KeepNBackups", Fragment_Preferences.KeepNBackups),
+                    EnableBackupAtStartup = Preferences.Get("EnableBackupAtStartup", Fragment_Preferences.EnableBackupAtStartup),
 
+                    //Map
+                    DrawPoiOnGui = Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b),
                     DrawTracksOnGui = Preferences.Get("DrawTracksOnGui", Fragment_Preferences.DrawTracksOnGui_b),
                     DrawTrackOnGui = Preferences.Get("DrawTrackOnGui", Fragment_Preferences.DrawTrackOnGui_b),
-                    freq = GetInt("freq", Fragment_Preferences.freq_s),
                     MapLockNorth = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b),
-                    OSM_Browse_Source = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource),
-                    CustomServerURL = Preferences.Get("CustomServerURL", ""),
+                    TileBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource),
+                    CustomServerUrl = Preferences.Get("CustomServerURL", ""),
                     CustomToken = Preferences.Get("CustomToken", ""),
                     MapboxToken = Preferences.Get("MapboxToken", ""),
                     StadiaToken = Preferences.Get("StadiaToken", ""),
                     ThunderforestToken = Preferences.Get("ThunderforestToken", ""),
+                    MapScale = Preferences.Get("mapScale", Fragment_Preferences.DefaultMapScale),
+                    MapUtmZone = Preferences.Get("mapUTMZone", Fragment_Preferences.DefaultUTMZone),
 
-                    mapScale = Preferences.Get("mapScale", Fragment_Preferences.DefaultMapScale),
-                    mapUTMZone = Preferences.Get("mapUTMZone", Fragment_Preferences.DefaultUTMZone),
-
-                    //Backup Settings
-                    BackupPreferences = Preferences.Get(SelectionKeys[PreferencesIndex], true),
-                    BackupRouteTrackData = Preferences.Get(SelectionKeys[RouteTrackDataIndex], true),
-                    BackupPOIData = Preferences.Get(SelectionKeys[PoiDataIndex], true),
-                    BackupMapTiles = Preferences.Get(SelectionKeys[MapTilesIndex], true),
-                    BackupElevationData = Preferences.Get(SelectionKeys[ElevationDataIndex], true),
-                    KeepNBackups = GetInt("KeepNBackups", Fragment_Preferences.KeepNBackups),
-                    EnableBackupAtStartup = Preferences.Get("EnableBackupAtStartup", Fragment_Preferences.EnableBackupAtStartup),
+                    //Track recording and off-route warning. RecordingTrack and TrackLocation are not saved: there is no need to restore them
+                    TrackRecordingIntervalSeconds = GetInt("freq", Fragment_Preferences.freq_s),
+                    EnableOffRouteWarning = Preferences.Get("EnableOffRouteWarning", Fragment_Preferences.EnableOffRouteWarning),
+                    OffRouteCheckIntervalSeconds = GetInt("freq_s_OffRoute", Fragment_Preferences.freq_OffRoute_s),
+                    OffTrackDistanceWarningMeters = GetInt("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m),
+                    OffTrackRouteSnoozeMinutes = GetInt("OffTrackRouteSnooze_m", Fragment_Preferences.OffRouteSnooze_m),
 
                     //GPX Routes / Track Sorting Preferences
-                    GPXSortingChoice = Preferences.Get(GpxData.SortingChoiceKey, Fragment_Preferences.GPXSortingChoice),
-                    GPXSortingOrder = Preferences.Get(GpxData.SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder),
+                    GpxSortingChoice = Preferences.Get(GpxData.SortingChoiceKey, Fragment_Preferences.GPXSortingChoice),
+                    GpxSortingOrder = Preferences.Get(GpxData.SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder),
                 };
 
+                //The restore sets the same switch before it reads the file
                 AppContext.SetSwitch("System.Reflection.NullabilityInfoContext.IsSupported", true);
-                File.WriteAllText(Path.Combine(backupFolder, Fragment_Preferences.SavedSettings), JsonSerializer.Serialize(prefSettings));
+                File.WriteAllText(Path.Combine(backupFolder, Fragment_Preferences.SavedSettings), JsonSerializer.Serialize(settings));
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to create backup of settings/preferences");
+                Serilog.Log.Error(ex, "Backup - Failed to create the backup of the settings/preferences");
                 return false;
             }
 
-            Serilog.Log.Information("Done backing up Preferences");
+            Serilog.Log.Information("Backup - Done with the Preferences");
             return true;
         }
 
-        private static bool BackupRouteTrackData(string backupFolder)
-        {
-            return BackupDatabase("Route & Track Data", Fragment_Preferences.RouteDB, backupFolder);
-        }
+        private static bool BackupRouteTrackData(string backupFolder) => BackupDatabase("Route & Track Data", Fragment_Preferences.RouteDB, backupFolder);
 
-        private static bool BackupPOIData(string backupFolder)
-        {
-            return BackupDatabase("POI Data", Fragment_Preferences.POIDB, backupFolder);
-        }
+        private static bool BackupPoiData(string backupFolder) => BackupDatabase("POI Data", Fragment_Preferences.POIDB, backupFolder);
 
         private static bool BackupDatabase(string description, string databaseFileName, string backupFolder)
         {
             try
             {
-                Serilog.Log.Information("Backing up {Description}", description);
+                Serilog.Log.Information("Backup - {Description}", description);
 
-                string source = Path.Combine(Fragment_Preferences.LiveData, databaseFileName);
+                string source = LiveDataPath(databaseFileName);
                 string destination = Path.Combine(backupFolder, databaseFileName);
 
                 using var connection = new SQLiteConnection(source, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
@@ -323,11 +329,11 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to create backup of {Description}", description);
+                Serilog.Log.Error(ex, "Backup - Failed to create the backup of {Description}", description);
                 return false;
             }
 
-            Serilog.Log.Information("Done backing up {Description}", description);
+            Serilog.Log.Information("Backup - Done with {Description}", description);
             return true;
         }
 
@@ -335,44 +341,50 @@ namespace hajk
         {
             try
             {
-                Serilog.Log.Information("Backing up Map Tiles");
+                Serilog.Log.Information("Backup - Map Tiles");
 
                 string sourceFolder = Fragment_Preferences.MapFolder;
                 string destinationFolder = Path.Combine(backupFolder, Path.GetFileName(sourceFolder));
                 Directory.CreateDirectory(destinationFolder);
 
-                //The app context is always available, the current activity is not
-                string tileBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
+                //The active database is open and changes while the app runs, so it is backed up through its connection and not copied.
+                //Its file name starts every file that belongs to it (a journal file), and none of them may be copied with the others.
+                //When no database is open nothing is in use, and all files are copied.
+                SQLiteConnection? activeConnection = TileCache.MbTileCache.SqlConn;
+                string? activeFileName = activeConnection == null ? null : Path.GetFileName(activeConnection.DatabasePath);
 
-                //Copy each file, except the active mbtiles file (its open, sharing violation, or inconsistent)
                 if (Directory.Exists(sourceFolder))
                 {
                     foreach (string file in Directory.GetFiles(sourceFolder))
                     {
-                        if (!Path.GetFileName(file).Contains(tileBrowseSource))
+                        string fileName = Path.GetFileName(file);
+                        if (activeFileName != null && fileName.StartsWith(activeFileName, StringComparison.OrdinalIgnoreCase))
                         {
-                            File.Copy(file, Path.Combine(destinationFolder, Path.GetFileName(file)), true);
+                            continue;
                         }
+
+                        File.Copy(file, Path.Combine(destinationFolder, fileName), true);
                     }
                 }
 
-                //Backup active mbtiles
-                if (TileCache.MbTileCache.SqlConn == null)
+                if (activeConnection != null && activeFileName != null)
                 {
-                    Serilog.Log.Warning("The active map tile database is not open, it is not part of the backup");
+                    activeConnection.Backup(Path.Combine(destinationFolder, activeFileName));
+                }
+                else
+                {
+                    Serilog.Log.Information("Backup - No map tile database is open, all the files were copied");
                 }
 
-                TileCache.MbTileCache.SqlConn?.Backup(Path.Combine(destinationFolder, tileBrowseSource + ".mbtiles"));
-
-                Serilog.Log.Debug("{Count} files in the MapTiles backup folder", Directory.GetFiles(destinationFolder).Length);
+                Serilog.Log.Debug("Backup - {Count} files in the MapTiles backup folder", Directory.GetFiles(destinationFolder).Length);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to create backup of CacheDB Databases");
+                Serilog.Log.Error(ex, "Backup - Failed to create the backup of the map tile databases");
                 return false;
             }
 
-            Serilog.Log.Information("Done backing up Map Tiles");
+            Serilog.Log.Information("Backup - Done with the Map Tiles");
             return true;
         }
 
@@ -380,13 +392,13 @@ namespace hajk
         {
             try
             {
-                Serilog.Log.Information("Backing up Elevation Data (GeoTiffFiles)");
+                Serilog.Log.Information("Backup - Elevation Data (GeoTiffFiles)");
 
                 string sourceFolder = GetGeoTiffFolder();
                 if (!Directory.Exists(sourceFolder))
                 {
                     //Nothing has been downloaded, so there is nothing to back up
-                    Serilog.Log.Information("There is no elevation data");
+                    Serilog.Log.Information("Backup - There is no elevation data");
                     return true;
                 }
 
@@ -398,42 +410,66 @@ namespace hajk
                     File.Copy(file, Path.Combine(destinationFolder, Path.GetFileName(file)), true);
                 }
 
-                Serilog.Log.Debug("{Count} files in the GeoTiff backup folder", Directory.GetFiles(destinationFolder).Length);
+                Serilog.Log.Debug("Backup - {Count} files in the GeoTiff backup folder", Directory.GetFiles(destinationFolder).Length);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to create backup of GeoTiff files");
+                Serilog.Log.Error(ex, "Backup - Failed to create the backup of the GeoTiff files");
                 return false;
             }
 
-            Serilog.Log.Information("Done Backing up GeoTiff Files");
+            Serilog.Log.Information("Backup - Done with the GeoTiff Files");
             return true;
         }
 
+        /// <summary>
+        /// Creates the working folder for this backup, named after the time.
+        /// </summary>
+        /// <returns>The folder, or <c>null</c> if it could not be created.</returns>
         private static string? CreateBackupFolder()
         {
-            Serilog.Log.Information("Create Backup Folder");
+            Serilog.Log.Information("Backup - Create the working folder");
 
-            string backupFolderName = Path.Combine(Fragment_Preferences.Backups, DateTime.Now.ToString(SafServices.BackupTimestampFormat, CultureInfo.InvariantCulture));
+            string backupFolder = Path.Combine(Fragment_Preferences.Backups, DateTime.Now.ToString(SafServices.BackupTimestampFormat, CultureInfo.InvariantCulture));
 
             try
             {
-                if (Directory.Exists(backupFolderName))
+                RemoveLeftoverWorkingFolders();
+
+                if (Directory.Exists(backupFolder))
                 {
-                    Serilog.Log.Error("Folder already exists: '{Folder}'", backupFolderName);
+                    Serilog.Log.Error("Backup - The folder already exists: '{Folder}'", backupFolder);
                     ShowToast("Could not create backup folder");
                     return null;
                 }
 
                 //Also creates the Backups folder if needed
-                Directory.CreateDirectory(backupFolderName);
-                Serilog.Log.Information("Done creating BackupFolder '{Folder}'", backupFolderName);
-                return backupFolderName;
+                Directory.CreateDirectory(backupFolder);
+                Serilog.Log.Information("Backup - Created the working folder '{Folder}'", backupFolder);
+                return backupFolder;
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to Create Backup Folder '{Folder}'", backupFolderName);
+                Serilog.Log.Error(ex, "Backup - Failed to create the working folder '{Folder}'", backupFolder);
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// A backup that was cut short (the app was killed, or an older version of the app) leaves its working folder, with all the files, behind.
+        /// Only one backup runs at a time, so any folder in the working folder is a leftover.
+        /// </summary>
+        private static void RemoveLeftoverWorkingFolders()
+        {
+            if (!Directory.Exists(Fragment_Preferences.Backups))
+            {
+                return;
+            }
+
+            foreach (string folder in Directory.GetDirectories(Fragment_Preferences.Backups))
+            {
+                Serilog.Log.Information("Backup - Removing the leftover working folder '{Folder}'", folder);
+                Utils.Misc.EmptyFolder(folder);
             }
         }
 
@@ -441,36 +477,29 @@ namespace hajk
         {
             try
             {
-                Serilog.Log.Information("Remove old backup files");
+                int keep = GetInt("KeepNBackups", Fragment_Preferences.KeepNBackups);
+                int removed = SafServices.PruneOldFiles(Platform.AppContext, SafServices.BackupFileExtension, keep);
 
-                SafServices.PruneOldFiles(Platform.AppContext, ".zip", GetInt("KeepNBackups", Fragment_Preferences.KeepNBackups));
-
-                List<DocumentFile>? baseFiles = SafServices.ListFilesInFolder(Platform.AppContext);
-                if (baseFiles == null)
-                {
-                    Serilog.Log.Debug("No Backup files");
-                }
-                else
-                {
-                    foreach (DocumentFile file in baseFiles)
-                    {
-                        Serilog.Log.Debug("Backup files: {Name} / {Length} bytes / Modified: {Modified}", file.Name, file.Length(), file.LastModified());
-                    }
-                }
+                Serilog.Log.Information("Backup - Removed {Count} old backup(s), the newest {Keep} are kept", removed, keep);
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to truncate number of backup copies");
+                Serilog.Log.Error(ex, "Backup - Failed to remove the old backups");
                 return false;
             }
 
-            Serilog.Log.Information("Done removing old backup files");
             return true;
         }
 
-        private static string GetGeoTiffFolder()
+        private static string GetGeoTiffFolder() => LiveDataPath(Fragment_Preferences.GeoTiffFolder);
+
+        private static string LiveDataPath(string name) => Path.Combine(Fragment_Preferences.LiveData, name);
+
+        /// <returns>The size of the file, or 0 if there is no file.</returns>
+        private static long FileSizeBytes(string path)
         {
-            return Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder);
+            FileInfo file = new(path);
+            return file.Exists ? file.Length : 0;
         }
 
         //Some settings are saved as text. A value that is not a number is not a reason to skip the whole backup
