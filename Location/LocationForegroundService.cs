@@ -321,7 +321,13 @@ namespace hajk
             builder.SetContentText(Resources?.GetString(Resource.String.notification_text));
             builder.SetAutoCancel(true);
             builder.SetPriority((int)NotificationPriority.Low);
-            builder.SetCategory(Notification.CategoryNavigation);
+
+            //The navigation category needs Android 9
+            if (OperatingSystem.IsAndroidVersionAtLeast(28))
+            {
+                builder.SetCategory(Notification.CategoryNavigation);
+            }
+
             builder.SetContentIntent(BuildIntentToShowMainActivity());
 
             Notification? notification = builder.Build();
