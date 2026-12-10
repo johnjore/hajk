@@ -232,6 +232,7 @@ namespace hajk
 
             //Whatever has already read a setting keeps using the old value until it is told, so a change would need a restart
             Alarms.OnSettingChanged(key);
+            Utilities.BatteryOptimization.OnSettingChanged(key);
 
             //Update Summary
             if (key.Equals(SafServices.PrefKeySafFolderUri))
