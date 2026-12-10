@@ -63,6 +63,7 @@ namespace hajk
 
         private static bool _sessionActive;
         private static System.Threading.Timer? _offRouteTimer;
+        private static DateTime _offRouteSnoozedUntilUtc;   //No off-route checks before this moment. Only used on the main thread, like the timer
         private static List<wptType>? _followedPoints;      //All points of the route or track being followed, for the off-route check
         private static int _offRouteDialogShowing;          //1 while the off-route dialog is on screen
         private static SymbolStyle? _waypointStyle;
@@ -778,8 +779,42 @@ namespace hajk
                 return;
             }
 
-            int interval_s = Utils.Misc.GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1);
-            _offRouteTimer = new System.Threading.Timer(CheckOffRoute, null, TimeSpan.Zero, TimeSpan.FromSeconds(interval_s));
+            _offRouteSnoozedUntilUtc = DateTime.MinValue;
+            _offRouteTimer = new System.Threading.Timer(CheckOffRoute, null, TimeSpan.Zero, GetOffRouteCheckInterval());
+        }
+
+        private static TimeSpan GetOffRouteCheckInterval()
+        {
+            return TimeSpan.FromSeconds(Utils.Misc.GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1));
+        }
+
+        /// <summary>
+        /// Called when a setting is changed. The off-route timer got the check interval that was set when it was created,
+        /// so a new interval has to be given to it here. Other settings are ignored.
+        /// </summary>
+        internal static void OnSettingChanged(string? key)
+        {
+            if (key != OffRouteCheckIntervalKey)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_offRouteTimer == null)
+                {
+                    return;
+                }
+
+                //A snooze that is running is kept. Otherwise the next check is one new interval from now
+                TimeSpan interval = GetOffRouteCheckInterval();
+                TimeSpan snoozeLeft = _offRouteSnoozedUntilUtc - DateTime.UtcNow;
+                _offRouteTimer.Change(snoozeLeft > TimeSpan.Zero ? snoozeLeft : interval, interval);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "RecordTrack - OnSettingChanged()");
+            }
         }
 
         /// <summary>Runs on a thread pool thread. Warns when the current location is further from the route than allowed.</summary>
@@ -913,8 +948,8 @@ namespace hajk
         /// <summary>No off-route checks for the given time. The checks after that are at the normal interval.</summary>
         private static void SnoozeOffRouteChecks(int minutes)
         {
-            int interval_s = Utils.Misc.GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1);
-            _offRouteTimer?.Change(TimeSpan.FromMinutes(minutes), TimeSpan.FromSeconds(interval_s));
+            _offRouteSnoozedUntilUtc = DateTime.UtcNow.AddMinutes(minutes);
+            _offRouteTimer?.Change(TimeSpan.FromMinutes(minutes), GetOffRouteCheckInterval());
         }
 
         #endregion
