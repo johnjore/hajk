@@ -55,7 +55,7 @@ namespace hajk
         //Fixes that are worse than this are not recorded
         private const float MaxAccuracyMeters = 50f;
         private const double MaxSpeedMetersPerSecond = 10;
-        private static readonly TimeSpan MaxFixAge = TimeSpan.FromSeconds(10);
+        internal static readonly TimeSpan MaxFixAge = TimeSpan.FromSeconds(10);
 
         //Fixes do not arrive at exactly the recording interval, so a fix that is slightly early is still used
         private static readonly TimeSpan IntervalTolerance = TimeSpan.FromMilliseconds(500);
