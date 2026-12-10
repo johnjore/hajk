@@ -10,11 +10,11 @@ namespace hajk.Fragments
     /// </summary>
     public class Fragment_stats : AndroidX.Fragment.App.Fragment
     {
-        public override Android.Views.View? OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
+        public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
         {
             try
             {
-                Android.Views.View? view = inflater.Inflate(Resource.Layout.fragment_stats, container, false);
+                Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_stats, container, false);
                 view?.SetBackgroundColor(Android.Graphics.Color.White);
 
                 return view;

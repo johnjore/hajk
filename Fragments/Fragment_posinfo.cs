@@ -52,9 +52,9 @@ namespace hajk.Fragments
             transaction.Commit();
         }
 
-        public override Android.Views.View? OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
+        public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
         {
-            Android.Views.View? view = inflater.Inflate(Resource.Layout.fragment_posinfo, container, false);
+            Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_posinfo, container, false);
             if (view == null)
             {
                 return null;
@@ -77,9 +77,14 @@ namespace hajk.Fragments
             return view;
         }
 
-        public override void OnViewCreated(Android.Views.View view, Bundle? savedInstanceState)
+        public override void OnViewCreated(Android.Views.View? view, Bundle? savedInstanceState)
         {
             base.OnViewCreated(view, savedInstanceState);
+
+            if (view == null)
+            {
+                return;
+            }
 
             _loadCancellation = new CancellationTokenSource();
             _ = LoadAsync(view, _loadCancellation.Token);

@@ -24,9 +24,9 @@ namespace hajk.Fragments
 
         private readonly record struct UtmInput(int ZoneNumber, string LatitudeBand, long Scale, long GridXKm, long GridYKm, long OffsetXMm, long OffsetYMm);
 
-        public override Android.Views.View? OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
+        public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
         {
-            Android.Views.View? view = inflater.Inflate(Resource.Layout.fragment_rogaining_poi, container, false);
+            Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_rogaining_poi, container, false);
             if (view == null)
             {
                 return null;

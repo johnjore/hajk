@@ -55,11 +55,11 @@ namespace hajk.Fragments
         /// </summary>
         private sealed record PendingPoiMove(int PoiId, string? Symbol, string? Name, string? Description);
 
-        public override Android.Views.View? OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
+        public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
         {
             try
             {
-                Android.Views.View? view = inflater.Inflate(Resource.Layout.fragment_map, container, false);
+                Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_map, container, false);
                 MapControl? mapControl = view?.FindViewById<MapControl>(Resource.Id.mapcontrol);
                 if (view == null || mapControl == null)
                 {
