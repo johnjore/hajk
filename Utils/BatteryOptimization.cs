@@ -1,6 +1,7 @@
 ﻿using Android.App;
 using Android.Content;
 using Android.OS;
+using hajk.Location.WakeLock;
 using Serilog;
 
 namespace hajk.Utilities
@@ -87,7 +88,7 @@ namespace hajk.Utilities
                 }
 
                 //The wake lock is how the app gets location updates while battery saver is on, so there is nothing to warn about
-                if (Preferences.Get("EnableWakeLock", Fragment_Preferences.EnableWakeLock))
+                if (Alarms.IsEnabled)
                 {
                     return;
                 }
