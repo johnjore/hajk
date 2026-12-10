@@ -103,8 +103,14 @@ namespace hajk
                 return;
             }
 
-            FragmentManager fragmentManager = activity.SupportFragmentManager;
-            FragmentTransaction transaction = fragmentManager.BeginTransaction();
+            FragmentManager? fragmentManager = activity.SupportFragmentManager;
+            FragmentTransaction? transaction = fragmentManager?.BeginTransaction();
+            if (fragmentManager == null || transaction == null)
+            {
+                Serilog.Log.Error("Restore - There is no fragment manager to show the restore options with");
+                Utils.Misc.EmptyFolder(TempFolder);
+                return;
+            }
 
             Fragment? previous = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
             if (previous != null)

@@ -164,10 +164,10 @@ namespace hajk
             NavigationView? navigationView = FindViewById<NavigationView>(Resource.Id.nav_view);
             navigationView?.SetNavigationItemSelectedListener(this);
 
-            SupportFragmentManager.BeginTransaction()
-                .Add(Resource.Id.fragment_container, new Fragment_map(), Fragment_Preferences.Fragment_Map)
-                .Commit();
-            SupportFragmentManager.ExecutePendingTransactions();
+            SupportFragmentManager?.BeginTransaction()
+                ?.Add(Resource.Id.fragment_container, new Fragment_map(), Fragment_Preferences.Fragment_Map)
+                ?.Commit();
+            SupportFragmentManager?.ExecutePendingTransactions();
         }
 
         private static async Task RequestPermissionsAsync()
@@ -329,11 +329,15 @@ namespace hajk
             }
 
             //Then leave the settings
-            AndroidX.Fragment.App.Fragment? settings = SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Settings);
-            if (settings != null && SupportFragmentManager.Fragments.Contains(settings))
+            AndroidX.Fragment.App.FragmentManager? fragmentManager = SupportFragmentManager;
+            if (fragmentManager != null)
             {
-                SupportFragmentManager.PopBackStack();
-                return;
+                AndroidX.Fragment.App.Fragment? settings = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Settings);
+                if (settings != null && fragmentManager.Fragments?.Contains(settings) == true)
+                {
+                    fragmentManager.PopBackStack();
+                    return;
+                }
             }
 
             //Then go back from a list of routes or tracks to the map
@@ -403,12 +407,12 @@ namespace hajk
             {
                 Log.Information("Change to Settings");
 
-                SupportFragmentManager.BeginTransaction()
-                    .SetReorderingAllowed(true)
-                    .Replace(Resource.Id.fragment_container, new Fragment_Preferences(), Fragment_Preferences.Fragment_Settings)
-                    .AddToBackStack(Fragment_Preferences.Fragment_Settings)
-                    .Commit();
-                SupportFragmentManager.ExecutePendingTransactions();
+                SupportFragmentManager?.BeginTransaction()
+                    ?.SetReorderingAllowed(true)
+                    ?.Replace(Resource.Id.fragment_container, new Fragment_Preferences(), Fragment_Preferences.Fragment_Settings)
+                    ?.AddToBackStack(Fragment_Preferences.Fragment_Settings)
+                    ?.Commit();
+                SupportFragmentManager?.ExecutePendingTransactions();
 
                 return true;
             }
@@ -421,13 +425,14 @@ namespace hajk
         /// </summary>
         private void ShowDialogFragment(AndroidX.Fragment.App.DialogFragment dialog)
         {
-            AndroidX.Fragment.App.FragmentTransaction? transaction = SupportFragmentManager.BeginTransaction();
-            if (transaction == null)
+            AndroidX.Fragment.App.FragmentManager? fragmentManager = SupportFragmentManager;
+            AndroidX.Fragment.App.FragmentTransaction? transaction = fragmentManager?.BeginTransaction();
+            if (fragmentManager == null || transaction == null)
             {
                 return;
             }
 
-            AndroidX.Fragment.App.Fragment? previous = SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
+            AndroidX.Fragment.App.Fragment? previous = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
             if (previous != null)
             {
                 transaction.Remove(previous);

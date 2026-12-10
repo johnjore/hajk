@@ -38,8 +38,13 @@ namespace hajk.Fragments
 
             Fragment_posinfo fragment = new() { Arguments = arguments };
 
-            FragmentManager fragmentManager = activity.SupportFragmentManager;
-            FragmentTransaction transaction = fragmentManager.BeginTransaction();
+            FragmentManager? fragmentManager = activity.SupportFragmentManager;
+            FragmentTransaction? transaction = fragmentManager?.BeginTransaction();
+            if (fragmentManager == null || transaction == null)
+            {
+                Serilog.Log.Error("Fragment_posinfo - There is no fragment manager to show the panel with");
+                return;
+            }
 
             //The map is in the same container, so the old panel is removed instead of replacing the container
             Fragment? previous = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_PosInfo);
@@ -69,7 +74,7 @@ namespace hajk.Fragments
                 {
                     if (IsAdded)
                     {
-                        ParentFragmentManager.BeginTransaction().Remove(this).Commit();
+                        ParentFragmentManager?.BeginTransaction()?.Remove(this)?.Commit();
                     }
                 };
             }
