@@ -125,8 +125,10 @@ namespace hajk
         /// <returns>The files, or <c>null</c> if no folder is selected, or it is not available.</returns>
         public static List<DocumentFile>? ListFilesInFolder(Context context)
         {
-            return GetBaseFolder(context)?
-                .ListFiles()
+            //ListFiles() returns null if the folder can not be listed
+            DocumentFile[]? files = GetBaseFolder(context)?.ListFiles();
+
+            return files?
                 .Where(file => file.IsFile && ParseBackupTimestamp(file.Name) != null)
                 .ToList();
         }
@@ -227,7 +229,7 @@ namespace hajk
                     return false;
                 }
 
-                using Stream? zip = context.ContentResolver?.OpenOutputStream(targetFile.Uri, "w");
+                using Stream? zip = targetFile.Uri == null ? null : context.ContentResolver?.OpenOutputStream(targetFile.Uri, "w");
                 if (zip == null)
                 {
                     Serilog.Log.Error("SAF - Could not open '{Uri}' for writing", targetFile.Uri);
@@ -305,7 +307,7 @@ namespace hajk
                 }
 
                 using FileStream input = File.OpenRead(sourceFilePath);
-                using Stream? output = context.ContentResolver?.OpenOutputStream(targetFile.Uri);
+                using Stream? output = targetFile.Uri == null ? null : context.ContentResolver?.OpenOutputStream(targetFile.Uri);
                 if (output == null)
                 {
                     Serilog.Log.Error("SAF - Could not open '{Uri}' for writing", targetFile.Uri);
