@@ -1,5 +1,4 @@
-﻿//AI-OVERHAULED (Claude, 2026-12-04): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
-using Android.Views;
+﻿using Android.Views;
 using AndroidX.Fragment.App;
 using Google.Android.Material.FloatingActionButton;
 using Google.Android.Material.Navigation;
