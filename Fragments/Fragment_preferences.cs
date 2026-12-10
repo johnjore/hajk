@@ -6,6 +6,7 @@ using AndroidX.DocumentFile.Provider;
 using AndroidX.Preference;
 using Google.Android.Material.FloatingActionButton;
 using hajk.Fragments;
+using hajk.Location.WakeLock;
 using hajk.Models;
 using Serilog;
 
@@ -228,6 +229,9 @@ namespace hajk
             {
                 return;
             }
+
+            //Whatever has already read a setting keeps using the old value until it is told, so a change would need a restart
+            Alarms.OnSettingChanged(key);
 
             //Update Summary
             if (key.Equals(SafServices.PrefKeySafFolderUri))

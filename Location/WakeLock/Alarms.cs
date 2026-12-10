@@ -13,7 +13,8 @@ namespace hajk.Location.WakeLock;
 /// <para>
 /// Call <see cref="Schedule"/> when recording starts and <see cref="Cancel"/> when it stops.
 /// The alarm does nothing, and does not re-arm itself, while no track is being recorded or while the
-/// wake-up is switched off in the settings.
+/// wake-up is switched off in the settings. <see cref="OnSettingChanged"/> applies a change of that
+/// switch to a recording that is already running.
 /// </para>
 /// </summary>
 internal static class Alarms
@@ -21,8 +22,8 @@ internal static class Alarms
     private const int AlarmRequestCode = 0;
     private const string WakeLockTag = "hajk:AlarmLocation";
 
-    //Key of the "wake lock" switch in Resources/Xml/Preferences.xml
-    private const string EnableWakeLockKey = "EnableWakeLock";
+    /// <summary>Key of the "wake lock" switch in Resources/Xml/Preferences.xml.</summary>
+    internal const string EnableWakeLockKey = "EnableWakeLock";
 
     //Longest the screen stays on for one alarm. A phone that has been asleep can need a while to get its first fix.
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(60);
@@ -84,6 +85,33 @@ internal static class Alarms
         }
 
         ScreenWake.Hide(Android.App.Application.Context);
+    }
+
+    /// <summary>
+    /// Called when a setting is changed. The wake-up switch is read when a recording starts or resumes and when an alarm fires,
+    /// so switching it while a recording is running has to arm or cancel the alarm here. Other settings are ignored.
+    /// </summary>
+    internal static void OnSettingChanged(string? key)
+    {
+        if (key != EnableWakeLockKey)
+        {
+            return;
+        }
+
+        //Nothing is armed while there is no recording or it is paused, and starting or resuming the recording reads the switch
+        if (!IsRecordingTrack())
+        {
+            return;
+        }
+
+        if (IsEnabled)
+        {
+            Schedule();
+        }
+        else
+        {
+            Cancel();
+        }
     }
 
     /// <summary>
