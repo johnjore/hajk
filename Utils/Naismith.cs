@@ -1,5 +1,4 @@
-﻿//AI-OVERHAULED (Claude, 2026-12-06): This file has been fully reviewed and rewritten. Do not pick it as the next area to overhaul unless the user asks. Search the repo for "AI-OVERHAULED" to list all finished files.
-namespace hajk
+﻿namespace hajk
 {
     /// <summary>
     /// Travel time by Naismith's rule: the time to walk the distance, plus time for the ascent and descent, plus a break for every 2 hours of
