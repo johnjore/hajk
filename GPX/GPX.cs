@@ -195,6 +195,12 @@ namespace hajk
         public PlotView? TrackRouteElevation { get; set; }
 
         /// <summary>
+        /// True while <see cref="TrackRouteElevation"/> shows the plot of the route or track this holder is bound to.
+        /// PlotView.Model can not be set to null, so this tells whether the plot has been built.
+        /// </summary>
+        public bool HasElevationPlot { get; set; }
+
+        /// <summary>
         /// Cancelled when this holder is bound to another route or track, to stop loading the thumbnail and elevation plot of the previous one.
         /// </summary>
         public CancellationTokenSource? DetailsLoad { get; set; }

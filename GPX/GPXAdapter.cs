@@ -84,7 +84,12 @@ namespace hajk.Adapter
                 vh.TrackRouteMap.Visibility = showElevation ? ViewStates.Gone : ViewStates.Visible;
                 vh.TrackRouteElevation.Visibility = showElevation ? ViewStates.Visible : ViewStates.Gone;
                 vh.TrackRouteMap.SetImageResource(0);
-                vh.TrackRouteElevation.Model = null;
+                if (vh.HasElevationPlot)
+                {
+                    //PlotView.Model can not be null, so an empty plot replaces the one of the previous item
+                    vh.TrackRouteElevation.Model = new OxyPlot.PlotModel();
+                    vh.HasElevationPlot = false;
+                }
 
                 if (showElevation)
                 {
@@ -167,6 +172,7 @@ namespace hajk.Adapter
                 }
 
                 vh.TrackRouteElevation.Model = elevationModel;
+                vh.HasElevationPlot = true;
             }
             catch (OperationCanceledException)
             {
@@ -313,7 +319,7 @@ namespace hajk.Adapter
                 _showingElevation.Add(vh.Id);
 
                 //The plot needs the full GPX, so it is built the first time it is shown
-                if (vh.TrackRouteElevation.Model == null)
+                if (!vh.HasElevationPlot)
                 {
                     _ = BindElevationAsync(vh, vh.Id, cancellationToken);
                 }
