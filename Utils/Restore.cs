@@ -103,8 +103,14 @@ namespace hajk
                 return;
             }
 
-            FragmentManager fragmentManager = activity.SupportFragmentManager;
-            FragmentTransaction transaction = fragmentManager.BeginTransaction();
+            FragmentManager? fragmentManager = activity.SupportFragmentManager;
+            FragmentTransaction? transaction = fragmentManager?.BeginTransaction();
+            if (fragmentManager == null || transaction == null)
+            {
+                Serilog.Log.Error("Restore - There is no fragment manager to show the restore options with");
+                Utils.Misc.EmptyFolder(TempFolder);
+                return;
+            }
 
             Fragment? previous = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
             if (previous != null)
@@ -307,13 +313,13 @@ namespace hajk
             string? name = null;
             long size = -1;
 
-            int nameIndex = cursor.GetColumnIndex(OpenableColumns.DisplayName);
+            int nameIndex = cursor.GetColumnIndex(IOpenableColumns.DisplayName);
             if (nameIndex >= 0 && !cursor.IsNull(nameIndex))
             {
                 name = cursor.GetString(nameIndex);
             }
 
-            int sizeIndex = cursor.GetColumnIndex(OpenableColumns.Size);
+            int sizeIndex = cursor.GetColumnIndex(IOpenableColumns.Size);
             if (sizeIndex >= 0 && !cursor.IsNull(sizeIndex))
             {
                 size = cursor.GetLong(sizeIndex);

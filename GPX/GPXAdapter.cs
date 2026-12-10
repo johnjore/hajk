@@ -84,7 +84,12 @@ namespace hajk.Adapter
                 vh.TrackRouteMap.Visibility = showElevation ? ViewStates.Gone : ViewStates.Visible;
                 vh.TrackRouteElevation.Visibility = showElevation ? ViewStates.Visible : ViewStates.Gone;
                 vh.TrackRouteMap.SetImageResource(0);
-                vh.TrackRouteElevation.Model = null;
+                if (vh.HasElevationPlot)
+                {
+                    //PlotView.Model can not be null, so an empty plot replaces the one of the previous item
+                    vh.TrackRouteElevation.Model = new OxyPlot.PlotModel();
+                    vh.HasElevationPlot = false;
+                }
 
                 if (showElevation)
                 {
@@ -167,6 +172,7 @@ namespace hajk.Adapter
                 }
 
                 vh.TrackRouteElevation.Model = elevationModel;
+                vh.HasElevationPlot = true;
             }
             catch (OperationCanceledException)
             {
@@ -178,47 +184,49 @@ namespace hajk.Adapter
             }
         }
 
-        public override RecyclerView.ViewHolder? OnCreateViewHolder(ViewGroup? parent, int viewType)
+        public override RecyclerView.ViewHolder OnCreateViewHolder(ViewGroup? parent, int viewType)
         {
+            //RecyclerView must get a view holder and always passes the list as the parent, so there is nothing to continue with if it has no context
+            if (parent?.Context == null)
+            {
+                throw new ArgumentException("GpxAdapter - The list has no context", nameof(parent));
+            }
+
             try
             {
-                if (parent?.Context == null)
-                {
-                    return null;
-                }
-
                 Android.Views.View? itemView = LayoutInflater.From(parent.Context)?.Inflate(Resource.Layout.activity_gpx, parent, false);
-                if (itemView == null)
+                if (itemView != null)
                 {
-                    return null;
+                    GPXViewHolder vh = new(itemView);
+
+                    //Toggle between map and elevation profile
+                    if (vh.TrackRouteMap != null && vh.TrackRouteElevation != null)
+                    {
+                        //Reserve the height of the thumbnail, so the row does not grow and push the rows below it down when the thumbnail has loaded
+                        vh.TrackRouteMap.SetMinimumHeight(DisplayMapItems.ThumbnailViewportHeight);
+
+                        vh.TrackRouteMap.Click += (_, _) => ToggleMapElevationProfile(vh);
+                        vh.TrackRouteElevation.Click += (_, _) => ToggleMapElevationProfile(vh);
+                    }
+
+                    //Popup menu
+                    if (vh.Img_more != null)
+                    {
+                        vh.Img_more.Click += (_, _) => ShowPopupMenu(vh, parent);
+                    }
+
+                    return vh;
                 }
 
-                GPXViewHolder vh = new(itemView);
-
-                //Toggle between map and elevation profile
-                if (vh.TrackRouteMap != null && vh.TrackRouteElevation != null)
-                {
-                    //Reserve the height of the thumbnail, so the row does not grow and push the rows below it down when the thumbnail has loaded
-                    vh.TrackRouteMap.SetMinimumHeight(DisplayMapItems.ThumbnailViewportHeight);
-
-                    vh.TrackRouteMap.Click += (_, _) => ToggleMapElevationProfile(vh);
-                    vh.TrackRouteElevation.Click += (_, _) => ToggleMapElevationProfile(vh);
-                }
-
-                //Popup menu
-                if (vh.Img_more != null)
-                {
-                    vh.Img_more.Click += (_, _) => ShowPopupMenu(vh, parent);
-                }
-
-                return vh;
+                Serilog.Log.Error("GpxAdapter - The layout of a row could not be inflated");
             }
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "GpxAdapter - OnCreateViewHolder()");
             }
 
-            return null;
+            //An empty row. OnBindViewHolder() skips a holder that does not have the views of the layout
+            return new GPXViewHolder(new Android.Views.View(parent.Context));
         }
 
         private static void ShowPopupMenu(GPXViewHolder vh, ViewGroup parent)
@@ -311,7 +319,7 @@ namespace hajk.Adapter
                 _showingElevation.Add(vh.Id);
 
                 //The plot needs the full GPX, so it is built the first time it is shown
-                if (vh.TrackRouteElevation.Model == null)
+                if (!vh.HasElevationPlot)
                 {
                     _ = BindElevationAsync(vh, vh.Id, cancellationToken);
                 }

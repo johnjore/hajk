@@ -38,8 +38,13 @@ namespace hajk.Fragments
 
             Fragment_posinfo fragment = new() { Arguments = arguments };
 
-            FragmentManager fragmentManager = activity.SupportFragmentManager;
-            FragmentTransaction transaction = fragmentManager.BeginTransaction();
+            FragmentManager? fragmentManager = activity.SupportFragmentManager;
+            FragmentTransaction? transaction = fragmentManager?.BeginTransaction();
+            if (fragmentManager == null || transaction == null)
+            {
+                Serilog.Log.Error("Fragment_posinfo - There is no fragment manager to show the panel with");
+                return;
+            }
 
             //The map is in the same container, so the old panel is removed instead of replacing the container
             Fragment? previous = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_PosInfo);
@@ -52,9 +57,9 @@ namespace hajk.Fragments
             transaction.Commit();
         }
 
-        public override Android.Views.View? OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
+        public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
         {
-            Android.Views.View? view = inflater.Inflate(Resource.Layout.fragment_posinfo, container, false);
+            Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_posinfo, container, false);
             if (view == null)
             {
                 return null;
@@ -69,7 +74,7 @@ namespace hajk.Fragments
                 {
                     if (IsAdded)
                     {
-                        ParentFragmentManager.BeginTransaction().Remove(this).Commit();
+                        ParentFragmentManager?.BeginTransaction()?.Remove(this)?.Commit();
                     }
                 };
             }
@@ -77,9 +82,14 @@ namespace hajk.Fragments
             return view;
         }
 
-        public override void OnViewCreated(Android.Views.View view, Bundle? savedInstanceState)
+        public override void OnViewCreated(Android.Views.View? view, Bundle? savedInstanceState)
         {
             base.OnViewCreated(view, savedInstanceState);
+
+            if (view == null)
+            {
+                return;
+            }
 
             _loadCancellation = new CancellationTokenSource();
             _ = LoadAsync(view, _loadCancellation.Token);

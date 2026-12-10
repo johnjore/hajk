@@ -61,9 +61,9 @@ namespace hajk.GPX
 
             var builder = new AndroidX.AppCompat.App.AlertDialog.Builder(context);
             builder.SetView(view);
-            builder.SetCancelable(false)
-                .SetPositiveButton(Resource.String.Submit, OnSubmit)
-                .SetNegativeButton(Resource.String.Cancel, (_, _) => { });
+            builder.SetCancelable(false);
+            builder.SetPositiveButton(Resource.String.Submit, OnSubmit);
+            builder.SetNegativeButton(Resource.String.Cancel, (_, _) => { });
 
             builder.Create()?.Show();
         }

@@ -33,11 +33,11 @@ namespace hajk.Fragments
             }
         }
 
-        public override Android.Views.View? OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
+        public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
         {
             try
             {
-                Android.Views.View? view = inflater.Inflate(Resource.Layout.fragment_gpx, container, false);
+                Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_gpx, container, false);
                 if (view?.Context == null)
                 {
                     return view;

@@ -675,7 +675,7 @@ namespace hajk
             MainThread.BeginInvokeOnMainThread(() =>
             {
                 var activity = Platform.CurrentActivity as FragmentActivity;
-                if (activity?.SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_GPX) != null && Fragment_gpx.GPXDisplay == type)
+                if (activity?.SupportFragmentManager?.FindFragmentByTag(Fragment_Preferences.Fragment_GPX) != null && Fragment_gpx.GPXDisplay == type)
                 {
                     Fragment_gpx.mAdapter?.UpdateItems(type);
                 }

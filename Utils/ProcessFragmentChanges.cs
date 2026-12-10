@@ -20,7 +20,7 @@ namespace hajk
         /// </summary>
         public static Models.GPXType? ShownList(FragmentActivity activity)
         {
-            if (activity.SupportFragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_GPX) == null)
+            if (activity.SupportFragmentManager?.FindFragmentByTag(Fragment_Preferences.Fragment_GPX) == null)
             {
                 return null;
             }
@@ -58,32 +58,37 @@ namespace hajk
         /// </summary>
         public static void ShowList(FragmentActivity activity, Models.GPXType type)
         {
-            FragmentManager fragmentManager = activity.SupportFragmentManager;
+            FragmentManager? fragmentManager = activity.SupportFragmentManager;
+            if (fragmentManager == null)
+            {
+                Serilog.Log.Error("ProcessFragmentChanges - There is no fragment manager to show the list with");
+                return;
+            }
 
             //The list that is removed saves its scroll position for the list it shows when it pauses. So it must be gone before the type changes
             RemoveListFragment(fragmentManager);
 
             Fragment_gpx.GPXDisplay = type;
             fragmentManager.BeginTransaction()
-                .Add(Resource.Id.fragment_container, new Fragment_gpx(), Fragment_Preferences.Fragment_GPX)
-                .Commit();
+                ?.Add(Resource.Id.fragment_container, new Fragment_gpx(), Fragment_Preferences.Fragment_GPX)
+                ?.Commit();
             fragmentManager.ExecutePendingTransactions();
 
             SetMapVisible(activity, false);
             UpdateNavigationMenu(activity, type);
         }
 
-        private static void RemoveListFragment(FragmentManager fragmentManager)
+        private static void RemoveListFragment(FragmentManager? fragmentManager)
         {
-            Fragment? list = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_GPX);
-            if (list == null)
+            Fragment? list = fragmentManager?.FindFragmentByTag(Fragment_Preferences.Fragment_GPX);
+            if (fragmentManager == null || list == null)
             {
                 return;
             }
 
             fragmentManager.BeginTransaction()
-                .Remove(list)
-                .Commit();
+                ?.Remove(list)
+                ?.Commit();
             fragmentManager.ExecutePendingTransactions();
         }
 

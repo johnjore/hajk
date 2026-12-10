@@ -314,15 +314,23 @@ namespace hajk
                 notificationManager.CreateNotificationChannel(channel);
             }
 
-            Notification? notification = new NotificationCompat.Builder(this, Fragment_Preferences.NOTIFICATION_CHANNEL_ID)
-                .SetOngoing(true)
-                .SetSmallIcon(Resource.Drawable.track)
-                .SetContentText(Resources?.GetString(Resource.String.notification_text))
-                .SetAutoCancel(true)
-                .SetPriority((int)NotificationPriority.Low)
-                .SetCategory(Notification.CategoryNavigation)
-                .SetContentIntent(BuildIntentToShowMainActivity())
-                .Build();
+            //The methods of the builder return the builder, but the binding declares that as nullable. So they are not chained
+            NotificationCompat.Builder builder = new(this, Fragment_Preferences.NOTIFICATION_CHANNEL_ID);
+            builder.SetOngoing(true);
+            builder.SetSmallIcon(Resource.Drawable.track);
+            builder.SetContentText(Resources?.GetString(Resource.String.notification_text));
+            builder.SetAutoCancel(true);
+            builder.SetPriority((int)NotificationPriority.Low);
+
+            //The navigation category needs Android 9
+            if (OperatingSystem.IsAndroidVersionAtLeast(28))
+            {
+                builder.SetCategory(Notification.CategoryNavigation);
+            }
+
+            builder.SetContentIntent(BuildIntentToShowMainActivity());
+
+            Notification? notification = builder.Build();
 
             if (notification == null)
             {

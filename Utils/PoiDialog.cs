@@ -40,9 +40,6 @@ namespace hajk
         private const int MaxDescriptionLines = 6;
         private const int MinDescriptionLines = 3;
 
-        //The scrollbar thumb of the Description field needs Android 10
-        private const int ScrollbarThumbMinimumApi = 29;
-
         /// <summary>
         /// Shows the dialog.
         /// </summary>
@@ -202,7 +199,7 @@ namespace hajk
             //(ScrollBarDrawable.mutate() on null). Setting a thumb drawable creates the scrollbar drawable (Android 10 / API 29 and
             //later), so that is done first, and then the scrollbar is kept visible while the text is longer than the field.
             //Before Android 10 the scrollbar properties are left alone: no scrollbar, but no crash either.
-            if (OperatingSystem.IsAndroidVersionAtLeast(ScrollbarThumbMinimumApi))
+            if (OperatingSystem.IsAndroidVersionAtLeast(29))
             {
                 Android.Graphics.Drawables.GradientDrawable thumb = new();
                 thumb.SetShape(Android.Graphics.Drawables.ShapeType.Rectangle);
