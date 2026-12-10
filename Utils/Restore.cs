@@ -313,13 +313,13 @@ namespace hajk
             string? name = null;
             long size = -1;
 
-            int nameIndex = cursor.GetColumnIndex(OpenableColumns.DisplayName);
+            int nameIndex = cursor.GetColumnIndex(IOpenableColumns.DisplayName);
             if (nameIndex >= 0 && !cursor.IsNull(nameIndex))
             {
                 name = cursor.GetString(nameIndex);
             }
 
-            int sizeIndex = cursor.GetColumnIndex(OpenableColumns.Size);
+            int sizeIndex = cursor.GetColumnIndex(IOpenableColumns.Size);
             if (sizeIndex >= 0 && !cursor.IsNull(sizeIndex))
             {
                 size = cursor.GetLong(sizeIndex);
