@@ -9,4 +9,16 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- Where north is on the map. This is not where the compass button points: the map can be rotated, the compass is the phone -->
+    <ImageView
+        android:id="@+id/mapNorth"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentEnd="true"
+        android:layout_margin="@dimen/fab_margin"
+        android:padding="4dp"
+        android:src="@drawable/ic_map_north"
+        android:contentDescription="@string/map_north_description" />
+
 </RelativeLayout>
