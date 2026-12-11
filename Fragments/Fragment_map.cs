@@ -39,6 +39,9 @@ namespace hajk.Fragments
         private MapControl? _mapControl;
         private Position? _tappedPosition;
 
+        //What part of the map was shown when the view was destroyed. A new map is made when the view is created again
+        private Mapsui.Viewport? _savedViewport;
+
         /// <summary>
         /// The map that is shown. A new one is made each time the view of the fragment is created.
         /// </summary>
@@ -77,6 +80,8 @@ namespace hajk.Fragments
                 MapControl = mapControl;
                 _mapControl = mapControl;
 
+                RestoreViewport(map);
+
                 _viewLifetime = new CancellationTokenSource();
 
                 Log.Information("Fragment_map - Cache downloaded tiles");
@@ -107,6 +112,8 @@ namespace hajk.Fragments
 
         public override void OnDestroyView()
         {
+            SaveViewport();
+
             CancelPendingSingleTap();
 
             _viewLifetime?.Cancel();
@@ -127,6 +134,43 @@ namespace hajk.Fragments
             }
 
             base.OnDestroyView();
+        }
+
+        /// <summary>
+        /// Remembers what part of the map is shown, so the same part is shown when the view is created again,
+        /// for example after the settings have been shown instead of the map.
+        /// </summary>
+        private void SaveViewport()
+        {
+            Mapsui.Viewport? viewport = _mapControl?.Map?.Navigator.Viewport;
+
+            //A viewport without a size was never shown, so there is nothing to go back to
+            if (viewport is { } shown && shown.HasSize())
+            {
+                _savedViewport = shown;
+            }
+        }
+
+        /// <summary>
+        /// Shows the part of the map that was shown before the view was destroyed. Without it the new map shows the whole world.
+        /// </summary>
+        private void RestoreViewport(Mapsui.Map map)
+        {
+            if (_savedViewport is not { } viewport)
+            {
+                return;
+            }
+
+            Log.Debug("Fragment_map - Restore the view of the map: {X:0.0}, {Y:0.0}, resolution {Resolution:0.000}", viewport.CenterX, viewport.CenterY, viewport.Resolution);
+
+            //Mapsui waits with these until the map has a size, and does them after it has zoomed to the whole world
+            map.Navigator.CenterOnAndZoomTo(new MPoint(viewport.CenterX, viewport.CenterY), viewport.Resolution);
+
+            //A map that is locked to north stays pointing north
+            if (!map.Navigator.RotationLock)
+            {
+                map.Navigator.RotateTo(viewport.Rotation);
+            }
         }
 
         private static Mapsui.Map CreateMap()
