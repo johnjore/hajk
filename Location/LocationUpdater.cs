@@ -1,5 +1,4 @@
 ﻿
-using Google.Android.Material.FloatingActionButton;
 using hajk.Fragments;
 using Mapsui;
 using Mapsui.Extensions;
@@ -25,6 +24,9 @@ namespace hajk
         {
             try
             {
+                //The compass button needs the position to point to true north instead of magnetic north
+                CompassData.UpdateLocation(location);
+
                 MPoint? position = SphericalMercator.FromLonLat(location.Longitude, location.Latitude).ToMPoint();
                 if (position == null)
                 {
@@ -54,12 +56,6 @@ namespace hajk
                         navigator.PanLock = true;
                         navigator.RotationLock = true;
                     }
-                }
-
-                FloatingActionButton? compass = Platform.CurrentActivity?.FindViewById<FloatingActionButton>(Microsoft.Maui.Resource.Id.fabCompass);
-                if (compass != null)
-                {
-                    compass.Rotation = (float)CompassData.GetRotationAngle();
                 }
             }
             catch (Exception ex)
