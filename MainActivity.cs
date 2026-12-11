@@ -519,7 +519,7 @@ namespace hajk
             base.OnResume();
 
             //Also runs after OnCreate, so this is where the compass is started at startup
-            CompassData.EnableCompass();
+            CompassData.EnableCompass(FindViewById<FloatingActionButton>(Resource.Id.fabCompass));
         }
 
         protected override void OnDestroy()
