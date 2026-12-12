@@ -20,6 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
+using System.Globalization;
+
 namespace AwesomeTiles
 {
     /// <summary>
@@ -155,7 +157,7 @@ namespace AwesomeTiles
         /// <returns></returns>
         public override string ToString()
         {
-            return string.Format("{0}x-{1}y@{2}z", this.X, this.Y, this.Zoom);
+            return string.Format(CultureInfo.InvariantCulture, "{0}x-{1}y@{2}z", this.X, this.Y, this.Zoom);
         }
 
         /// <summary>
@@ -318,8 +320,6 @@ namespace AwesomeTiles
                 return false;
             }
 
-            //var n = (int)System.Math.Floor(System.Math.Pow(2, zoom));
-
             x = (int)((lon + 180.0) / 360.0 * (1 << zoom));
             var latRad = lat * Math.PI / 180.0;
             y = (int)((1.0 - Math.Log(Math.Tan(latRad) +
@@ -364,7 +364,7 @@ namespace AwesomeTiles
         /// </summary>
         public TileRange GetSubTiles(int zoom)
         {
-            if (this.Zoom > zoom) { throw new ArgumentOutOfRangeException("zoom", "Subtiles can only be calculated for higher zooms."); }
+            if (this.Zoom > zoom) { throw new ArgumentOutOfRangeException(nameof(zoom), "Subtiles can only be calculated for higher zooms."); }
 
             if (this.Zoom == zoom)
             { // just return a range of one tile.
