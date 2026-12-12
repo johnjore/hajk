@@ -100,6 +100,7 @@
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageReference Include="Serilog.Sinks.Xamarin" Version="1.0.0" />
     <PackageReference Include="SharpCompress" Version="0.50.8" />
+    <PackageReference Include="SimplifyCSharp" Version="1.0.1" />
     <PackageReference Include="SkiaSharp" Version="4.154.0" />
     <PackageReference Include="SkiaSharp.Extended" Version="3.0.0" />
     <PackageReference Include="SkiaSharp.Svg" Version="1.60.0" />
