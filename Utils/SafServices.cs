@@ -229,6 +229,8 @@ namespace hajk
                     return false;
                 }
 
+                BackupDiagnostics.LogCreatedFile(targetFilename, targetFile);
+
                 using Stream? zip = targetFile.Uri == null ? null : context.ContentResolver?.OpenOutputStream(targetFile.Uri, "w");
                 if (zip == null)
                 {
@@ -331,7 +333,7 @@ namespace hajk
         /// <summary>
         /// Gets the selected folder, if there is one and it is a folder.
         /// </summary>
-        private static DocumentFile? GetBaseFolder(Context context)
+        internal static DocumentFile? GetBaseFolder(Context context)
         {
             string? uriString = PreferenceManager.GetDefaultSharedPreferences(context)?.GetString(PrefKeySafFolderUri, null);
             if (string.IsNullOrEmpty(uriString))
