@@ -95,7 +95,11 @@
         {
             var m = A.GetLength(0);
             var n = A.GetLength(1);
-            var p = B.GetLength(0);
+            var p = B.GetLength(1);
+
+            if (B.GetLength(0) != n)
+                throw new ArgumentException("The number of columns in A must equal the number of rows in B.", nameof(B));
+
             var C = new double[m, p];
             for (int i = 0; i < m; i++)
             {

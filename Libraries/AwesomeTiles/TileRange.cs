@@ -137,11 +137,11 @@ namespace AwesomeTiles
         /// <summary>
         /// Simple enumerator.
         /// </summary>
-        private class TileRangeEnumerator : IEnumerator<Tile>
+        private sealed class TileRangeEnumerator : IEnumerator<Tile>
         {
-            private TileRange _range;
+            private readonly TileRange _range;
 
-            private Tile _current;
+            private Tile? _current;
 
             public TileRangeEnumerator(TileRange range)
             {
@@ -152,13 +152,13 @@ namespace AwesomeTiles
             {
                 get
                 {
-                    return _current;
+                    return _current ?? throw new InvalidOperationException("The enumeration has not started. Call MoveNext first.");
                 }
             }
 
             public void Dispose()
             {
-                _range = null;
+                // Nothing to release.
             }
 
             object System.Collections.IEnumerator.Current
@@ -208,12 +208,12 @@ namespace AwesomeTiles
             /// <summary>
             /// Holds the range to enumerate.
             /// </summary>
-            private TileRange _range;
+            private readonly TileRange _range;
 
             /// <summary>
             /// Holds the current tile.
             /// </summary>
-            private Tile _current;
+            private Tile? _current;
 
             /// <summary>
             /// Holds the enumerated tiles.
@@ -236,7 +236,7 @@ namespace AwesomeTiles
             {
                 get
                 {
-                    return _current;
+                    return _current ?? throw new InvalidOperationException("The enumeration has not started. Call MoveNext first.");
                 }
             }
 
@@ -245,7 +245,8 @@ namespace AwesomeTiles
             /// </summary>
             public void Dispose()
             {
-                _range = null;
+                // Nothing to release.
+                GC.SuppressFinalize(this);
             }
 
             /// <summary>
@@ -291,7 +292,7 @@ namespace AwesomeTiles
                 }
 
                 // try to move in the desired direction.
-                Tile next = null;
+                Tile? next = null;
                 while (next == null)
                 { // try until a valid tile is found.
                     switch (_direction)
@@ -382,7 +383,7 @@ namespace AwesomeTiles
         /// <summary>
         /// Tile range center first enumerable.
         /// </summary>
-        private class TileRangeCenterFirst : IEnumerable<Tile>
+        private sealed class TileRangeCenterFirst : IEnumerable<Tile>
         {
             /// <summary>
             /// Holds the tile range to be enumerated.

@@ -16,8 +16,8 @@
         public ushort PrimeMeridianLong { get; set; }
         public LinearUnits LinearUnit { get; set; }
         public ushort CoordinateSystemId { get; set; }
-        public string GdalMetadata { get; set; }
-        public string GeotiffAsciiParams { get; set; }
+        public string? GdalMetadata { get; set; }
+        public string? GeotiffAsciiParams { get; set; }
 
 
     }

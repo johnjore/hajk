@@ -10,7 +10,7 @@
         public double TiePointLat;
         public double PixelScaleX;
         public double PixelScaleY;
-        public IEnumerable<GeoPoint> Coordinates;
-        public byte[][] Buffer;
+        public IEnumerable<GeoPoint> Coordinates = Array.Empty<GeoPoint>();
+        public byte[][]? Buffer;
     }
 }

@@ -1,4 +1,6 @@
-﻿namespace GeoTiffCOG.Struture
+﻿using System.Globalization;
+
+namespace GeoTiffCOG.Struture
 {
     public class FileMetadata : IEquatable<FileMetadata>
     {
@@ -52,9 +54,9 @@
         /// </summary>
         public double DataEndLon { get; set; }
         public int BitsPerSample { get; set; }
-        public string WorldUnits { get; set; }
-        public string SampleFormat { get; set; }
-        public string NoDataValue { get; set; }
+        public string WorldUnits { get; set; } = string.Empty;
+        public string SampleFormat { get; set; } = string.Empty;
+        public string NoDataValue { get; set; } = string.Empty;
         public int ScanlineSize { get; set; }
         /// <summary>
         /// Origin longitude of physical image (for cell centered images this can be offset by 1px)
@@ -75,7 +77,7 @@
         public float Scale { get; set; }
 
         private float _noDataValue;
-        private bool _noDataValueSet = false;
+        private bool _noDataValueSet;
 
         public float NoDataValueFloat
         {
@@ -83,12 +85,16 @@
             {
                 if (!_noDataValueSet)
                 {
-                    _noDataValue = float.Parse(NoDataValue);
+                    _noDataValue = float.Parse(NoDataValue, NumberStyles.Float, CultureInfo.InvariantCulture);
                     _noDataValueSet = true;
                 }
                 return _noDataValue;
             }
-            set { _noDataValue = value; }
+            set
+            {
+                _noDataValue = value;
+                _noDataValueSet = true;
+            }
         }
 
 
@@ -99,7 +105,7 @@
 
         public override bool Equals(object? obj)
         {
-            FileMetadata objTyped = obj as FileMetadata;
+            FileMetadata? objTyped = obj as FileMetadata;
             if (objTyped == null)
                 return false;
 
@@ -110,14 +116,16 @@
             return Path.GetFileName(Filename).GetHashCode();
         }
 
-        public bool Equals(FileMetadata other)
+        public bool Equals(FileMetadata? other)
         {
-            if (this == null || other == null)
+            if (other is null)
                 return false;
-            return this.GetHashCode().Equals(other.GetHashCode());
+
+            // Same rule as GetHashCode(): compare the file name only (a hash code match alone does not prove equality)
+            return string.Equals(Path.GetFileName(Filename), Path.GetFileName(other.Filename), StringComparison.Ordinal);
         }
 
-        private BoundingBox _boundingBox;
+        private BoundingBox? _boundingBox;
         public BoundingBox BoundingBox
         {
             get
