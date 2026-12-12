@@ -1,5 +1,6 @@
 ﻿using Android.App;
 using Android.Widget;
+using AndroidX.DocumentFile.Provider;
 using SQLite;
 using System.Globalization;
 using System.Text.Json;
@@ -131,9 +132,15 @@ namespace hajk
         /// </summary>
         private static bool BackupTakenToday()
         {
-            DateTime? newestBackup = SafServices.ListFilesInFolder(Platform.AppContext)?.Max(file => SafServices.ParseBackupTimestamp(file.Name));
+            BackupDiagnostics.LogBeforeDailyCheck();
 
-            if (newestBackup?.Date >= DateTime.Today)
+            List<DocumentFile>? backups = SafServices.ListFilesInFolder(Platform.AppContext);
+            DateTime? newestBackup = backups?.Max(file => SafServices.ParseBackupTimestamp(file.Name));
+            bool takenToday = newestBackup?.Date >= DateTime.Today;
+
+            BackupDiagnostics.LogDailyCheck(backups, newestBackup, takenToday);
+
+            if (takenToday)
             {
                 Serilog.Log.Information("Backup - A backup was already taken today, at {Time}", newestBackup);
                 return true;
@@ -159,6 +166,9 @@ namespace hajk
                 int progressBarIncrement = 100 / (selection.Count(selected => selected) + FinishingSteps);
 
                 await Task.Run(() => PerformBackup(selection, progressBarIncrement));
+
+                //After the backup is reported as done: asks the folder provider, which can be slow
+                await Task.Run(BackupDiagnostics.LogAfterBackup);
             }
             finally
             {
