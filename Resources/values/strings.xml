@@ -139,5 +139,6 @@
   <string name="ShenandoahModerateStrenous">Moderately Strenous</string>
   <string name="ShenandoahStrenuous">Strenuous</string>
   <string name="ShenandoahVeryStrenuous">Very Strenuous</string>
+  <string name="map_north_description">North on the map. Tap to turn the map to north</string>
 
 </resources>

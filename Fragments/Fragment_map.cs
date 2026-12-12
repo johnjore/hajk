@@ -30,6 +30,9 @@ namespace hajk.Fragments
         //The layer of a route or a track is named "name|id"
         private const char LayerNameSeparator = '|';
 
+        //How long it takes to turn the map to north, in milliseconds
+        private const long NorthResetDuration = 300;
+
         //A SingleTap is always reported before the DoubleTap it is part of. This is how long to wait after a SingleTap to see whether a DoubleTap follows
         private static readonly TimeSpan SingleTapDelay = TimeSpan.FromMilliseconds(300);
 
@@ -41,6 +44,11 @@ namespace hajk.Fragments
 
         //What part of the map was shown when the view was destroyed. A new map is made when the view is created again
         private Mapsui.Viewport? _savedViewport;
+
+        //Shows where north is on the map. Turned with the map, and turns the map to north when tapped
+        private Android.Widget.ImageView? _northIndicator;
+        private Mapsui.Navigator? _northNavigator;
+        private float _northRotation;
 
         /// <summary>
         /// The map that is shown. A new one is made each time the view of the fragment is created.
@@ -81,6 +89,7 @@ namespace hajk.Fragments
                 _mapControl = mapControl;
 
                 RestoreViewport(map);
+                SetUpNorthIndicator(view, map);
 
                 _viewLifetime = new CancellationTokenSource();
 
@@ -113,6 +122,7 @@ namespace hajk.Fragments
         public override void OnDestroyView()
         {
             SaveViewport();
+            TearDownNorthIndicator();
 
             CancelPendingSingleTap();
 
@@ -172,6 +182,95 @@ namespace hajk.Fragments
                 map.Navigator.RotateTo(viewport.Rotation);
             }
         }
+
+        #region North indicator
+
+        /// <summary>
+        /// Makes the indicator in the corner of the map show where north is on the map. The map can be rotated, so this is
+        /// not where the compass button points: that is north as seen from the phone.
+        /// </summary>
+        private void SetUpNorthIndicator(Android.Views.View view, Mapsui.Map map)
+        {
+            Android.Widget.ImageView? indicator = view.FindViewById<Android.Widget.ImageView>(Resource.Id.mapNorth);
+            if (indicator == null)
+            {
+                Log.Warning("Fragment_map - The layout of the map has no north indicator");
+                return;
+            }
+
+            _northRotation = NorthRotation(map.Navigator.Viewport);
+            indicator.Rotation = _northRotation;
+            indicator.Click += OnNorthIndicatorClick;
+            map.Navigator.ViewportChanged += OnMapViewportChanged;
+
+            _northIndicator = indicator;
+            _northNavigator = map.Navigator;
+        }
+
+        private void TearDownNorthIndicator()
+        {
+            if (_northNavigator != null)
+            {
+                _northNavigator.ViewportChanged -= OnMapViewportChanged;
+                _northNavigator = null;
+            }
+
+            if (_northIndicator != null)
+            {
+                _northIndicator.Click -= OnNorthIndicatorClick;
+                _northIndicator = null;
+            }
+        }
+
+        /// <summary>
+        /// The viewport rotation is how far the map is turned clockwise on the screen, so north has turned the same way and by the same amount.
+        /// </summary>
+        private static float NorthRotation(Mapsui.Viewport viewport)
+        {
+            return (float)viewport.Rotation;
+        }
+
+        private void OnMapViewportChanged(object sender, ViewportChangedEventArgs e)
+        {
+            //Also raised for every pan and zoom, and not necessarily from the UI thread
+            float rotation = NorthRotation(e.Viewport);
+            if (rotation == _northRotation)
+            {
+                return;
+            }
+
+            _northRotation = rotation;
+
+            Android.Widget.ImageView? indicator = _northIndicator;
+            if (indicator == null)
+            {
+                return;
+            }
+
+            indicator.Post(() => indicator.Rotation = _northRotation);
+        }
+
+        private void OnNorthIndicatorClick(object? sender, EventArgs e)
+        {
+            try
+            {
+                Mapsui.Navigator? navigator = _northNavigator;
+                if (navigator == null)
+                {
+                    return;
+                }
+
+                //The rotation is not kept between 0 and 360, so go to the nearest north. That can be 360 or -360, and it saves a spin from 350 degrees
+                double north = Math.Round(navigator.Viewport.Rotation / 360) * 360;
+                navigator.RotateTo(north, NorthResetDuration, Mapsui.Animations.Easing.CubicOut);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Fragment_map - OnNorthIndicatorClick()");
+            }
+        }
+
+        #endregion
 
         private static Mapsui.Map CreateMap()
         {

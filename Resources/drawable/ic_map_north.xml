@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shows where north is on the map. It is rotated with the map: the N and the red half of the needle point to north -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- The background, so it can be seen on any map -->
+    <path
+        android:fillColor="#E6FFFFFF"
+        android:strokeColor="#FF444444"
+        android:strokeWidth="1.5"
+        android:pathData="M24,2 A22,22 0 1,1 24,46 A22,22 0 1,1 24,2 Z" />
+
+    <!-- The N -->
+    <path
+        android:fillColor="#FF212121"
+        android:pathData="M20,14 L20,6 L22,6 L26,11.2 L26,6 L28,6 L28,14 L26,14 L22,8.8 L22,14 Z" />
+
+    <!-- The needle. The red half points north -->
+    <path
+        android:fillColor="#FFD32F2F"
+        android:pathData="M24,17 L29,29 L19,29 Z" />
+    <path
+        android:fillColor="#FF757575"
+        android:pathData="M24,41 L29,29 L19,29 Z" />
+</vector>
