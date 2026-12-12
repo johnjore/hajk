@@ -3,6 +3,7 @@ trigger:
 
 variables:
   projectPath: '$(Build.SourcesDirectory)/hajk.csproj'
+  versionName: '1.0.$(Build.BuildId)'
 
 stages:
 - stage: Build
@@ -24,22 +25,12 @@ stages:
           "$(Agent.ToolsDirectory)/dotnet/dotnet" workload restore "$(projectPath)"
         displayName: 'Restore .NET workload dependencies'
 
-      - pwsh: |
-          $manifestPath = "$(Build.SourcesDirectory)/AndroidManifest.xml"
-          [xml]$xml = Get-Content -Path $manifestPath
-          $ns = "http://schemas.android.com/apk/res/android"
-          $versionCode = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-          $xml.manifest.SetAttribute("versionCode", $ns, "$versionCode")
-          $xml.Save($manifestPath)
-          Get-Content -Path $manifestPath
-        displayName: 'Update version number'
-
       - script: |
-          "$(Agent.ToolsDirectory)/dotnet/dotnet" build "$(projectPath)" -c Release
+          "$(Agent.ToolsDirectory)/dotnet/dotnet" build "$(projectPath)" -c Release -p:ApplicationDisplayVersion=$(versionName)
         displayName: 'Build Android project'
 
       - script: |
-          "$(Agent.ToolsDirectory)/dotnet/dotnet" publish "$(projectPath)" -c Release -o "$(Build.ArtifactStagingDirectory)/android"
+          "$(Agent.ToolsDirectory)/dotnet/dotnet" publish "$(projectPath)" -c Release -p:ApplicationDisplayVersion=$(versionName) -o "$(Build.ArtifactStagingDirectory)/android"
         displayName: 'Publish Android APK/AAB'
 
       - task: AndroidSigning@3

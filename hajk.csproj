@@ -6,8 +6,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>no.john.jore.hajk</ApplicationId>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <!-- versionCode: seconds since 1970-01-01 UTC. Override with -p:ApplicationVersion=... -->
+    <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">$([System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds())</ApplicationVersion>
+    <!-- versionName shown in the About dialog: 1.0.<build number>. Azure passes 1.0.$(Build.BuildId) with -p:ApplicationDisplayVersion=... -->
+    <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">1.0.$(ApplicationVersion)</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
     <BaseOutputPath>c:\data\temp\hajk</BaseOutputPath>
   </PropertyGroup>
