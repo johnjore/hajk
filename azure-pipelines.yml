@@ -3,7 +3,7 @@ trigger:
 
 variables:
   projectPath: '$(Build.SourcesDirectory)/hajk.csproj'
-  versionName: '1.0.$(Build.BuildId)'
+  versionName: '1.0.$(Build.BuildNumber)'
 
 stages:
 - stage: Build
