@@ -1,15 +1,16 @@
-﻿using System.Net;
+﻿using System.Globalization;
+using System.Net;
 
 namespace GeoTiffCOG
 {
-    internal class TiffSteamCustom : BitMiracle.LibTiff.Classic.TiffStream
+    internal sealed class TiffSteamCustom : BitMiracle.LibTiff.Classic.TiffStream
     {
 
         long position;
         string urlCOGTiff;
         string directoryCache;
-        IWebProxy currentWebProxy = null;
-        ICredentials currentCredentials = null;
+        IWebProxy? currentWebProxy;
+        ICredentials? currentCredentials;
 
         public TiffSteamCustom(string urlCOG)
         {
@@ -18,9 +19,9 @@ namespace GeoTiffCOG
             directoryCache = string.Empty;
         }
 
-        public TiffSteamCustom(string urlCOG, string directoryCacheChk, IWebProxy webProxy = null, ICredentials credentials = null) : this(urlCOG)
+        public TiffSteamCustom(string urlCOG, string directoryCacheChk, IWebProxy? webProxy = null, ICredentials? credentials = null) : this(urlCOG)
         {
-            directoryCache = Path.Combine(directoryCacheChk, Utils.CreateMD5(urlCOG.ToLower()));
+            directoryCache = Path.Combine(directoryCacheChk, Utils.CreateMD5(urlCOG.ToLowerInvariant()));
             if (!Directory.Exists(directoryCache))
                 Directory.CreateDirectory(directoryCache);
 
@@ -71,8 +72,8 @@ namespace GeoTiffCOG
         {
             if (!string.IsNullOrWhiteSpace(directoryCache))
             {
-                string fileName = Path.Combine(directoryCache, "log_" + DateTime.Now.ToString("yyyy-MM-dd") + ".log");
-                File.AppendAllLines(fileName, (new List<string>() { "-----", message, ex.StackTrace }).ToArray(), System.Text.Encoding.Default);
+                string fileName = Path.Combine(directoryCache, "log_" + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");
+                File.AppendAllLines(fileName, (new List<string>() { "-----", message, ex.StackTrace ?? string.Empty }).ToArray(), System.Text.Encoding.Default);
             }
         }
 
@@ -80,7 +81,7 @@ namespace GeoTiffCOG
         {
             MemoryStream ms = new MemoryStream();
 
-            string fileCache = string.Format("{0}-{1}-{2}.chk", position, offset, count);
+            string fileCache = string.Format(CultureInfo.InvariantCulture, "{0}-{1}-{2}.chk", position, offset, count);
 
             //Restore cache
             if (!string.IsNullOrWhiteSpace(directoryCache) && File.Exists(Path.Combine(directoryCache, fileCache)))

@@ -2,7 +2,7 @@
 
 namespace GeoTiffCOG.Struture
 {
-    internal class TraceTiffErrorHandler : TiffErrorHandler
+    internal sealed class TraceTiffErrorHandler : TiffErrorHandler
     {
         public override void ErrorHandler(Tiff tif, string method, string format, params object[] args)
         {

@@ -1,5 +1,6 @@
 ﻿using BitMiracle.LibTiff.Classic;
 using GeoTiffCOG.Struture;
+using System.Globalization;
 
 namespace GeoTiffCOG
 {
@@ -19,8 +20,8 @@ namespace GeoTiffCOG
 
         public static void SaveRaster(MetaDataRaster metaDataRaster, string fileOutput, RasterOutputType outputType)
         {
-            string directory = Path.GetDirectoryName(fileOutput);
-            if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
+            string? directory = Path.GetDirectoryName(fileOutput);
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
 
             switch (outputType)
             {
@@ -47,7 +48,7 @@ namespace GeoTiffCOG
             using (StreamWriter writer = new StreamWriter(outFile))
             {
                 foreach (var item in metaDataRaster.Coordinates)
-                    writer.WriteLine(string.Format("{0},{1},{2}", item.Longitude, item.Latitude, item.Elevation));
+                    writer.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0},{1},{2}", item.Longitude, item.Latitude, item.Elevation));
             }
         }
 
@@ -58,14 +59,13 @@ namespace GeoTiffCOG
             using (StreamWriter writer = new StreamWriter(compress))
             {
                 foreach (var item in metaDataRaster.Coordinates)
-                    writer.WriteLine(string.Format("{0},{1},{2}", item.Longitude, item.Latitude, item.Elevation));
+                    writer.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0},{1},{2}", item.Longitude, item.Latitude, item.Elevation));
             }
         }
 
         private static void SaveRasterGeoTiff(MetaDataRaster metaDataRaster, string fileOutput, bool useCompression)
         {
-            if (metaDataRaster.Buffer == null)
-                PopulateRasterBuffer(metaDataRaster);
+            byte[][] buffer = metaDataRaster.Buffer ?? PopulateRasterBuffer(metaDataRaster);
 
             Tiff.SetTagExtender(TagExtender);
             using (Tiff output = Tiff.Open(fileOutput, "w"))
@@ -94,7 +94,7 @@ namespace GeoTiffCOG
                 output.SetField(TiffTag.GEOTIFF_MODELPIXELSCALETAG, 3, (object)pixelScale);
 
                 for (int i = 0; i < metaDataRaster.Height; ++i)
-                    output.WriteScanline(metaDataRaster.Buffer[i], i);
+                    output.WriteScanline(buffer[i], i);
             }
         }
 
@@ -110,7 +110,7 @@ namespace GeoTiffCOG
                 TiePointLat = heightMap.BoundingBox.yMax + (geoTiffMain.metadata.PixelScaleY / 2),
                 PixelScaleX = geoTiffMain.metadata.PixelScaleX,
                 PixelScaleY = geoTiffMain.metadata.PixelScaleY,
-                Coordinates = heightMap.Coordinates
+                Coordinates = heightMap.Coordinates ?? Array.Empty<GeoPoint>()
             };
 
             return metaDataRaster;
@@ -124,8 +124,11 @@ namespace GeoTiffCOG
             double _maxLat = listLat.Max();
             double _minLon = listLon.Min();
             double _maxLon = listLon.Max();
-            int _height = listLat.Count(); //countLat
-            int _width = listLon.Count(); //countLon
+            if (listLat.Count < 2 || listLon.Count < 2)
+                throw new ArgumentException("At least two distinct latitudes and longitudes are needed to determine the pixel scale.", nameof(coordinates));
+
+            int _height = listLat.Count; //countLat
+            int _width = listLon.Count; //countLon
             double _pixelScaleY = listLat[0] - listLat[1]; //diffLat
             double _pixelScaleX = listLon[0] - listLon[1]; //diffLon
             double _tiePointLon = _minLon - (_pixelScaleX / 2);
@@ -147,10 +150,10 @@ namespace GeoTiffCOG
             return metaDataRaster;
         }
 
-        private static void PopulateRasterBuffer(MetaDataRaster metaDataRaster)
+        private static byte[][] PopulateRasterBuffer(MetaDataRaster metaDataRaster)
         {
             byte[][] buffer;
-            Single[] elevations = metaDataRaster.Coordinates.OrderByDescending(c => c.Latitude).ThenBy(c => c.Longitude).Select(c => Convert.ToSingle(c.Elevation)).ToArray();
+            Single[] elevations = metaDataRaster.Coordinates.OrderByDescending(c => c.Latitude).ThenBy(c => c.Longitude).Select(c => (float)(c.Elevation ?? 0d)).ToArray();
 
             int iC = 0;
             int scanlineSize = metaDataRaster.Width * 4;
@@ -165,6 +168,7 @@ namespace GeoTiffCOG
                 }
             }
             metaDataRaster.Buffer = buffer;
+            return buffer;
         }
     }
 }

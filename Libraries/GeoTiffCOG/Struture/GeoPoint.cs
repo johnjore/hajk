@@ -22,10 +22,14 @@
                 + (Elevation.HasValue ? $", Elevation: {Elevation.Value:F2}" : "");
         }
 
-        public bool Equals(GeoPoint other)
+        public override bool Equals(object? obj)
         {
-            if (this == null) return false;
-            if (other == null) return false;
+            return Equals(obj as GeoPoint);
+        }
+
+        public bool Equals(GeoPoint? other)
+        {
+            if (other is null) return false;
 
             return Math.Abs(this.Latitude - other.Latitude) < double.Epsilon
                   && Math.Abs(this.Longitude - other.Longitude) < double.Epsilon;

@@ -1,5 +1,6 @@
 ﻿using BitMiracle.LibTiff.Classic;
 using GeoTiffCOG.Struture;
+using System.Globalization;
 using System.Xml;
 
 namespace GeoTiffCOG
@@ -9,7 +10,7 @@ namespace GeoTiffCOG
         BitMiracle.LibTiff.Classic.Tiff _tiff;
         string _tiffSource;
         TraceTiffErrorHandler _traceLogHandler = new TraceTiffErrorHandler();
-        Dictionary<int, byte[]> tilesCache;
+        Dictionary<int, byte[]>? tilesCache;
         public Metadata metadata { get; private set; }
 
         internal Tiff TiffFile
@@ -57,7 +58,7 @@ namespace GeoTiffCOG
 
         #region Tile info
 
-        int tileWidth = 0;
+        int tileWidth;
 
         internal int TileWidth
         {
@@ -69,7 +70,7 @@ namespace GeoTiffCOG
                 return tileWidth;
             }
         }
-        int tileHeight = 0;
+        int tileHeight;
 
         internal int TileHeight
         {
@@ -81,7 +82,7 @@ namespace GeoTiffCOG
                 return tileHeight;
             }
         }
-        int tileSize = 0;
+        int tileSize;
 
         internal int TileSize
         {
@@ -94,7 +95,7 @@ namespace GeoTiffCOG
             }
         }
 
-        bool isTiledSet = false;
+        bool isTiledSet;
         bool isTiled;
         internal bool IsTiled
         {
@@ -156,7 +157,7 @@ namespace GeoTiffCOG
                     int tileWidth = this.TileWidth;
                     int tileHeight = this.TileHeight;
                     int tileSize = this.TileSize;
-                    byte[] buffer;
+                    byte[]? buffer;
 
                     var tileX = (x / tileWidth) * tileWidth;
                     var tileY = (y / tileHeight) * tileHeight;
@@ -169,7 +170,7 @@ namespace GeoTiffCOG
                         TiffFile.ReadTile(buffer, 0, tileX, tileY, 0, 0);
                         tilesCache.Add(tileKey, buffer);
                     }
-                    var offset = x - tileX + (y - tileY) * tileHeight;
+                    var offset = x - tileX + (y - tileY) * tileWidth;
                     heightValue = GetElevationAtPoint(offset, buffer);
                 }
                 else
@@ -189,7 +190,7 @@ namespace GeoTiffCOG
             }
             catch (Exception e)
             {
-                throw new Exception($"Error in ParseGeoDataAtPoint: {e.Message}");
+                throw new Exception($"Error in ParseGeoDataAtPoint: {e.Message}", e);
             }
             return heightValue;
         }
@@ -230,7 +231,7 @@ namespace GeoTiffCOG
             }
             catch (Exception e)
             {
-                throw new Exception($"Error in ParseGeoDataAtPoint: {e.Message}");
+                throw new Exception($"Error in ParseGeoDataAtPoint: {e.Message}", e);
             }
 
             return heightValue;
@@ -265,11 +266,11 @@ namespace GeoTiffCOG
 
                     if (childNode.Attributes?["name"]?.Value == "OFFSET")
                     {
-                        gdal.Offset = Convert.ToSingle(item);
+                        gdal.Offset = Convert.ToSingle(item, CultureInfo.InvariantCulture);
                     }
                     if (childNode.Attributes?["name"]?.Value == "SCALE")
                     {
-                        gdal.Scale = Convert.ToSingle(item);
+                        gdal.Scale = Convert.ToSingle(item, CultureInfo.InvariantCulture);
                     }
                 }
             }
@@ -337,7 +338,7 @@ namespace GeoTiffCOG
 
             _metadata.BitsPerSample = TiffFile.GetField(TiffTag.BITSPERSAMPLE)[0].ToInt();
             var sampleFormat = TiffFile.GetField(TiffTag.SAMPLEFORMAT);
-            _metadata.SampleFormat = sampleFormat[0].Value.ToString();
+            _metadata.SampleFormat = sampleFormat[0].Value.ToString() ?? string.Empty;
 
             LoadGEOTiffTags(_metadata);
 
@@ -356,7 +357,7 @@ namespace GeoTiffCOG
             if (geoKeys != null)
             {
                 var geoDoubleParams = TiffFile.GetField((TiffTag)GEOTIFF_TAGS.GEOTIFF_GEODOUBLEPARAMSTAG);
-                double[] doubleParams = null;
+                double[]? doubleParams = null;
                 if (geoDoubleParams != null)
                 {
                     doubleParams = geoDoubleParams[1].ToDoubleArray();
@@ -550,7 +551,7 @@ namespace GeoTiffCOG
                 int tileWidth = this.TileWidth;
                 int tileHeight = this.TileHeight;
                 int tileSize = this.TileSize;
-                byte[] buffer;
+                byte[]? buffer;
 
                 for (int y = yStart; y <= yEnd; y++)
                 {
@@ -581,7 +582,7 @@ namespace GeoTiffCOG
                             TiffFile.ReadTile(buffer, 0, tileX, tileY, 0, 0);
                             tilesCache.Add(tileKey, buffer);
                         }
-                        var offset = x - tileX + (y - tileY) * tileHeight;
+                        var offset = x - tileX + (y - tileY) * tileWidth;
                         float heightValue = GetElevationAtPoint(offset, buffer);
                         if (heightValue <= 0)
                         {
@@ -687,7 +688,7 @@ namespace GeoTiffCOG
             //getting data
             var heightMapArea = GetHeightMapInBBox(bboxArea, metadata.NoDataValueFloat);
             //making raster
-            MetaDataRaster metaDataRaster = RasterServices.GetMetaDataRaster(heightMapArea.Coordinates);
+            MetaDataRaster metaDataRaster = RasterServices.GetMetaDataRaster(heightMapArea.Coordinates ?? Array.Empty<GeoPoint>());
             //saving
             RasterServices.SaveRaster(metaDataRaster, fileToSave, rasterOutputType);
         }

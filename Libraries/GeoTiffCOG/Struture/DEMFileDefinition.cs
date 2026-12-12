@@ -23,11 +23,11 @@
         /// <summary>
         /// Common name
         /// </summary>
-        public string Name { get; set; }
+        public string? Name { get; set; }
         /// <summary>
         /// Physical raster files extension (format: ".ext")
         /// </summary>
-		public string FileExtension { get; set; }
+		public string? FileExtension { get; set; }
 
         /// <summary>
         /// Physical file format enumeration
@@ -43,7 +43,7 @@
 
         public override string ToString()
         {
-            return Name;
+            return Name ?? string.Empty;
         }
     }
 }

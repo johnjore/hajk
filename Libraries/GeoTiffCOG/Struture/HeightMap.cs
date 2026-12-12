@@ -13,7 +13,7 @@
             Maximum = -15000;
         }
 
-        private BoundingBox _bbox;
+        private BoundingBox? _bbox;
         public BoundingBox BoundingBox
         {
             get
@@ -21,7 +21,10 @@
                 if (_bbox == null)
                 {
                     //Logger.Info("Computing bbox...");
-                    _bbox = this.Coordinates.GetBoundingBox();
+                    if (Coordinates == null)
+                        throw new InvalidOperationException("Coordinates are not set, so the bounding box cannot be computed.");
+
+                    _bbox = Coordinates.GetBoundingBox();
                 }
                 return _bbox;
             }
@@ -31,7 +34,7 @@
             }
         }
 
-        public IEnumerable<GeoPoint> Coordinates { get; set; }
+        public IEnumerable<GeoPoint>? Coordinates { get; set; }
 
         /// <summary>
         /// Coordinate count

@@ -93,9 +93,9 @@ namespace GeoTiffCOG.Struture
                 , Math.Min(zMin, zMax), Math.Max(zMin, zMax));
         }
 
-        public override bool Equals(object obj)
+        public override bool Equals(object? obj)
         {
-            BoundingBox objTyped = obj as BoundingBox;
+            BoundingBox? objTyped = obj as BoundingBox;
 
             return this == objTyped;
         }
@@ -198,9 +198,9 @@ namespace GeoTiffCOG.Struture
                 , xMin, xMax, yMin, yMax, zMin, zMax, Center[0], Center[1], Center[2]);
         }
 
-        public bool Equals(BoundingBox other)
+        public bool Equals(BoundingBox? other)
         {
-            if (other == null) return false;
+            if (other is null) return false;
             return xMin == other.xMin
                     && xMax == other.xMax
                     && yMin == other.yMin
@@ -217,7 +217,7 @@ namespace GeoTiffCOG.Struture
             return hashCode;
         }
 
-        public static bool operator ==(BoundingBox a, BoundingBox b)
+        public static bool operator ==(BoundingBox? a, BoundingBox? b)
         {
             if (Object.ReferenceEquals(a, null))
             {
@@ -234,7 +234,7 @@ namespace GeoTiffCOG.Struture
 
             return a.Equals(b);
         }
-        public static bool operator !=(BoundingBox a, BoundingBox b)
+        public static bool operator !=(BoundingBox? a, BoundingBox? b)
         {
             return !(a == b);
         }
