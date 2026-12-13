@@ -1,9 +1,13 @@
+# The run number is the version: 1.0.1, 1.0.2, ... (restarts at 1 when the 1.0 prefix is changed).
+# It is also the version name inside the app. Use it as the tag of the GitHub release.
+name: 1.0.$(Rev:r)
+
 trigger:
 - master
 
 variables:
   projectPath: '$(Build.SourcesDirectory)/hajk.csproj'
-  versionName: '1.0.$(Build.BuildNumber)'
+  versionName: '$(Build.BuildNumber)'
 
 stages:
 - stage: Build

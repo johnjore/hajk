@@ -8,8 +8,10 @@
     <ApplicationId>no.john.jore.hajk</ApplicationId>
     <!-- versionCode: seconds since 1970-01-01 UTC. Override with -p:ApplicationVersion=... -->
     <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">$([System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds())</ApplicationVersion>
-    <!-- versionName shown in the About dialog: 1.0.<build number>. Azure passes 1.0.$(Build.BuildNumber), e.g. 1.0.20261212.8, with -p:ApplicationDisplayVersion=... -->
-    <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">1.0.$(ApplicationVersion)</ApplicationDisplayVersion>
+    <!-- versionName (About dialog, App info). Azure passes its run number, e.g. 1.0.13 (name: in azure-pipelines.yml), with
+         -p:ApplicationDisplayVersion=... Local builds get 1.0.0-local.<UTC time>. Keep the local value unparsable as a
+         System.Version: the SDK copies such a value into the assembly version, whose parts must be <= 65534 (error CS7034). -->
+    <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">1.0.0-local.$([System.DateTime]::UtcNow.ToString('yyyyMMddHHmm'))</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
     <BaseOutputPath>c:\data\temp\hajk</BaseOutputPath>
   </PropertyGroup>

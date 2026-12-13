@@ -688,7 +688,7 @@ namespace hajk
         {
             using var alert = new AndroidX.AppCompat.App.AlertDialog.Builder(this);
             alert.SetTitle(Resources?.GetString(Resource.String.About));
-            alert.SetMessage(Resources?.GetString(Resource.String.Build) + ": " + Microsoft.Maui.ApplicationModel.AppInfo.Version.ToString());
+            alert.SetMessage(Resources?.GetString(Resource.String.Build) + ": " + Microsoft.Maui.ApplicationModel.AppInfo.VersionString);
             alert.SetNeutralButton(Resource.String.Ok, (sender, args) => { });
             alert.SetNegativeButton("Upload Log files", (sender, args) => _ = UploadLogFilesAsync());
             alert.Create()?.Show();
