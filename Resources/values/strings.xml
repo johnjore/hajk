@@ -104,6 +104,8 @@
     <string name="BulkDownload">"Bulk download tiles"</string>
     <string name="BulkDownloadOptions">"Choose Download Options"</string>
     <string name="EnableWakelock">"Enable Wakelock when in powersave mode?"</string>
+    <string name="EnableLog">"Enable log"</string>
+    <string name="EnableLogDescription">"Send warnings and errors to Sentry. The log file on the device is always written"</string>
 
     <!-- Backups -->
 	<string name="BackupFolderKey">"BackupFolder"</string>

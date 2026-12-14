@@ -44,6 +44,12 @@ namespace hajk
         public static readonly int KeepNBackups = 10;                   //Backup copies to keep
         public static readonly bool EnableBackupAtStartup = true;       //Enable backup when starting app (once per day)
         public static readonly bool EnableWakeLock = true;              //Enable the usage of wakelock to get GPS data?
+        public const string EnableLogKey = "EnableLog";                 //Preference key of the "Enable log" setting
+#if DEBUG
+        public static readonly bool EnableLog = true;                   //Send log messages to Sentry. On by default in DEBUG builds
+#else
+        public static readonly bool EnableLog = false;                  //Send log messages to Sentry. Off by default in PROD builds
+#endif
         public const int WakeLockInterval = 300;                        //How long before each wakelock requests
 
         //GPX Routes / Tracks Sorting Values
@@ -86,6 +92,7 @@ namespace hajk
         //Startup, camera and log upload
         public static readonly TimeSpan CacheDatabaseTimeout = TimeSpan.FromSeconds(30);   //How long the startup backup waits for the tile cache database, before it is skipped until the next start
         public const long MaxSentryAttachmentBytes = 20 * 1024 * 1024;  //Log files of this size or larger are not attached when uploading log files
+        public const string SentryDsnPlaceholder = "__SENTRY_DSN__";    //Sentry DSN in Resources/values/secrets.xml of a build that was not given one. azure-pipelines.yml replaces it
         public const string StillImageCameraAction = "android.media.action.STILL_IMAGE_CAMERA"; //Opens the camera app
 
         //Location Service
@@ -234,6 +241,7 @@ namespace hajk
             Alarms.OnSettingChanged(key);
             Utilities.BatteryOptimization.OnSettingChanged(key);
             RecordTrack.OnSettingChanged(key);
+            MainActivity.OnSettingChanged(key);
 
             //Update Summary
             if (key.Equals(SafServices.PrefKeySafFolderUri))
