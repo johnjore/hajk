@@ -10,7 +10,7 @@
         /// The version of the file layout. Raise it when a property is renamed or changes meaning: a file with another
         /// version is not restored, as the settings that are not in it would be restored as 0 or false.
         /// </summary>
-        public const int CurrentFormat = 1;
+        public const int CurrentFormat = 2;
 
         /// <summary>0 in a file that has no format, as the files made before the format was added</summary>
         public int Format { get; set; }
@@ -48,5 +48,8 @@
         //GPX routes and tracks sorting
         public int GpxSortingChoice { get; set; }
         public int GpxSortingOrder { get; set; }
+
+        //Logging
+        public bool EnableLog { get; set; }
     }
 }
