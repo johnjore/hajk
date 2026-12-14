@@ -18,6 +18,27 @@ stages:
       steps:
       - checkout: self
 
+      # Puts the Sentry DSN (pipeline variable sentry.dsn) in the app's secrets.xml. Fails the build if it is not set
+      - powershell: |
+          $dsn = '$(sentry.dsn)'
+          if ([string]::IsNullOrWhiteSpace($dsn) -or $dsn.StartsWith('$(')) {
+              throw "The pipeline variable 'sentry.dsn' is not set"
+          }
+
+          $secretsFile = Join-Path '$(Build.SourcesDirectory)' 'Resources\values\secrets.xml'
+          $secrets = New-Object System.Xml.XmlDocument
+          $secrets.Load($secretsFile)
+
+          $entry = $secrets.SelectSingleNode("/resources/string[@name='Sentry_APIKey']")
+          if ($null -eq $entry) {
+              throw "Sentry_APIKey is not in $secretsFile"
+          }
+
+          $entry.InnerText = $dsn
+          $secrets.Save($secretsFile)
+          Write-Host "Sentry DSN written to $secretsFile"
+        displayName: 'Set Sentry DSN in secrets.xml'
+
       - task: UseDotNet@2
         displayName: 'Install .NET SDK'
         inputs:
