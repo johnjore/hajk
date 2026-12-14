@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <TargetFramework>net11.0-android37.1</TargetFramework>
     <UseMauiEssentials>true</UseMauiEssentials>
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
@@ -15,7 +15,7 @@
          (error CS7034, and 261214 is too big). Pin the assembly and file versions so the versionName can be any string. -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
-    <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
     <BaseOutputPath>c:\data\temp\hajk</BaseOutputPath>
   </PropertyGroup>
   <ItemGroup>
@@ -98,8 +98,8 @@
     <PackageReference Include="Mapsui.Android" Version="5.2.0" />
     <PackageReference Include="Mapsui.Extensions" Version="5.2.0" />
     <PackageReference Include="Mapsui.Nts" Version="5.2.0" />
-    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.120" />
-    <PackageReference Include="Microsoft.Maui.Essentials" Version="10.0.120" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.20" />
+    <PackageReference Include="Microsoft.Maui.Essentials" Version="11.0.20" />
     <PackageReference Include="Sentry" Version="7.1.0" />
     <PackageReference Include="Sentry.Maui" Version="7.1.0" />
     <PackageReference Include="Sentry.Serilog" Version="7.1.0" />
