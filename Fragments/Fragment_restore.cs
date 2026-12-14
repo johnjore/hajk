@@ -373,6 +373,10 @@ namespace hajk.Fragments
                 //GPX routes and tracks sorting
                 Preferences.Set("GPXSortingOrder", settings.GpxSortingOrder);
                 Preferences.Set("GPXSortingChoice", settings.GpxSortingChoice);
+
+                //Logging. The logger is told now, nothing else tells it that the setting changed
+                Preferences.Set(Fragment_Preferences.EnableLogKey, settings.EnableLog);
+                MainActivity.ConfigureLogging();
             }
             catch (Exception ex)
             {

@@ -134,6 +134,14 @@
 			app:useSimpleSummaryProvider="true" />
   </PreferenceCategory>
 
+  <PreferenceCategory android:title="Logging">
+		<!-- No defaultValue: it is Off for PROD builds and On for DEBUG builds, so it is set in code (Fragment_Preferences.EnableLog) -->
+		<SwitchPreference
+			android:title="@string/EnableLog"
+			android:summary="@string/EnableLogDescription"
+			android:key="EnableLog" />
+  </PreferenceCategory>
+
   <PreferenceCategory android:title="Experimental">
 		<SwitchPreference
 			android:title="@string/EnableWakelock"

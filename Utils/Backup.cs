@@ -294,6 +294,9 @@ namespace hajk
                     //GPX Routes / Track Sorting Preferences
                     GpxSortingChoice = Preferences.Get(GpxData.SortingChoiceKey, Fragment_Preferences.GPXSortingChoice),
                     GpxSortingOrder = Preferences.Get(GpxData.SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder),
+
+                    //Logging
+                    EnableLog = Preferences.Get(Fragment_Preferences.EnableLogKey, Fragment_Preferences.EnableLog),
                 };
 
                 //The restore sets the same switch before it reads the file

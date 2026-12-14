@@ -75,54 +75,110 @@ namespace hajk
             }
         }
 
-        private void ConfigureLogging()
+        private static readonly object LoggingLock = new();
+
+        //Disposing it stops Sentry. Null while Sentry is not running
+        private static IDisposable? _sentrySdk;
+
+        /// <summary>
+        /// Creates the logger. The log file and logcat are always written. Sentry is only used if "Enable log" is on and this build has a Sentry DSN.
+        /// Called at startup, and when "Enable log" is changed or restored, so the setting applies without a restart.
+        /// </summary>
+        internal static void ConfigureLogging()
         {
-            string logPath = System.IO.Path.Combine(Fragment_Preferences.rootPath, Fragment_Preferences.logFile);
-            string? sentryDsn = Resources?.GetString(Resource.String.Sentry_APIKey);
-
-            if (!string.IsNullOrWhiteSpace(sentryDsn))
+            lock (LoggingLock)
             {
-                SentrySdk.Init(options =>
+                string logPath = System.IO.Path.Combine(Fragment_Preferences.rootPath, Fragment_Preferences.logFile);
+                string? sentryDsn = Platform.AppContext.Resources?.GetString(Resource.String.Sentry_APIKey);
+                bool hasSentryDsn = !string.IsNullOrWhiteSpace(sentryDsn) && sentryDsn != Fragment_Preferences.SentryDsnPlaceholder;
+
+                //The default depends on the build: Off for PROD, On for DEBUG. It is saved, so the settings screen shows it
+                if (!Preferences.ContainsKey(Fragment_Preferences.EnableLogKey))
                 {
-                    options.Dsn = sentryDsn;
-                    options.Debug = true;
-                    options.TracesSampleRate = 1.0;
-                });
-            }
+                    Preferences.Set(Fragment_Preferences.EnableLogKey, Fragment_Preferences.EnableLog);
+                }
 
-            var loggerConfig = new LoggerConfiguration()
-                .MinimumLevel.Verbose()
-                .Enrich.FromLogContext()
-                .WriteTo.AndroidLog(
-                    outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj} ({SourceContext}) {Exception}"
-                )
-                .WriteTo.File(
-                    logPath,
-                    rollingInterval: RollingInterval.Day,
-                    retainedFileCountLimit: 2,
-                    fileSizeLimitBytes: 20 * 1024 * 1024,
-                    outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj} ({SourceContext}) {Exception}{NewLine}"
-                );
+                bool enableLog = Preferences.Get(Fragment_Preferences.EnableLogKey, Fragment_Preferences.EnableLog);
 
-            if (!string.IsNullOrWhiteSpace(sentryDsn))
-            {
-                loggerConfig.WriteTo.Sentry(options =>
+                //Stop what the previous call started
+                Log.CloseAndFlush();
+                _sentrySdk?.Dispose();
+                _sentrySdk = null;
+
+                Exception? sentryError = null;
+                if (enableLog && hasSentryDsn)
                 {
-                    options.MinimumBreadcrumbLevel = Serilog.Events.LogEventLevel.Debug;
-                    options.MinimumEventLevel = Serilog.Events.LogEventLevel.Warning;
-                });
+                    try
+                    {
+                        _sentrySdk = SentrySdk.Init(options =>
+                        {
+                            options.Dsn = sentryDsn;
+                            options.Debug = true;
+                            options.TracesSampleRate = 1.0;
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        //A malformed DSN throws. The app starts without Sentry
+                        sentryError = ex;
+                    }
+                }
+
+                var loggerConfig = new LoggerConfiguration()
+                    .MinimumLevel.Verbose()
+                    .Enrich.FromLogContext()
+                    .WriteTo.AndroidLog(
+                        outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj} ({SourceContext}) {Exception}"
+                    )
+                    .WriteTo.File(
+                        logPath,
+                        rollingInterval: RollingInterval.Day,
+                        retainedFileCountLimit: 2,
+                        fileSizeLimitBytes: 20 * 1024 * 1024,
+                        outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj} ({SourceContext}) {Exception}{NewLine}"
+                    );
+
+                if (_sentrySdk != null)
+                {
+                    loggerConfig.WriteTo.Sentry(options =>
+                    {
+                        options.MinimumBreadcrumbLevel = Serilog.Events.LogEventLevel.Debug;
+                        options.MinimumEventLevel = Serilog.Events.LogEventLevel.Warning;
+                    });
+                }
+
+                Log.Logger = loggerConfig.CreateLogger();
+
+                Log.Information("Logging to '{LogPath}'", logPath);
+
+                if (sentryError != null)
+                {
+                    Log.Error(sentryError, "Sentry could not be started");
+                }
+                else if (_sentrySdk != null)
+                {
+                    Log.Information("Sentry is on");
+                }
+                else if (!enableLog)
+                {
+                    Log.Information("Sentry is off, 'Enable log' is off");
+                }
+                else
+                {
+                    Log.Information("'Enable log' is on, but this build has no Sentry DSN");
+                }
             }
+        }
 
-            Log.Logger = loggerConfig.CreateLogger();
-
-            Log.Information("Logging to '{LogPath}'", logPath);
-
-#if DEBUG
-            if (string.IsNullOrEmpty(sentryDsn))
+        /// <summary>
+        /// Called when a setting is changed. "Enable log" starts or stops Sentry. Other settings are ignored.
+        /// </summary>
+        internal static void OnSettingChanged(string? key)
+        {
+            if (key == Fragment_Preferences.EnableLogKey)
             {
-                Log.Information("Sentry DSN entry is missing and in debug mode");
+                ConfigureLogging();
             }
-#endif
         }
 
         private static void EnsureFolders()
