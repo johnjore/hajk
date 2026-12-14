@@ -10,6 +10,8 @@ namespace hajk
     /// <summary>
     /// Temporary diagnostics for the once-a-day backup at startup. Logs everything the check can see, in local time and in UTC,
     /// so that one log shows why a backup is made, or is not made. Every line starts with "BackupDiag". Remove it when the cause is fixed.
+    /// The daily check runs first and as it always did: nothing here asks the folder provider anything before it, as that could change
+    /// what the check sees (a first request to a provider that fails would be taken by the diagnostics instead of the check).
     /// Every method catches its own exceptions: a diagnostic must never change what the backup does.
     /// Asks the folder provider (a network call for some providers), so not for the UI thread.
     /// </summary>
@@ -20,17 +22,22 @@ namespace hajk
         //How many times the daily check ran in this process. More than 1 means the startup steps ran again without a new start of the app
         private static int _dailyCheckCount;
 
+        //What the listing of the daily check returned, until LogDailyCheck logs it
+        private sealed record ListingRecord(string? FolderProblem, int? EntryCount, long Milliseconds, DateTime LocalTime, DateTime UtcTime);
+
+        private static ListingRecord? _lastListing;
+
         /// <summary>
-        /// Logs the time, the process, the backup folder and the files in it, as the daily check is about to see them.
+        /// Keeps what a listing of the backup folder returned: why there is no folder, or the number of entries it returned.
+        /// Only keeps values: it asks the folder provider nothing, so the check sees the folder as it always did.
         /// </summary>
-        public static void LogBeforeDailyCheck()
+        public static void RecordListing(string? folderProblem, DocumentFile[]? entries, long milliseconds)
         {
-            int count = Interlocked.Increment(ref _dailyCheckCount);
-            LogSnapshot($"before the daily check (check number {count} in this process)");
+            _lastListing = new ListingRecord(folderProblem, entries?.Length, milliseconds, DateTime.Now, DateTime.UtcNow);
         }
 
         /// <summary>
-        /// Logs the same as before the check, so the two can be compared: the new file, its name, and the files that are left.
+        /// Logs the same as after the daily check, so the two can be compared: the new file, its name, and the files that are left.
         /// </summary>
         public static void LogAfterBackup()
         {
@@ -38,19 +45,38 @@ namespace hajk
         }
 
         /// <summary>
-        /// Logs what the daily check decided, and what it based the decision on.
+        /// Logs what the daily check decided and why, from the values the check itself had. Then logs the time, the process,
+        /// the backup folder and every file in it, the way the folder looks right after the check.
         /// </summary>
         /// <param name="counted">The files the check counted (the result of <see cref="SafServices.ListFilesInFolder"/>), or <c>null</c> if it could not list the folder</param>
         /// <param name="newestBackup">The time in the name of the newest counted file</param>
         /// <param name="takenToday">What the check decided</param>
         public static void LogDailyCheck(List<DocumentFile>? counted, DateTime? newestBackup, bool takenToday)
         {
+            int checkNumber = Interlocked.Increment(ref _dailyCheckCount);
+
             Run("daily check", () =>
             {
-                string listed = counted == null
+                Write($"===== daily check number {checkNumber} in this process: it has run, nothing was asked of the folder provider before it =====");
+
+                ListingRecord? listing = _lastListing;
+                string? folderProblem = listing?.FolderProblem;
+                int? entryCount = listing?.EntryCount;
+
+                if (listing == null)
+                {
+                    Write($"Daily check: no listing was recorded");
+                }
+                else
+                {
+                    string returned = entryCount == null ? "null" : $"{entryCount} entries";
+                    Write($"Daily check: the listing of the check, at local {Stamp(listing.LocalTime)} / UTC {Stamp(listing.UtcTime)}: folder problem '{folderProblem ?? "none"}', ListFiles() returned {returned}, in {listing.Milliseconds} ms");
+                }
+
+                string counting = counted == null
                     ? "null (no folder is selected, or it can not be listed)"
                     : $"{counted.Count} backup file(s)";
-                Write($"Daily check: ListFilesInFolder returned {listed}");
+                Write($"Daily check: ListFilesInFolder returned {counting}");
 
                 if (counted != null)
                 {
@@ -69,11 +95,43 @@ namespace hajk
                 bool takenTodayIfUtc = newestBackup?.Date >= todayUtc;
                 Write($"Daily check: for comparison, if the names were UTC: newest.Date >= UTC date today: {Stamp(newestBackup?.Date)} >= {Stamp(todayUtc)} is {takenTodayIfUtc}");
 
+                string reason;
+                if (takenToday)
+                {
+                    reason = "the newest backup is from today";
+                }
+                else if (listing == null)
+                {
+                    reason = "unknown, the listing was not recorded";
+                }
+                else if (folderProblem != null)
+                {
+                    reason = $"the backup folder could not be used: {folderProblem}";
+                }
+                else if (entryCount == null)
+                {
+                    reason = "ListFiles() returned null";
+                }
+                else if (entryCount == 0)
+                {
+                    reason = "ListFiles() returned no entries: the folder is empty, or the folder provider failed (ListFiles() does not say)";
+                }
+                else if (counted == null || counted.Count == 0)
+                {
+                    reason = $"ListFiles() returned {entryCount} entries, but none of them is a backup file";
+                }
+                else
+                {
+                    reason = $"the newest backup, {Stamp(newestBackup)}, is not from today";
+                }
+
                 string result = takenToday
                     ? "a backup counts as taken today: no backup is made"
                     : "NO backup counts as taken today: a backup is made";
-                Write($"Daily check: RESULT {result}");
+                Write($"Daily check: RESULT {result}. Reason: {reason}");
             });
+
+            LogSnapshot("right after the daily check");
         }
 
         /// <summary>

@@ -125,8 +125,12 @@ namespace hajk
         /// <returns>The files, or <c>null</c> if no folder is selected, or it is not available.</returns>
         public static List<DocumentFile>? ListFilesInFolder(Context context)
         {
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            DocumentFile? folder = GetBaseFolder(context, out string? folderProblem);
+
             //ListFiles() returns null if the folder can not be listed
-            DocumentFile[]? files = GetBaseFolder(context)?.ListFiles();
+            DocumentFile[]? files = folder?.ListFiles();
+            BackupDiagnostics.RecordListing(folderProblem, files, watch.ElapsedMilliseconds);
 
             return files?
                 .Where(file => file.IsFile && ParseBackupTimestamp(file.Name) != null)
@@ -333,18 +337,35 @@ namespace hajk
         /// <summary>
         /// Gets the selected folder, if there is one and it is a folder.
         /// </summary>
-        internal static DocumentFile? GetBaseFolder(Context context)
+        internal static DocumentFile? GetBaseFolder(Context context) => GetBaseFolder(context, out _);
+
+        /// <param name="problem">Why there is no folder, or <c>null</c> if there is one</param>
+        private static DocumentFile? GetBaseFolder(Context context, out string? problem)
         {
+            problem = null;
+
             string? uriString = PreferenceManager.GetDefaultSharedPreferences(context)?.GetString(PrefKeySafFolderUri, null);
             if (string.IsNullOrEmpty(uriString))
             {
+                problem = "no backup folder is selected";
                 return null;
             }
 
             Android.Net.Uri? uri = Android.Net.Uri.Parse(uriString);
             DocumentFile? folder = uri == null ? null : DocumentFile.FromTreeUri(context, uri);
+            if (folder == null)
+            {
+                problem = "DocumentFile.FromTreeUri returned null";
+                return null;
+            }
 
-            return folder is { IsDirectory: true } ? folder : null;
+            if (!folder.IsDirectory)
+            {
+                problem = "IsDirectory is false (the selection is not a folder, or the provider did not answer)";
+                return null;
+            }
+
+            return folder;
         }
 
         private static void DeleteQuietly(DocumentFile? file)

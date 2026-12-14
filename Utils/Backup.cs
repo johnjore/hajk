@@ -132,8 +132,6 @@ namespace hajk
         /// </summary>
         private static bool BackupTakenToday()
         {
-            BackupDiagnostics.LogBeforeDailyCheck();
-
             List<DocumentFile>? backups = SafServices.ListFilesInFolder(Platform.AppContext);
             DateTime? newestBackup = backups?.Max(file => SafServices.ParseBackupTimestamp(file.Name));
             bool takenToday = newestBackup?.Date >= DateTime.Today;
