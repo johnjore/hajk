@@ -3,73 +3,73 @@
 name: 1.0.$(Rev:r)
 
 trigger:
-- master
+  - master
 
 variables:
   projectPath: '$(Build.SourcesDirectory)/hajk.csproj'
   versionName: '$(Build.BuildNumber)'
 
 stages:
-- stage: Build
-  jobs:
-    - job: Build_Android
-      pool:
-        vmImage: 'windows-latest'
-      steps:
-      - checkout: self
+  - stage: Build
+    jobs:
+      - job: Build_Android
+        pool:
+          vmImage: 'windows-latest'
+        steps:
+          - checkout: self
 
-      # Puts the Sentry DSN (pipeline variable sentry.dsn) in the app's secrets.xml. Fails the build if it is not set
-      - powershell: |
-          $dsn = '$(sentry.dsn)'
-          if ([string]::IsNullOrWhiteSpace($dsn) -or $dsn.StartsWith('$(')) {
-              throw "The pipeline variable 'sentry.dsn' is not set"
-          }
+          # Puts the Sentry DSN (pipeline variable sentry.dsn) in the app's secrets.xml. Fails the build if it is not set
+          - powershell: |
+              $dsn = '$(sentry.dsn)'
+              if ([string]::IsNullOrWhiteSpace($dsn) -or $dsn.StartsWith('$(')) {
+                  throw "The pipeline variable 'sentry.dsn' is not set"
+              }
 
-          $secretsFile = Join-Path '$(Build.SourcesDirectory)' 'Resources\values\secrets.xml'
-          $secrets = New-Object System.Xml.XmlDocument
-          $secrets.Load($secretsFile)
+              $secretsFile = Join-Path '$(Build.SourcesDirectory)' 'Resources\values\secrets.xml'
+              $secrets = New-Object System.Xml.XmlDocument
+              $secrets.Load($secretsFile)
 
-          $entry = $secrets.SelectSingleNode("/resources/string[@name='Sentry_APIKey']")
-          if ($null -eq $entry) {
-              throw "Sentry_APIKey is not in $secretsFile"
-          }
+              $entry = $secrets.SelectSingleNode("/resources/string[@name='Sentry_APIKey']")
+              if ($null -eq $entry) {
+                  throw "Sentry_APIKey is not in $secretsFile"
+              }
 
-          $entry.InnerText = $dsn
-          $secrets.Save($secretsFile)
-          Write-Host "Sentry DSN written to $secretsFile"
-        displayName: 'Set Sentry DSN in secrets.xml'
+              $entry.InnerText = $dsn
+              $secrets.Save($secretsFile)
+              Write-Host "Sentry DSN written to $secretsFile"
+            displayName: 'Set Sentry DSN in secrets.xml'
 
-      - task: UseDotNet@2
-        displayName: 'Install .NET SDK'
-        inputs:
-          packageType: 'sdk'
-          version: '10.x'
-          installationPath: '$(Agent.ToolsDirectory)/dotnet'
+          - task: UseDotNet@2
+            displayName: 'Install .NET 11 SDK'
+            inputs:
+              packageType: 'sdk'
+              version: '11.0.x'
+              installationPath: '$(Agent.ToolsDirectory)/dotnet'
 
-      - script: |
-          "$(Agent.ToolsDirectory)/dotnet/dotnet" workload restore "$(projectPath)"
-        displayName: 'Restore .NET workload dependencies'
+          - script: |
+              "$(Agent.ToolsDirectory)/dotnet/dotnet" workload restore "$(projectPath)"
+            displayName: 'Restore .NET workload dependencies'
 
-      - script: |
-          "$(Agent.ToolsDirectory)/dotnet/dotnet" build "$(projectPath)" -c Release -p:ApplicationDisplayVersion=$(versionName)
-        displayName: 'Build Android project'
+          - script: |
+              "$(Agent.ToolsDirectory)/dotnet/dotnet" build "$(projectPath)" -c Release -p:ApplicationDisplayVersion=$(versionName)
+            displayName: 'Build Android project'
 
-      - script: |
-          "$(Agent.ToolsDirectory)/dotnet/dotnet" publish "$(projectPath)" -c Release -p:ApplicationDisplayVersion=$(versionName) -o "$(Build.ArtifactStagingDirectory)/android"
-        displayName: 'Publish Android APK/AAB'
+          - script: |
+              "$(Agent.ToolsDirectory)/dotnet/dotnet" publish "$(projectPath)" -c Release -p:ApplicationDisplayVersion=$(versionName) -o "$(Build.ArtifactStagingDirectory)/android"
+            displayName: 'Publish Android APK/AAB'
 
-      - task: AndroidSigning@3
-        displayName: 'Sign APK'
-        inputs:
-          apkFiles: '$(Build.ArtifactStagingDirectory)/android/*.apk'
-          apksignerKeystoreFile: 'hajk.keystore'
-          apksignerKeystorePassword: '$(Keystore_Password)'
-          apksignerKeystoreAlias: 'Kala'
-          apksignerKeyPassword: '$(Keystore_Password)'
+          - task: AndroidSigning@3
+            displayName: 'Sign APK'
+            inputs:
+              apkFiles: '$(Build.ArtifactStagingDirectory)/android/*.apk'
+              apksignerKeystoreFile: 'hajk.keystore'
+              apksignerKeystorePassword: '$(Keystore_Password)'
+              apksignerKeystoreAlias: 'Kala'
+              apksignerKeyPassword: '$(Keystore_Password)'
 
-      - task: PublishBuildArtifacts@1
-        displayName: 'Publish Android artifacts'
-        inputs:
-          PathtoPublish: '$(Build.ArtifactStagingDirectory)/android'
-          ArtifactName: 'android'
-          publishLocation: 'Container'
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Android artifacts'
+            inputs:
+              PathtoPublish: '$(Build.ArtifactStagingDirectory)/android'
+              ArtifactName: 'android'
+              publishLocation: 'Container'
