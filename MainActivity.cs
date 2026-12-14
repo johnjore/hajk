@@ -80,7 +80,17 @@ namespace hajk
             string logPath = System.IO.Path.Combine(Fragment_Preferences.rootPath, Fragment_Preferences.logFile);
             string? sentryDsn = Resources?.GetString(Resource.String.Sentry_APIKey);
 
-            Log.Logger = new LoggerConfiguration()
+            if (!string.IsNullOrWhiteSpace(sentryDsn))
+            {
+                SentrySdk.Init(options =>
+                {
+                    options.Dsn = sentryDsn;
+                    options.Debug = true;
+                    options.TracesSampleRate = 1.0;
+                });
+            }
+
+            var loggerConfig = new LoggerConfiguration()
                 .MinimumLevel.Verbose()
                 .Enrich.FromLogContext()
                 .WriteTo.AndroidLog(
@@ -92,16 +102,18 @@ namespace hajk
                     retainedFileCountLimit: 2,
                     fileSizeLimitBytes: 20 * 1024 * 1024,
                     outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj} ({SourceContext}) {Exception}{NewLine}"
-                )
-                .WriteTo.Sentry(options =>
+                );
+
+            if (!string.IsNullOrWhiteSpace(sentryDsn))
+            {
+                loggerConfig.WriteTo.Sentry(options =>
                 {
-                    options.Dsn = sentryDsn;
-                    options.Debug = true;
-                    options.TracesSampleRate = 1.0;
-                    options.MinimumBreadcrumbLevel = LogEventLevel.Debug;
-                    options.MinimumEventLevel = LogEventLevel.Warning;
-                })
-                .CreateLogger();
+                    options.MinimumBreadcrumbLevel = Serilog.Events.LogEventLevel.Debug;
+                    options.MinimumEventLevel = Serilog.Events.LogEventLevel.Warning;
+                });
+            }
+
+            Log.Logger = loggerConfig.CreateLogger();
 
             Log.Information("Logging to '{LogPath}'", logPath);
 
