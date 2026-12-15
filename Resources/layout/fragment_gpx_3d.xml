@@ -8,4 +8,13 @@
         android:id="@+id/gpx3dWebView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
+
+    <Button
+        android:id="@+id/buttonExitGpx3d"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="12dp"
+        android:text="Back"
+        android:elevation="8dp" />
 </FrameLayout>

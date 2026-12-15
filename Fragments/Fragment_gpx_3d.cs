@@ -38,6 +38,7 @@ namespace hajk.Fragments
             }
 
             _webView = view.FindViewById<Android.Webkit.WebView>(Resource.Id.gpx3dWebView);
+            view.FindViewById<Android.Widget.Button>(Resource.Id.buttonExitGpx3d)!.Click += (_, _) => ParentFragmentManager?.PopBackStack();
             _ = LoadRouteAsync(view);
             return view;
         }
@@ -96,6 +97,19 @@ namespace hajk.Fragments
                         route.Add(new { x = x - (minX + maxX) / 2, z = y - (minY + maxY) / 2, h = elevation });
                     }
 
+                    var poiPoints = new List<object>();
+                    if (Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b))
+                    {
+                        List<GPXDataPOI> pois = await POIDatabase.GetAllPOIsAsync();
+                        foreach (GPXDataPOI poi in pois)
+                        {
+                            var (poiX, poiY) = SphericalMercator.FromLonLat((double)poi.Lon, (double)poi.Lat);
+                            if (poiX < minX || poiX > maxX || poiY < minY || poiY > maxY) continue;
+                            double poiElevation = await Task.Run(() => ReadLocalElevation((double)poi.Lat, (double)poi.Lon, elevationFiles)) ?? average;
+                            poiPoints.Add(new { x = poiX - (minX + maxX) / 2, z = poiY - (minY + maxY) / 2, h = poiElevation, name = poi.Name ?? string.Empty });
+                        }
+                    }
+
                     var data = new
                     {
                         grid = GridSize,
@@ -105,6 +119,7 @@ namespace hajk.Fragments
                         maxY = maxY - (minY + maxY) / 2,
                         heights,
                         route,
+                        pois = poiPoints,
                         color = record.LineColor ?? (record.GPXType == GPXType.Route ? "Blue" : "Red"),
                         name = record.Name ?? string.Empty
                     };
@@ -290,22 +305,44 @@ function draw(){
   vertices[r*n+c]=project(x,z,e,scale,cx,cy);
  }
  const faces=[];
- for(let r=0;r<n-1;r++)for(let c=0;c<n-1;c++){
-  let a=r*n+c,b=a+1,d=(r+1)*n+c+1,e=d-1;
-  faces.push([a,e,b],[b,e,d]);
- }
+ for(let r=0;r<n-1;r++)for(let c=0;c<n-1;c++){let a=r*n+c,b=a+1,d=(r+1)*n+c+1,e=d-1;faces.push([a,e,b],[b,e,d]);}
  faces.sort((a,b)=>(vertices[a[0]].depth+vertices[a[1]].depth+vertices[a[2]].depth)-(vertices[b[0]].depth+vertices[b[1]].depth+vertices[b[2]].depth));
- for(const face of faces){
-  const p=face.map(i=>vertices[i]),elev=face.reduce((v,i)=>v+data.heights[i],0)/3;
-  const light=.86+Math.min(.18,Math.abs((p[1].x-p[0].x)*(p[2].y-p[0].y)-(p[1].y-p[0].y)*(p[2].x-p[0].x))/Math.max(1,scale*scale)*.12);
-  ctx.beginPath();ctx.moveTo(p[0].x,p[0].y);ctx.lineTo(p[1].x,p[1].y);ctx.lineTo(p[2].x,p[2].y);ctx.closePath();
-  ctx.fillStyle=terrainColor(elev,light);ctx.fill();
+ const depthBuffer=new Float32Array(w*h);depthBuffer.fill(-Infinity);
+ function rasterDepth(p){
+  const area=(p[1].x-p[0].x)*(p[2].y-p[0].y)-(p[1].y-p[0].y)*(p[2].x-p[0].x);if(Math.abs(area)<.001)return;
+  const x0=Math.max(0,Math.floor(Math.min(p[0].x,p[1].x,p[2].x))),x1=Math.min(w-1,Math.ceil(Math.max(p[0].x,p[1].x,p[2].x)));
+  const y0=Math.max(0,Math.floor(Math.min(p[0].y,p[1].y,p[2].y))),y1=Math.min(h-1,Math.ceil(Math.max(p[0].y,p[1].y,p[2].y)));
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const px=x+.5,py=y+.5;
+   const a=((p[1].x-px)*(p[2].y-py)-(p[1].y-py)*(p[2].x-px))/area;
+   const b=((p[2].x-px)*(p[0].y-py)-(p[2].y-py)*(p[0].x-px))/area,c=1-a-b;
+   if(a>=0&&b>=0&&c>=0){const k=y*w+x,z=a*p[0].depth+b*p[1].depth+c*p[2].depth;if(z>depthBuffer[k])depthBuffer[k]=z;}
+  }
  }
- ctx.strokeStyle=routeColor;ctx.lineWidth=Math.max(3,w/260);ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();
- data.route.forEach((point,i)=>{const p=project(point.x,point.z,point.h+3,scale,cx,cy);if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);});
- ctx.stroke();
+ for(const face of faces){const p=face.map(i=>vertices[i]),elev=face.reduce((v,i)=>v+data.heights[i],0)/3;
+  const light=.86+Math.min(.18,Math.abs((p[1].x-p[0].x)*(p[2].y-p[0].y)-(p[1].y-p[0].y)*(p[2].x-p[0].x))/Math.max(1,scale*scale)*.12);
+  ctx.beginPath();ctx.moveTo(p[0].x,p[0].y);ctx.lineTo(p[1].x,p[1].y);ctx.lineTo(p[2].x,p[2].y);ctx.closePath();ctx.fillStyle=terrainColor(elev,light);ctx.fill();rasterDepth(p);
+ }
+ function drawVisibleLine(points,color,width,heightOffset){
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin='round';ctx.lineCap='round';
+  for(let i=1;i<points.length;i++){const a=project(points[i-1].x,points[i-1].z,points[i-1].h+heightOffset,scale,cx,cy),b=project(points[i].x,points[i].z,points[i].h+heightOffset,scale,cx,cy);
+   const steps=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/2));ctx.beginPath();let drawing=false;
+   for(let j=0;j<=steps;j++){const t=j/steps,x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t,z=a.depth+(b.depth-a.depth)*t,ix=Math.round(x),iy=Math.round(y);
+    const visible=ix>=0&&ix<w&&iy>=0&&iy<h&&z>=depthBuffer[iy*w+ix]-1.5;
+    if(visible){if(!drawing){ctx.moveTo(x,y);drawing=true;}else ctx.lineTo(x,y);}else{if(drawing)ctx.stroke();ctx.beginPath();drawing=false;}
+   }if(drawing)ctx.stroke();
+  }
+ }
+ if(data.pois)for(const poi of data.pois){const p=project(poi.x,poi.z,poi.h+5,scale,cx,cy),ix=Math.round(p.x),iy=Math.round(p.y);
+  if(ix<0||ix>=w||iy<0||iy>=h||p.depth<depthBuffer[iy*w+ix]-1.5)continue;
+  ctx.beginPath();ctx.arc(p.x,p.y,6,0,Math.PI*2);ctx.fillStyle='#ffeb3b';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#263238';ctx.stroke();
+  if(poi.name){ctx.font='12px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.strokeText(poi.name,p.x+9,p.y);ctx.fillStyle='#263238';ctx.fillText(poi.name,p.x+9,p.y);}
+ }
+ drawVisibleLine(data.route,routeColor,Math.max(3,w/260),3);
  ctx.fillStyle='#fff';ctx.strokeStyle=routeColor;ctx.lineWidth=2;
- for(const point of [data.route[0],data.route[data.route.length-1]]){const p=project(point.x,point.z,point.h+4,scale,cx,cy);ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fill();ctx.stroke();}
+ for(const point of [data.route[0],data.route[data.route.length-1]]){const p=project(point.x,point.z,point.h+4,scale,cx,cy),ix=Math.round(p.x),iy=Math.round(p.y);
+  if(ix<0||ix>=w||iy<0||iy>=h||p.depth<depthBuffer[iy*w+ix]-1.5)continue;
+  ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fill();ctx.stroke();
+ }
 }
 function pointDistance(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
 function midpoint(a,b){return{x:(a.x+b.x)/2,y:(a.y+b.y)/2};}
@@ -313,7 +350,7 @@ canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);
 canvas.addEventListener('pointermove',e=>{
  if(!pointers.has(e.pointerId))return;
  const old=pointers.get(e.pointerId),next={x:e.clientX,y:e.clientY};pointers.set(e.pointerId,next);
- if(pointers.size===1){yaw+=(next.x-old.x)*.009;pitch=Math.max(.12,Math.min(1.48,pitch+(next.y-old.y)*.008));}
+ if(pointers.size===1){yaw-=(next.x-old.x)*.009;pitch=Math.max(.12,Math.min(1.48,pitch+(next.y-old.y)*.008));}
  else if(pointers.size>=2){const p=[...pointers.values()],distance=pointDistance(p[0],p[1]),center=midpoint(p[0],p[1]);if(lastPinch>0)zoom=Math.max(.35,Math.min(5,zoom*distance/lastPinch));if(lastCenter){panX+=(center.x-lastCenter.x)*canvas.width/canvas.clientWidth;panY+=(center.y-lastCenter.y)*canvas.height/canvas.clientHeight;}lastPinch=distance;lastCenter=center;}
  draw();
 });
