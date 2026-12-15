@@ -51,13 +51,13 @@ namespace hajk.Adapter
                 //Ascent / Descent fields
                 if (item.Ascent == 0 && item.Descent == 0)
                 {
-                    vh.Ascent.Text = landscape ? $"↑ {notAvailable}" : $"Ascent: {notAvailable}";
-                    vh.Descent.Text = landscape ? $"↓ {notAvailable}" : $"Descent: {notAvailable}";
+                    vh.Ascent.Text = landscape ? $"Asc {notAvailable}" : $"Ascent: {notAvailable}";
+                    vh.Descent.Text = landscape ? $"Desc {notAvailable}" : $"Descent: {notAvailable}";
                 }
                 else
                 {
-                    vh.Ascent.Text = landscape ? $"↑ {item.Ascent}m" : $"Ascent: {item.Ascent}m";
-                    vh.Descent.Text = landscape ? $"↓ {item.Descent}m" : $"Descent: {item.Descent}m";
+                    vh.Ascent.Text = landscape ? $"Asc {item.Ascent}m" : $"Ascent: {item.Ascent}m";
+                    vh.Descent.Text = landscape ? $"Desc {item.Descent}m" : $"Descent: {item.Descent}m";
                 }
 
                 if (item.GPXType == GPXType.Route)
