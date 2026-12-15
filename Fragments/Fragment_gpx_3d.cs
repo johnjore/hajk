@@ -1508,7 +1508,7 @@ function initializeViewer(){
    vertexCount:positions.length/3
   };
  }
- function appendDetailTriangle(vertices,tileBounds,tile,atlasSlot,a,b,c,higherZoomLevels){
+ function appendDetailTriangle(vertices,tileBounds,atlasSlot,a,b,c,higherZoomLevels){
   const positions=terrain.positions,normals=terrain.normals;
   const readVertex=index=>{
    const p=index*3;
@@ -1572,9 +1572,9 @@ function initializeViewer(){
       const a=row*gridWidth+column,b=a+1;
       const d=(row+1)*gridWidth+column+1,e=d-1;
       if(Number.isFinite(data.heights[a])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[b]))
-       appendDetailTriangle(vertices,bounds,tile,tile,a,e,b,higherZoomLevels);
+       appendDetailTriangle(vertices,bounds,tile,a,e,b,higherZoomLevels);
       if(Number.isFinite(data.heights[b])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[d]))
-       appendDetailTriangle(vertices,bounds,tile,tile,b,e,d,higherZoomLevels);
+       appendDetailTriangle(vertices,bounds,tile,b,e,d,higherZoomLevels);
      }
     }
    }
