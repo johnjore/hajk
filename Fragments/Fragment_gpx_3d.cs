@@ -198,9 +198,17 @@ namespace hajk.Fragments
                 openTiles.Add(file, geoTiff);
             }
 
-            var (easting, northing) = SphericalMercator.FromLonLat(longitude, latitude);
-            float elevation = geoTiff.GetElevationAtLatLon(northing, easting);
-            return float.IsFinite(elevation) && elevation > -1000 && elevation < 10000 ? elevation : null;
+            try
+            {
+                var (easting, northing) = SphericalMercator.FromLonLat(longitude, latitude);
+                float elevation = geoTiff.GetElevationAtLatLon(northing, easting);
+                return float.IsFinite(elevation) && elevation > -1000 && elevation < 10000 ? elevation : null;
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Fragment_gpx_3d - No elevation sample at {Latitude}, {Longitude}", latitude, longitude);
+                return null;
+            }
         }
 
         private static void ShowError(Android.Views.View view, string message)
