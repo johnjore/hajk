@@ -86,11 +86,25 @@ namespace hajk.Fragments
                 int selectedColor = Array.IndexOf(ColorValues, defaultColor);
                 color.SetSelection(selectedColor >= 0 ? selectedColor : (_routeTrack.GPXType == GPXType.Route ? 0 : 1));
 
-                distance!.Text = $"Length: {_routeTrack.Distance:N1}km    Ascent: {_routeTrack.Ascent}m    Descent: {_routeTrack.Descent}m";
+                distance!.TextFormatted = Android.Text.Html.FromHtml($"Length: <b>{_routeTrack.Distance:N1}km</b>    Ascent: <b>{_routeTrack.Ascent}m</b>    Descent: <b>{_routeTrack.Descent}m</b>", Android.Text.FromHtmlOptions.ModeLegacy);
                 ascentDescent!.Visibility = ViewStates.Gone;
                 string naismithTime = FormatNaismithTime(_routeTrack.NaismithTravelTime);
-                travelTime!.Text = $"Naismith (5 km/h + 1h per 600m ascent): {naismithTime}";
-                difficulty!.Text = $"Shenandoah's Hiking Difficulty: {ShenandoahsHikingDifficulty.CalculateRating(_routeTrack.ShenandoahsScale)}";
+                travelTime!.TextFormatted = Android.Text.Html.FromHtml($"Naismith: <b>{naismithTime}</b>", Android.Text.FromHtmlOptions.ModeLegacy);
+                difficulty!.TextFormatted = Android.Text.Html.FromHtml($"Shenandoah's Hiking Difficulty: <b>{ShenandoahsHikingDifficulty.CalculateRating(_routeTrack.ShenandoahsScale)}</b>", Android.Text.FromHtmlOptions.ModeLegacy);
+
+                var elevationPlot = view.FindViewById<OxyPlot.Xamarin.Android.PlotView>(Resource.Id.editRouteElevationPlot);
+                if (elevationPlot != null)
+                {
+                    OxyPlot.PlotModel? elevationModel = await Task.Run(() => Helpers.CreatePlotModel(_gpx));
+                    if (elevationModel != null)
+                    {
+                        elevationPlot.Model = elevationModel;
+                    }
+                    else
+                    {
+                        elevationPlot.Visibility = ViewStates.Gone;
+                    }
+                }
 
                 SetupMap(view, ColorValues[color.SelectedItemPosition]);
                 color.ItemSelected += (_, args) =>
@@ -160,6 +174,8 @@ namespace hajk.Fragments
 
             _map?.Dispose();
             _map = new Mapsui.Map { CRS = "EPSG:3857" };
+            // The main map has a north indicator for its own rotation. The editor preview must not show that control.
+            _map.Widgets.Clear();
 
             TileLayer? visibleTileLayer = Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.TileLayerName).OfType<TileLayer>().FirstOrDefault();
             if (visibleTileLayer != null)
