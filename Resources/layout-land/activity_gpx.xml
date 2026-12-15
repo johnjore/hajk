@@ -136,20 +136,20 @@
 
             <ImageView
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_below="@id/GPXStats"
                 android:id="@+id/TrackRouteMap"
-                android:scaleType="fitXY"
-                android:layout_marginTop="-10dp" 
+                android:scaleType="fitCenter"
+                android:layout_marginTop="0dp" 
                 android:contentDescription="Map" />
 
             <OxyPlot.Xamarin.Android.PlotView
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_below="@id/GPXStats"
                 android:id="@+id/TrackRouteElevation"
-                android:scaleType="fitXY"
-                android:layout_marginTop="-10dp" 
+                android:scaleType="fitCenter"
+                android:layout_marginTop="0dp" 
                 android:visibility="gone" />
 
         </RelativeLayout>
