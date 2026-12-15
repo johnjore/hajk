@@ -435,6 +435,7 @@ namespace hajk
         private static async Task SaveTrackAsync(GpxClass recording)
         {
             string name = DateTime.Now.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+            string appName = Platform.AppContext.Resources?.GetString(Resource.String.app_name) ?? "hajk";
             string description = Platform.AppContext.GetString(Resource.String.Track_generated_by_hajk);
 
             GpxClass track = new()
