@@ -258,13 +258,9 @@ namespace hajk.Fragments
             (double longitude, double latitude) = SphericalMercator.ToLonLat(args.WorldPosition.X, args.WorldPosition.Y);
             var handler = new GPXUtils.PositionHandler();
             var tapped = new GPXUtils.Position(latitude, longitude, 0, false, null);
-            var nearest = _profilePoints.MinBy(point => handler.CalculateDistance(tapped,
-                new GPXUtils.Position(point.Latitude, point.Longitude, 0, false, null), GPXUtils.DistanceType.Meters));
-
-            if (nearest.HasValue)
-            {
-                SetSelectedDistance(nearest.Value.DistanceKm);
-            }
+            var nearest = _profilePoints.OrderBy(point => handler.CalculateDistance(tapped,
+                new GPXUtils.Position(point.Latitude, point.Longitude, 0, false, null), GPXUtils.DistanceType.Meters)).First();
+            SetSelectedDistance(nearest.DistanceKm);
         }
 
         private void SelectFromElevationPlot(OxyPlot.Xamarin.Android.PlotView plotView, float touchX)
@@ -294,11 +290,7 @@ namespace hajk.Fragments
             }
 
             double selectedDistanceKm = Math.Clamp(distanceKm, _profilePoints[0].DistanceKm, _profilePoints[^1].DistanceKm);
-            var selected = _profilePoints.MinBy(point => Math.Abs(point.DistanceKm - selectedDistanceKm));
-            if (!selected.HasValue)
-            {
-                return;
-            }
+            var selected = _profilePoints.OrderBy(point => Math.Abs(point.DistanceKm - selectedDistanceKm)).First();
 
             if (_selectionLine != null && _elevationPlotModel != null)
             {
@@ -317,7 +309,7 @@ namespace hajk.Fragments
                 return;
             }
 
-            var (x, y) = SphericalMercator.FromLonLat(selected.Value.Longitude, selected.Value.Latitude);
+            var (x, y) = SphericalMercator.FromLonLat(selected.Longitude, selected.Latitude);
             var feature = new PointFeature(new MPoint(x, y));
             feature.Styles.Add(new Mapsui.Styles.SymbolStyle
             {
