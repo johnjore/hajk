@@ -49,6 +49,14 @@ namespace hajk
         /// </summary>
         public static async Task RunDailyBackupAsync()
         {
+            //A missing destination is a normal unconfigured state, not a backup failure.
+            //Check before asking the folder provider, which can be slow (Nextcloud).
+            if (!SafServices.IsFolderSelected(Platform.AppContext))
+            {
+                Serilog.Log.Information("Backup - No backup folder selected; skipping automatic backup");
+                return;
+            }
+
             //Listing the backups asks the folder provider, which can be slow (Nextcloud): not on the calling (UI) thread
             if (await Task.Run(BackupTakenToday))
             {
@@ -171,14 +179,23 @@ namespace hajk
             string? backupFolder = null;
             string failureMessage = DefaultFailureMessage;
             bool success;
+            bool reportFailure = true;
 
             try
             {
-                //Check this first: collecting the files (map tiles can be gigabytes) is no use when the archive can not be written
-                if (!SafServices.IsFolderWritable(Platform.AppContext))
+                //A missing destination is expected when the user has not configured backups.
+                if (!SafServices.IsFolderSelected(Platform.AppContext))
                 {
-                    Serilog.Log.Error("Backup - The backup folder is not selected, or it can not be written to");
-                    failureMessage = "Select a backup folder that can be written to in the preferences";
+                    Serilog.Log.Information("Backup - No backup folder selected");
+                    failureMessage = "Select a backup folder in the preferences";
+                    reportFailure = false;
+                    success = false;
+                }
+                //Check this first: collecting the files (map tiles can be gigabytes) is no use when the archive can not be written.
+                else if (!SafServices.IsFolderWritable(Platform.AppContext))
+                {
+                    Serilog.Log.Error("Backup - The selected backup folder is not writable");
+                    failureMessage = "The selected backup folder cannot be written to. Check the folder in the preferences";
                     success = false;
                 }
                 else
@@ -210,8 +227,13 @@ namespace hajk
                 return;
             }
 
+            //A missing destination is an informational configuration issue, not an operational backup failure.
+            if (reportFailure)
+            {
+                Serilog.Log.Error("Backup - Failed");
+            }
+
             //Only show a dialog if the backup failed, a failed step is also shown as a toast
-            Serilog.Log.Error("Backup - Failed");
             _ = new MessageDialog(Platform.CurrentActivity).ShowAsync("Failed", failureMessage, Android.Resource.Attribute.DialogIcon);
         }
 
