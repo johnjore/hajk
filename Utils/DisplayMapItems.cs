@@ -422,9 +422,21 @@ namespace hajk
             return gpx;
         }
 
-        internal static MemoryLayer? CreateEditorLayer(GPXDataRouteTrack routeTrack)
+        internal static MemoryLayer? CreateEditorLayer(GPXDataRouteTrack routeTrack, string? lineColor = null)
         {
-            return CreateLayer(LoadOptimizedGpx(routeTrack), routeTrack.GPXType, routeTrack.LineColor);
+            return CreateLayer(LoadOptimizedGpx(routeTrack), routeTrack.GPXType, lineColor ?? routeTrack.LineColor);
+        }
+
+        /// <summary>Replaces the displayed map layer for an edited route or track, if it is currently on the map.</summary>
+        internal static void RefreshRouteTrackOnMap(GPXDataRouteTrack routeTrack)
+        {
+            string idSuffix = "|" + routeTrack.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach (ILayer layer in Fragment_map.Map.Layers.Where(layer => layer.Name?.EndsWith(idSuffix, StringComparison.Ordinal) == true).ToList())
+            {
+                Fragment_map.Map.Layers.Remove(layer);
+            }
+
+            AddRouteTrackToMap(routeTrack, false, $"{routeTrack.Name}|{routeTrack.Id}", false);
         }
 
         private static MemoryLayer? CreateLayer(GpxClass? gpx, GPXType? gpxType, string? lineColor)
