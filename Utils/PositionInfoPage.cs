@@ -27,7 +27,7 @@ namespace hajk
         private const string DistanceSymbol = "\u27F7";
         private const string UpSymbol = "\u25B2";
         private const string DownSymbol = "\u25BC";
-        private const string NotAvailable = "N/A";
+        private static readonly string NotAvailable = Android.App.Application.Context.GetString(Resource.String.NA);
 
         //Line and fill colors of the elevation profiles
         private const string WalkedLine = "#4CAF50";
@@ -70,7 +70,7 @@ namespace hajk
         {
             SetPageVisible(view, recording: true);
             SetText(view, Resource.Id.CurrentElevation_m, string.Empty);
-            SetText(view, Resource.Id.MapPosition, "Calculating...");
+            SetText(view, Resource.Id.MapPosition, Android.App.Application.Context.GetString(Resource.String.calculating));
 
             //The recording and the analyzer are only changed on the UI thread, so they are read here
             RecordedInfo recorded = ReadRecording();
@@ -91,8 +91,7 @@ namespace hajk
             SetText(view, Resource.Id.MapPosition, routeInfo.MapPositionText);
 
             List<ElevationProfile> profiles = [recorded.Profile, .. routeInfo.Profiles];
-            string distanceTitle = $"Travelled {recorded.Distance_m / 1000.0:N2}km / {UpSymbol} {rollingAscent_m:N0} / {recorded.Ascent_m:N0}m - " +
-                                   $"{DownSymbol} {rollingDescent_m:N0} / {recorded.Descent_m:N0}m";
+            string distanceTitle = string.Format(Android.App.Application.Context.GetString(Resource.String.recorded_distance_summary), recorded.Distance_m / 1000.0, rollingAscent_m, recorded.Ascent_m, rollingDescent_m, recorded.Descent_m);
             ShowPlot(view, Resource.Id.oxyPlotWalkDone, CreatePlotModel(null, distanceTitle, profiles, showLegend: true));
 
             string elevationText = await elevationTask;
@@ -110,7 +109,7 @@ namespace hajk
             int count = waypoints.Count;
             if (count == 0)
             {
-                return new RecordedInfo("Waypoints: 0 / Duration: n/a or not recording", 0, 0, 0, CreateProfile(null, 0, 0, 0, WalkedLine, NoFill, string.Empty));
+                return new RecordedInfo(Android.App.Application.Context.GetString(Resource.String.waypoints_duration_empty), 0, 0, 0, CreateProfile(null, 0, 0, 0, WalkedLine, NoFill, string.Empty));
             }
 
             TimeSpan duration = DateTime.UtcNow - waypoints[0].time.ToUniversalTime();
@@ -120,10 +119,10 @@ namespace hajk
             }
 
             //The hours are the total, not the hours of the day, as a recording can last longer than a day
-            string summary = $"Waypoints: {count} / Duration: {(int)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}";
+            string summary = string.Format(Android.App.Application.Context.GetString(Resource.String.waypoints_duration), count, $"{(int)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}");
 
             (int ascent_m, int descent_m, int distance_m) = GPXUtils.GPXUtils.CalculateElevationDistanceData(waypoints, 0, count - 1);
-            ElevationProfile profile = CreateProfile(waypoints, 0, ToEnd, 0, WalkedLine, NoFill, "Walked");
+            ElevationProfile profile = CreateProfile(waypoints, 0, ToEnd, 0, WalkedLine, NoFill, Android.App.Application.Context.GetString(Resource.String.walked));
 
             return new RecordedInfo(summary, ascent_m, descent_m, distance_m, profile);
         }
@@ -139,19 +138,19 @@ namespace hajk
                 rteType? route = followedRoute != null ? GetRoute(followedRoute) : (await LoadRouteTrackAsync(routeTrackId)).Route;
                 if (route == null || route.rtept.Count < 2)
                 {
-                    return new RouteInfo("No route or track to calculate on", Array.Empty<ElevationProfile>());
+                    return new RouteInfo(Android.App.Application.Context.GetString(Resource.String.no_route_track_to_calculate), Array.Empty<ElevationProfile>());
                 }
 
                 //Without both positions the route can still be shown, but not split at them
                 ElevationProfile[] wholeRoute = [CreateProfile(route.rtept, 0, ToEnd, 0, RouteBetweenLine, NoFill, string.Empty)];
                 if (gpsPosition == null)
                 {
-                    return new RouteInfo("No GPS position", wholeRoute);
+                    return new RouteInfo(Android.App.Application.Context.GetString(Resource.String.no_gps_position), wholeRoute);
                 }
 
                 if (mapPosition == null)
                 {
-                    return new RouteInfo("No position on the map", wholeRoute);
+                    return new RouteInfo(Android.App.Application.Context.GetString(Resource.String.no_map_position), wholeRoute);
                 }
 
                 //The waypoints of the route that are closest to the GPS position and to the tapped position
@@ -160,7 +159,7 @@ namespace hajk
                 if (gpsOnRoute == null || mapOnRoute == null || gpsIndex < 0 || mapIndex < 0)
                 {
                     Log.Warning("PositionInfoPage - No waypoint of the route is closest to the GPS position (index {GpsIndex}) or the tapped position (index {MapIndex})", gpsIndex, mapIndex);
-                    return new RouteInfo("Can't calculate the position on the route", wholeRoute);
+                    return new RouteInfo(Android.App.Application.Context.GetString(Resource.String.cannot_calculate_route_position), wholeRoute);
                 }
 
                 (int ascent_m, int descent_m, int distance_m) = GPXUtils.GPXUtils.CalculateElevationDistanceData(route.rtept, gpsIndex, mapIndex);
@@ -186,7 +185,7 @@ namespace hajk
             catch (Exception ex)
             {
                 Log.Error(ex, "PositionInfoPage - Failed to calculate the distance, ascent and descent to the tapped position");
-                return new RouteInfo("Failed to calculate", Array.Empty<ElevationProfile>());
+                return new RouteInfo(Android.App.Application.Context.GetString(Resource.String.failed_to_calculate), Array.Empty<ElevationProfile>());
             }
         }
 
@@ -200,7 +199,7 @@ namespace hajk
             string gpsLookup = LookupElevation(gpsPosition);
             string mapLookup = LookupElevation(mapPosition);
 
-            return $"{char.ConvertFromUtf32(0x1f5fb)} - {char.ConvertFromUtf32(0x1f4cd)} (GPS/Map): {gpsAltitude} / {gpsLookup} - {char.ConvertFromUtf32(0x1f4cc)}: {mapLookup}";
+            return string.Format(Android.App.Application.Context.GetString(Resource.String.gps_map_elevation_summary), gpsAltitude, gpsLookup, mapLookup);
         }
 
         private static string LookupElevation(Position? position)
@@ -235,7 +234,7 @@ namespace hajk
         public static async Task ShowRouteAsync(Android.Views.View view, long? routeTrackId, CancellationToken cancellationToken)
         {
             SetPageVisible(view, recording: false);
-            SetText(view, Resource.Id.textView1, "Loading...");
+            SetText(view, Resource.Id.textView1, Android.App.Application.Context.GetString(Resource.String.loading));
             SetText(view, Resource.Id.textView2, string.Empty);
             SetText(view, Resource.Id.textView3, string.Empty);
             SetText(view, Resource.Id.textView4, string.Empty);
@@ -245,7 +244,7 @@ namespace hajk
 
             if (info == null)
             {
-                SetText(view, Resource.Id.textView1, "Route or track not found");
+                SetText(view, Resource.Id.textView1, Android.App.Application.Context.GetString(Resource.String.route_track_not_found_label));
                 return;
             }
 
@@ -253,7 +252,7 @@ namespace hajk
             SetText(view, Resource.Id.textView1, $"{TravelTimeSymbol} {routeTrack.NaismithTravelTime}");
             ShenandoahsHikingDifficulty.UpdateTextField(view.FindViewById<TextView>(Resource.Id.textView3), routeTrack.ShenandoahsScale, ShenandoahsHikingDifficulty.CalculateRating(routeTrack.ShenandoahsScale));
 
-            string distanceTitle = $"Length {routeTrack.Distance:N2}km / {UpSymbol} {routeTrack.Ascent:N0}m / {DownSymbol} {routeTrack.Descent:N0}m";
+            string distanceTitle = string.Format(Android.App.Application.Context.GetString(Resource.String.route_distance_summary), routeTrack.Distance, routeTrack.Ascent, routeTrack.Descent);
             ShowPlot(view, Resource.Id.oxyPlot2, CreatePlotModel(routeTrack.Name, distanceTitle, [info.Profile], showLegend: false));
         }
 
@@ -415,7 +414,7 @@ namespace hajk
                 FormatAsFractions = false,
                 Minimum = lowest_m - margin_m,
                 Maximum = highest_m + margin_m,
-                Title = "Elevation, m",
+                Title = Android.App.Application.Context.GetString(Resource.String.elevation_m),
             });
 
             foreach (ElevationProfile profile in lines)

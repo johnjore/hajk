@@ -22,7 +22,7 @@ namespace hajk.GPX
             if (routeTrack?.GPX == null)
             {
                 Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                ShowToast("The route or track was not found");
+                ShowToast(Platform.AppContext.GetString(Resource.String.route_track_unavailable));
                 return;
             }
 

@@ -10,7 +10,7 @@
         android:id="@+id/lblPOIHeading"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Add UTM POI"
+        android:text="@string/rogaining_poi_add_title"
         android:textAlignment="center"
         android:textSize="32sp"
         android:gravity="center"
@@ -34,7 +34,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="Zone"
+            android:text="@string/utm_zone"
             android:textSize="20sp"
             app:layout_constraintTop_toBottomOf="@+id/lblMapFeatures" />
 
@@ -44,7 +44,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="Scale (1:...)"
+            android:text="@string/utm_scale"
             android:textSize="20sp"
             app:layout_constraintTop_toBottomOf="@+id/lblMapFeatures" />
     </LinearLayout>
@@ -69,7 +69,7 @@
             android:layout_weight="10"
             android:textColorHint="@color/material_grey_300"
             android:ems="10"
-            android:hint="55H"
+            android:hint="@string/utm_zone_placeholder"
             android:textSize="20sp" 
             android:inputType="text"
             android:imeOptions="actionNext"
@@ -84,7 +84,7 @@
             android:layout_marginEnd="20dp"
             android:layout_weight="10"
             android:textColorHint="@color/material_grey_300"
-            android:hint="25000"
+            android:hint="@string/utm_scale_placeholder"
             android:ems="10"
             android:textSize="20sp" 
             android:inputType="number"
@@ -98,7 +98,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
         android:gravity="center"
-        android:text="UTM (1000)"
+        android:text="@string/utm_grid"
         android:textAlignment="center"
         android:textSize="24sp"
         app:layout_constraintEnd_toEndOf="parent"
@@ -121,7 +121,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="20dp"
-            android:text="X"
+            android:text="@string/utm_x_label"
             android:textSize="20sp"
             android:inputType="number"
             android:imeOptions="actionNext"
@@ -135,7 +135,7 @@
             android:layout_marginStart="20dp"
             android:textColorHint="@color/material_grey_300"
             android:ems="10"
-            android:hint="242"
+            android:hint="@string/utm_x_placeholder"
             android:autofillHints=""
             android:textSize="20sp"             
             android:inputType="number"
@@ -148,7 +148,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="20dp"
-            android:text="Y"
+            android:text="@string/utm_y_label"
             android:textSize="20sp" />
 
         <EditText
@@ -160,7 +160,7 @@
             android:layout_marginEnd="20dp"
             android:textColorHint="@color/material_grey_300"
             android:ems="10"
-            android:hint="5798"
+            android:hint="@string/utm_y_placeholder"
             android:autofillHints=""
             android:textSize="20sp"             
             android:inputType="number"
@@ -174,7 +174,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
         android:gravity="center"
-        android:text="Offset (mm)"
+        android:text="@string/offset_mm"
         android:textAlignment="center"
         android:textSize="24sp"
         app:layout_constraintEnd_toEndOf="parent"
@@ -199,7 +199,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="20dp"
-            android:text="X"
+            android:text="@string/utm_x_label"
             android:textSize="20sp" />
 
         <EditText
@@ -210,7 +210,7 @@
             android:layout_marginStart="20dp"
             android:textColorHint="@color/material_grey_300"
             android:ems="10"
-            android:hint="19"
+            android:hint="@string/utm_offset_x_placeholder"
             android:autofillHints=""
             android:textSize="20sp"
             android:inputType="number"
@@ -223,7 +223,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="20dp"
-            android:text="Y"
+            android:text="@string/utm_y_label"
             android:textSize="20sp" />
 
         <EditText
@@ -235,7 +235,7 @@
             android:layout_marginEnd="20dp"
             android:textColorHint="@color/material_grey_300"
             android:ems="10"
-            android:hint="7"
+            android:hint="@string/utm_offset_y_placeholder"
             android:autofillHints=""
             android:textSize="20sp"
             android:inputType="number"

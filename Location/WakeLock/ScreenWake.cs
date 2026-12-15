@@ -58,7 +58,7 @@ internal static class ScreenWake
 
         if (notificationManager.GetNotificationChannel(ChannelId) is null)
         {
-            NotificationChannel channel = new(ChannelId, "Track recording wake-up", NotificationImportance.High);
+            NotificationChannel channel = new(ChannelId, Platform.AppContext.GetString(Resource.String.track_recording_wakeup), NotificationImportance.High);
             channel.SetSound(null, null);
             channel.EnableVibration(false);
             channel.SetShowBadge(false);
@@ -87,8 +87,8 @@ internal static class ScreenWake
 
         Notification.Builder builder = new(context, ChannelId);
         builder.SetSmallIcon(Resource.Drawable.track);
-        builder.SetContentTitle("Recording track");
-        builder.SetContentText("Getting a GPS fix");
+        builder.SetContentTitle(Platform.AppContext.GetString(Resource.String.recording_track));
+        builder.SetContentText(Platform.AppContext.GetString(Resource.String.getting_gps_fix));
         builder.SetCategory(Notification.CategoryAlarm);
         builder.SetTimeoutAfter((long)Alarms.SafetyTimeout.TotalMilliseconds);
         builder.SetFullScreenIntent(pendingIntent, true);

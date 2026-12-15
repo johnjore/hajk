@@ -31,7 +31,7 @@ namespace hajk
                 if (!SafServices.IsFolderSelected(Platform.AppContext))
                 {
                     Log.Warning("GpxExporter - Cannot export POIs, no backup folder has been selected");
-                    ShowToast("Select a backup folder in the settings before exporting");
+                    ShowToast(Platform.AppContext.GetString(Resource.String.select_backup_folder_before_exporting));
                     return false;
                 }
 
@@ -39,7 +39,7 @@ namespace hajk
                 if (pois.Count == 0)
                 {
                     Log.Warning("GpxExporter - No POIs named '{PoiName}' to export", name);
-                    ShowToast($"No POIs named '{name}' to export");
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.no_pois_named_to_export), name));
                     return false;
                 }
 
@@ -78,18 +78,18 @@ namespace hajk
                 if (!await SafServices.CopyFileToSafAsync(Platform.AppContext, tempFile))
                 {
                     Log.Error("GpxExporter - Failed to copy '{FileName}' to the backup folder", fileName);
-                    ShowToast("Failed to export POIs to the backup folder");
+                    ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export_pois_backup_folder));
                     return false;
                 }
 
                 Log.Information("GpxExporter - Exported {Count} POIs named '{PoiName}' to '{FileName}'", pois.Count, name, fileName);
-                ShowToast($"Exported '{fileName}' to the backup folder");
+                ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.exported_file_to_backup_folder), fileName));
                 return true;
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "GpxExporter - Failed to export POIs named '{PoiName}'", name);
-                ShowToast("Failed to export POIs");
+                ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export_pois));
                 return false;
             }
             finally

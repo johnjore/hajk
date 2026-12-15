@@ -18,7 +18,7 @@ namespace hajk.GPX
             if (tileBrowseSource.Equals("OpenStreetMap", StringComparison.OrdinalIgnoreCase))
             {
                 Log.Warning("Menus - Can't use OSM as a bulkdownload server");
-                ShowToast("Can't use OpenStreetMap Server for bulk downloading.");
+                ShowToast(Platform.AppContext.GetString(Resource.String.cannot_download_openstreetmap));
                 return;
             }
 

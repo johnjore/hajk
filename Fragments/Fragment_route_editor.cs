@@ -76,7 +76,7 @@ namespace hajk.Fragments
                 _routeTrack = await RouteDatabase.GetRouteTrackAsync(routeId);
                 if (_routeTrack?.GPX == null)
                 {
-                    Toast.MakeText(view.Context, "The route or track could not be loaded", ToastLength.Long)?.Show();
+                    Toast.MakeText(view.Context, view.Context.GetString(Resource.String.route_track_load_failed), ToastLength.Long)?.Show();
                     ParentFragmentManager?.PopBackStack();
                     return;
                 }
@@ -105,11 +105,11 @@ namespace hajk.Fragments
                 int selectedColor = Array.IndexOf(RouteTrackColors.Values, defaultColor);
                 color.SetSelection(selectedColor >= 0 ? selectedColor : (_routeTrack.GPXType == GPXType.Route ? 0 : 1));
 
-                distance!.TextFormatted = Android.Text.Html.FromHtml($"Length: <b>{_routeTrack.Distance:N1}km</b>    Ascent: <b>{_routeTrack.Ascent}m</b>    Descent: <b>{_routeTrack.Descent}m</b>", Android.Text.FromHtmlOptions.ModeLegacy);
+                distance!.TextFormatted = Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.route_track_summary), _routeTrack.Distance.ToString("N1"), _routeTrack.Ascent, _routeTrack.Descent), Android.Text.FromHtmlOptions.ModeLegacy);
                 ascentDescent!.Visibility = ViewStates.Gone;
                 string naismithTime = FormatNaismithTime(_routeTrack.NaismithTravelTime);
-                travelTime!.TextFormatted = Android.Text.Html.FromHtml($"Naismith: <b>{naismithTime}</b>", Android.Text.FromHtmlOptions.ModeLegacy);
-                difficulty!.TextFormatted = Android.Text.Html.FromHtml($"Shenandoah's Hiking Difficulty: <b>{ShenandoahsHikingDifficulty.CalculateRating(_routeTrack.ShenandoahsScale)}</b>", Android.Text.FromHtmlOptions.ModeLegacy);
+                travelTime!.TextFormatted = Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.naismith_summary), naismithTime), Android.Text.FromHtmlOptions.ModeLegacy);
+                difficulty!.TextFormatted = Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.shenandoah_summary), ShenandoahsHikingDifficulty.CalculateRating(_routeTrack.ShenandoahsScale)), Android.Text.FromHtmlOptions.ModeLegacy);
 
                 var elevationPlot = view.FindViewById<OxyPlot.Xamarin.Android.PlotView>(Resource.Id.editRouteElevationPlot);
                 if (elevationPlot != null)
@@ -169,7 +169,7 @@ namespace hajk.Fragments
                     catch (Exception ex)
                     {
                         Serilog.Log.Error(ex, "Fragment_route_editor - Save");
-                        Toast.MakeText(view.Context, "Unable to save changes", ToastLength.Long)?.Show();
+                        Toast.MakeText(view.Context, view.Context.GetString(Resource.String.route_track_save_failed), ToastLength.Long)?.Show();
                     }
                 };
 
@@ -186,13 +186,15 @@ namespace hajk.Fragments
         {
             if (string.IsNullOrWhiteSpace(value))
             {
-                return "N/A";
+                return Android.App.Application.Context.GetString(Resource.String.NA);
             }
 
             if (TimeSpan.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out TimeSpan duration))
             {
                 int hours = (int)duration.TotalHours;
-                return hours > 0 ? $"{hours}h {duration.Minutes}min" : $"{duration.Minutes}min";
+                return hours > 0
+                ? string.Format(Platform.AppContext.GetString(Resource.String.duration_hours_minutes), hours, duration.Minutes)
+                : string.Format(Platform.AppContext.GetString(Resource.String.duration_minutes), duration.Minutes);
             }
 
             return value;
@@ -421,9 +423,9 @@ namespace hajk.Fragments
                 var elevationStatus = await Task.Run(() => Elevation.GetTileStatus(_gpx));
 
                 view.FindViewById<TextView>(Resource.Id.editRouteMapTiles)!.TextFormatted =
-                    Android.Text.Html.FromHtml($"Map tiles: <b>{mapStatus.Total - mapStatus.Missing}/{mapStatus.Total}</b> downloaded", Android.Text.FromHtmlOptions.ModeLegacy);
+                    Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.route_editor_map_tiles_progress), mapStatus.Total - mapStatus.Missing, mapStatus.Total), Android.Text.FromHtmlOptions.ModeLegacy);
                 view.FindViewById<TextView>(Resource.Id.editRouteElevationTiles)!.TextFormatted =
-                    Android.Text.Html.FromHtml($"Elevation tiles: <b>{elevationStatus.Total - elevationStatus.Missing}/{elevationStatus.Total}</b> downloaded", Android.Text.FromHtmlOptions.ModeLegacy);
+                    Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.route_editor_elevation_tiles_progress), elevationStatus.Total - elevationStatus.Missing, elevationStatus.Total), Android.Text.FromHtmlOptions.ModeLegacy);
             }
             catch (Exception ex)
             {
@@ -443,7 +445,7 @@ namespace hajk.Fragments
                 boundsType? bounds = _gpx.GetBounds();
                 if (bounds == null)
                 {
-                    Toast.MakeText(view.Context, "The route or track has no map bounds", ToastLength.Long)?.Show();
+                    Toast.MakeText(view.Context, view.Context.GetString(Resource.String.route_track_bounds_missing), ToastLength.Long)?.Show();
                     return;
                 }
 
@@ -457,13 +459,13 @@ namespace hajk.Fragments
 
                 if (mapDownloaded && elevationDownloaded)
                 {
-                    Toast.MakeText(view.Context, "Map and elevation tiles are up to date", ToastLength.Short)?.Show();
+                    Toast.MakeText(view.Context, view.Context.GetString(Resource.String.tiles_up_to_date), ToastLength.Short)?.Show();
                 }
             }
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "Fragment_route_editor - DownloadMissingTilesAsync()");
-                Toast.MakeText(view.Context, "Unable to download all tiles", ToastLength.Long)?.Show();
+                Toast.MakeText(view.Context, view.Context.GetString(Resource.String.tile_download_failed), ToastLength.Long)?.Show();
             }
         }
 

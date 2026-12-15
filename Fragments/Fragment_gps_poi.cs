@@ -14,8 +14,8 @@ namespace hajk.Fragments
     /// </summary>
     public class Fragment_gps_poi : AndroidX.Fragment.App.DialogFragment
     {
-        private const string PoiName = "Manual Entry";
-        private const string PoiDescription = "Lat/Lng";
+        private static readonly string PoiName = Android.App.Application.Context.GetString(Resource.String.manual_entry);
+        private static readonly string PoiDescription = Android.App.Application.Context.GetString(Resource.String.latitude_longitude);
 
         public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
         {
@@ -55,7 +55,7 @@ namespace hajk.Fragments
             {
                 //The dialog stays open, so the user can correct the text
                 Log.Information("Fragment_gps_poi - '{Input}' is not a position", input);
-                positionField.Error = "Not a valid position";
+                positionField.Error = Android.App.Application.Context.GetString(Resource.String.invalid_position);
                 positionField.RequestFocus();
                 return;
             }
@@ -77,7 +77,7 @@ namespace hajk.Fragments
                 if (await POIDatabase.SavePOIAsync(poi) <= 0)
                 {
                     Log.Error("Fragment_gps_poi - The POI at '{Coordinate}' was not saved", coordinate);
-                    Utils.Misc.ShowToast("Failed to add POI");
+                    Utils.Misc.ShowToast(Android.App.Application.Context.GetString(Resource.String.failed_to_add_poi));
                     addButton.Enabled = true;
                     return;
                 }
@@ -88,13 +88,13 @@ namespace hajk.Fragments
                     DismissAllowingStateLoss();
                 }
 
-                Utils.Misc.ShowToast($"Added POI {coordinate}");
+                Utils.Misc.ShowToast(string.Format(Android.App.Application.Context.GetString(Resource.String.added_poi), coordinate));
                 await DisplayMapItems.AddPOIToMapAsync();
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "Fragment_gps_poi - Failed to add the POI at '{Input}'", input);
-                Utils.Misc.ShowToast("Failed to add POI");
+                Utils.Misc.ShowToast(Android.App.Application.Context.GetString(Resource.String.failed_to_add_poi));
                 addButton.Enabled = true;
             }
         }

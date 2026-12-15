@@ -87,13 +87,13 @@
 					android:id="@+id/textView1"
 					android:layout_width="match_parent"
 					android:layout_height="wrap_content"
-					android:text="Label 1" />
+					android:text="@string/position_label_1" />
 
 				<TextView
 					android:id="@+id/textView2"
 					android:layout_width="match_parent"
 					android:layout_height="wrap_content"
-					android:text="Label 2" />
+					android:text="@string/position_label_2" />
 			</LinearLayout>
 
 			<LinearLayout
@@ -106,13 +106,13 @@
 					android:id="@+id/textView3"
 					android:layout_width="match_parent"
 					android:layout_height="wrap_content"
-					android:text="Label 3" />
+					android:text="@string/position_label_3" />
 
 				<TextView
 					android:id="@+id/textView4"
 					android:layout_width="match_parent"
 					android:layout_height="wrap_content"
-					android:text="Label 4" />
+					android:text="@string/position_label_4" />
 			</LinearLayout>
 		</LinearLayout>
 	</LinearLayout>

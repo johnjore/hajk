@@ -104,17 +104,17 @@ namespace hajk
 
                     if (positiveButton != MessageResult.None)
                     {
-                        builder.SetPositiveButton(ButtonLabel(positiveButton), (_, _) => completion.TrySetResult(positiveButton));
+                        builder.SetPositiveButton(ButtonLabel(target, positiveButton), (_, _) => completion.TrySetResult(positiveButton));
                     }
 
                     if (negativeButton != MessageResult.None)
                     {
-                        builder.SetNegativeButton(ButtonLabel(negativeButton), (_, _) => completion.TrySetResult(negativeButton));
+                        builder.SetNegativeButton(ButtonLabel(target, negativeButton), (_, _) => completion.TrySetResult(negativeButton));
                     }
 
                     if (neutralButton != MessageResult.None)
                     {
-                        builder.SetNeutralButton(ButtonLabel(neutralButton), (_, _) => completion.TrySetResult(neutralButton));
+                        builder.SetNeutralButton(ButtonLabel(target, neutralButton), (_, _) => completion.TrySetResult(neutralButton));
                     }
 
                     AlertDialog? dialog = builder.Create();
@@ -189,9 +189,21 @@ namespace hajk
             return textView;
         }
 
-        private static string ButtonLabel(MessageResult result)
+        private static string ButtonLabel(Activity activity, MessageResult result)
         {
-            return result.ToString().ToUpperInvariant();
+            int resourceId = result switch
+            {
+                MessageResult.Ok => Resource.String.Ok,
+                MessageResult.Cancel => Resource.String.Cancel,
+                MessageResult.Abort => Resource.String.dialog_abort,
+                MessageResult.Retry => Resource.String.dialog_retry,
+                MessageResult.Ignore => Resource.String.dialog_ignore,
+                MessageResult.Yes => Resource.String.Yes,
+                MessageResult.No => Resource.String.No,
+                _ => Resource.String.Ok,
+            };
+
+            return activity.GetString(resourceId);
         }
     }
 }

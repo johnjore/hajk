@@ -6,5 +6,5 @@
     /// <param name="Name">The name shown in the preferences. It is also the name of the offline tile database (<c>Name</c>.mbtiles).</param>
     /// <param name="BaseUrl">The tile URL with the {z}/{x}/{y} placeholders, without the token. For the Custom source it is the name of the preference that holds the URL.</param>
     /// <param name="Token">The token that is added after <paramref name="BaseUrl"/>. For Mapbox, Thunderforest, Stadia Maps and Custom it is the name of the preference that holds the token.</param>
-    public sealed record MapSource(string Name, string BaseUrl, string Token);
+    public sealed record MapSource(string Name, string BaseUrl, string Token, int DisplayNameResourceId = 0);
 }

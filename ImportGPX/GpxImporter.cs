@@ -56,7 +56,7 @@ namespace hajk
             catch (Exception ex)
             {
                 Log.Error(ex, "GpxImporter - ImportFromFilePickerAsync()");
-                ShowToast("Failed to import the GPX file");
+                ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_import_gpx));
             }
         }
 
@@ -83,11 +83,11 @@ namespace hajk
                     return;
                 }
 
-                string fileName = uri.LastPathSegment ?? "GPX file";
+                string fileName = uri.LastPathSegment ?? Platform.AppContext.GetString(Resource.String.gpx_file);
                 GpxClass? gpx = await Task.Run(() => ParseGpx(contents));
                 if (gpx == null)
                 {
-                    await ShowMessageAsync($"'{fileName}'", "is not a valid GPX file. Unable to import file.");
+                    await ShowMessageAsync($"'{fileName}'", Platform.AppContext.GetString(Resource.String.invalid_gpx_file));
                     return;
                 }
 
@@ -103,7 +103,7 @@ namespace hajk
             catch (Exception ex)
             {
                 Log.Error(ex, "GpxImporter - ImportFromIntentAsync()");
-                ShowToast("Failed to import the GPX file");
+                ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_import_gpx));
             }
         }
 
@@ -119,7 +119,7 @@ namespace hajk
         {
             var options = new PickOptions()
             {
-                PickerTitle = "Select GPX file to import",
+                PickerTitle = Platform.AppContext.GetString(Resource.String.select_gpx_file_to_import),
                 FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>
                 {
                     { DevicePlatform.Android, new[] { "application/gpx", "application/gpx+xml", "application/octet-stream" } }
@@ -140,7 +140,7 @@ namespace hajk
                 GpxClass? gpx = await ReadGpxAsync(file);
                 if (gpx == null)
                 {
-                    await ShowMessageAsync($"'{file.FileName}'", "is not a valid GPX file. Unable to import file.");
+                    await ShowMessageAsync($"'{file.FileName}'", Platform.AppContext.GetString(Resource.String.invalid_gpx_file));
                     continue;
                 }
 
@@ -296,31 +296,31 @@ namespace hajk
                     var trackSelections = new List<(trkType Item, RadioGroup Selection)>();
                     RadioGroup? poiSelection = null;
 
-                    AddDescription(content, activity, "Choose the routes and tracks to import:");
+                    AddDescription(content, activity, Platform.AppContext.GetString(Resource.String.choose_routes_tracks_to_import));
 
                     foreach (rteType route in gpx.Routes)
                     {
-                        RadioGroup selection = AddSelectionRow(content, activity, $"Route: {DisplayName(route.name)}");
+                        RadioGroup selection = AddSelectionRow(content, activity, string.Format(Platform.AppContext.GetString(Resource.String.route_label), DisplayName(route.name)));
                         routeSelections.Add((route, selection));
                     }
 
                     foreach (trkType track in gpx.Tracks)
                     {
-                        RadioGroup selection = AddSelectionRow(content, activity, $"Track: {DisplayName(track.name)}");
+                        RadioGroup selection = AddSelectionRow(content, activity, string.Format(Platform.AppContext.GetString(Resource.String.track_label), DisplayName(track.name)));
                         trackSelections.Add((track, selection));
                     }
 
                     if (gpx.Waypoints.Count > 0)
                     {
-                        string label = gpx.Waypoints.Count == 1 ? "1 POI" : $"{gpx.Waypoints.Count} POIs";
-                        poiSelection = AddSelectionRow(content, activity, $"All {label}");
+                        string label = gpx.Waypoints.Count == 1 ? Platform.AppContext.GetString(Resource.String.one_poi) : string.Format(Platform.AppContext.GetString(Resource.String.many_pois), gpx.Waypoints.Count);
+                        poiSelection = AddSelectionRow(content, activity, string.Format(Platform.AppContext.GetString(Resource.String.all_items), label));
                     }
 
                     var builder = new AlertDialog.Builder(activity);
                     builder.SetTitle($"'{fileName}'");
                     builder.SetView(scrollView);
                     builder.SetCancelable(false);
-                    builder.SetPositiveButton("Import", (_, _) =>
+                    builder.SetPositiveButton(Platform.AppContext.GetString(Resource.String.import), (_, _) =>
                     {
                         var selected = new GpxClass();
 
@@ -350,7 +350,7 @@ namespace hajk
 
                         completion.TrySetResult(HasContent(selected) ? selected : null);
                     });
-                    builder.SetNegativeButton("Cancel", (_, _) => completion.TrySetResult(null));
+                    builder.SetNegativeButton(Platform.AppContext.GetString(Resource.String.Cancel), (_, _) => completion.TrySetResult(null));
 
                     AlertDialog? dialog = builder.Create();
                     if (dialog == null)
@@ -404,8 +404,8 @@ namespace hajk
             {
                 Orientation = Orientation.Horizontal,
             };
-            selection.AddView(new Android.Widget.RadioButton(context) { Text = "Yes", Id = 1 });
-            selection.AddView(new Android.Widget.RadioButton(context) { Text = "No", Id = 2 });
+            selection.AddView(new Android.Widget.RadioButton(context) { Text = Platform.AppContext.GetString(Resource.String.yes), Id = 1 });
+            selection.AddView(new Android.Widget.RadioButton(context) { Text = Platform.AppContext.GetString(Resource.String.no), Id = 2 });
             selection.Check(1);
             row.AddView(selection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
 
@@ -419,7 +419,7 @@ namespace hajk
 
         private static string DisplayName(string? name)
         {
-            return string.IsNullOrWhiteSpace(name) ? "(unnamed)" : name;
+            return string.IsNullOrWhiteSpace(name) ? Platform.AppContext.GetString(Resource.String.unnamed) : name;
         }
 
         private static int ToPixels(Context context, int dp)
@@ -433,7 +433,7 @@ namespace hajk
         /// </summary>
         private static async Task<bool> AskDownloadOfflineMapAsync()
         {
-            if (!await AskAsync("Offline Map", "Download map for offline usage?"))
+            if (!await AskAsync(Platform.AppContext.GetString(Resource.String.offline_map), Platform.AppContext.GetString(Resource.String.download_map_for_offline_usage_question)))
             {
                 return false;
             }
@@ -494,7 +494,7 @@ namespace hajk
 
                 if (failedPois > 0)
                 {
-                    ShowToast($"Failed to import {failedPois} of {gpx.Waypoints.Count} POIs");
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_import_pois), failedPois, gpx.Waypoints.Count));
                 }
 
                 //Display imported POIs, regardless of settings. Importing with nothing visible will confuse users
@@ -508,7 +508,7 @@ namespace hajk
             catch (Exception ex)
             {
                 Log.Error(ex, "GpxImporter - ImportAsync()");
-                ShowToast("Failed to import the GPX file");
+                ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_import_gpx));
             }
         }
 
@@ -519,11 +519,11 @@ namespace hajk
             if (await import())
             {
                 Log.Information("GpxImporter - Done importing '{Name}'", name);
-                ShowToast($"Imported '{name}'");
+                ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.imported_item), name));
             }
             else
             {
-                ShowToast($"Failed to import '{name}'");
+                ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_import_item), name));
             }
         }
 
@@ -727,7 +727,7 @@ namespace hajk
                 if (record?.GPX == null)
                 {
                     Log.Error("GpxImporter - Route or track {Id} does not exist, or has no GPX data", id);
-                    ShowToast("Unable to update, the route or track was not found");
+                    ShowToast(Platform.AppContext.GetString(Resource.String.unable_to_update_route_track_not_found));
                     return false;
                 }
 
@@ -737,7 +737,7 @@ namespace hajk
                 if (bounds == null)
                 {
                     Log.Error("GpxImporter - Unable to get the bounds of route or track {Id}", id);
-                    ShowToast($"Unable to update '{record.Name}'");
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.unable_to_update_item), record.Name));
                     return false;
                 }
 
@@ -754,7 +754,7 @@ namespace hajk
                 GPXDataRouteTrack current = record;
                 if (!await Task.Run(() => UpdateElevation(current, gpx, lookupElevation)))
                 {
-                    ShowToast($"Unable to update '{record.Name}'");
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.unable_to_update_item), record.Name));
                     return false;
                 }
 
@@ -782,7 +782,7 @@ namespace hajk
                 //Save now, creating the thumbnail is the part most likely to fail
                 await RouteDatabase.SaveRouteTrackAsync(record);
 
-                ShowToast("Creating new overview image");
+                ShowToast(Platform.AppContext.GetString(Resource.String.creating_new_overview_image));
                 string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, gpx, record.LineColor);
                 if (thumbnail != null)
                 {
@@ -790,13 +790,13 @@ namespace hajk
                     await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                ShowToast(mapDownloaded ? $"Finished downloads for '{record.Name}'" : $"Finished '{record.Name}', but not all map tiles were downloaded");
+                ShowToast(mapDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
                 return true;
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "GpxImporter - Failed to update route or track {Id}", id);
-                ShowToast($"Failed to update '{record?.Name}'");
+                ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_update_item), record?.Name));
                 return false;
             }
         }

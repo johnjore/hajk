@@ -47,7 +47,7 @@
 			app:useSimpleSummaryProvider="false" />
   </PreferenceCategory>
 
-  <PreferenceCategory android:title="General">
+  <PreferenceCategory android:title="@string/general_category">
 		<SwitchPreference
 			android:title="@string/TrackRecordings"
 			android:key="DrawTrackOnGui"
@@ -80,7 +80,7 @@
 			android:defaultValue="false" />
 	</PreferenceCategory>
 	
-	<PreferenceCategory android:title="Off-Route">
+	<PreferenceCategory android:title="@string/off_route_category">
 		<SwitchPreference
 			android:title="@string/EnableOffrouteWarning"
 			android:summary="@string/EnableOffrouteWarningDescription"
@@ -112,12 +112,12 @@
 			app:useSimpleSummaryProvider="true" />
 	</PreferenceCategory>
 
-    <PreferenceCategory android:title="Backup">
+    <PreferenceCategory android:title="@string/backup_category">
 		<Preference
 			android:key="@string/BackupFolderKey"
 			android:title="@string/BackupFolderTitle"
 			android:icon="@android:drawable/ic_menu_save"
-			android:summary="Choose where backups are saved (Nextcloud, SD card, etc.)" />
+			android:summary="@string/backup_folder_location_summary" />
 
 		<EditTextPreference
 			android:title="@string/KeepNBackups"
@@ -134,7 +134,7 @@
 			app:useSimpleSummaryProvider="true" />
   </PreferenceCategory>
 
-  <PreferenceCategory android:title="Logging">
+  <PreferenceCategory android:title="@string/logging_category">
 		<!-- No defaultValue: it is Off for PROD builds and On for DEBUG builds, so it is set in code (Fragment_Preferences.EnableLog) -->
 		<SwitchPreference
 			android:title="@string/EnableLog"
@@ -142,7 +142,7 @@
 			android:key="EnableLog" />
   </PreferenceCategory>
 
-  <PreferenceCategory android:title="Experimental">
+  <PreferenceCategory android:title="@string/experimental_category">
 		<SwitchPreference
 			android:title="@string/EnableWakelock"
 			android:key="EnableWakeLock"

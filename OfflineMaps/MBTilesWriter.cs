@@ -66,7 +66,7 @@ namespace hajk
             try
             {
                 //No file type filter: the MIME type for .mbtiles is unknown
-                var options = new PickOptions { PickerTitle = "Please select a map file" };
+                var options = new PickOptions { PickerTitle = Platform.AppContext.GetString(Resource.String.select_map_file) };
 
                 FileResult? sourceFile = await MainThread.InvokeOnMainThreadAsync(() => FilePicker.PickAsync(options));
                 if (sourceFile == null)
@@ -80,7 +80,7 @@ namespace hajk
 
                 if (imported == 0)
                 {
-                    Utils.Misc.ShowToast("The map file has no map tiles that are not in the map already");
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.no_new_map_tiles));
                     return;
                 }
 
@@ -93,7 +93,7 @@ namespace hajk
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to import map file");
-                Utils.Misc.ShowToast("Failed to import the map file");
+                Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.failed_import_map_file));
             }
         }
 

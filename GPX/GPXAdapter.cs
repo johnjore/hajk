@@ -40,24 +40,24 @@ namespace hajk.Adapter
                 }
 
                 GPXDataRouteTrack item = Data[position];
-                string notAvailable = holder.ItemView.Context?.GetString(Resource.String.NA) ?? "N/A";
+                string notAvailable = holder.ItemView.Context?.GetString(Resource.String.NA) ?? string.Empty;
 
                 vh.Id = item.Id;
                 vh.GPXType = item.GPXType;
                 vh.Name.Text = item.Name;
                 bool landscape = vh.ItemView.Resources?.Configuration?.Orientation == Android.Content.Res.Orientation.Landscape;
-                vh.Distance.Text = landscape ? $"Length {item.Distance:N1}km" : $"Length: {item.Distance:N1}km";
+                vh.Distance.Text = landscape ? $"{holder.ItemView.Context.GetString(Resource.String.length_short)} {item.Distance:N1}km" : string.Format(holder.ItemView.Context.GetString(Resource.String.length), item.Distance.ToString("N1") + "km");
 
                 //Ascent / Descent fields
                 if (item.Ascent == 0 && item.Descent == 0)
                 {
-                    vh.Ascent.Text = landscape ? $"Asc {notAvailable}" : $"Ascent: {notAvailable}";
-                    vh.Descent.Text = landscape ? $"Desc {notAvailable}" : $"Descent: {notAvailable}";
+                    vh.Ascent.Text = string.Format(holder.ItemView.Context.GetString(landscape ? Resource.String.ascent_short : Resource.String.ascent_value), notAvailable);
+                    vh.Descent.Text = string.Format(holder.ItemView.Context.GetString(landscape ? Resource.String.descent_short : Resource.String.descent_value), notAvailable);
                 }
                 else
                 {
-                    vh.Ascent.Text = landscape ? $"Asc {item.Ascent}m" : $"Ascent: {item.Ascent}m";
-                    vh.Descent.Text = landscape ? $"Desc {item.Descent}m" : $"Descent: {item.Descent}m";
+                    vh.Ascent.Text = string.Format(holder.ItemView.Context.GetString(landscape ? Resource.String.ascent_short : Resource.String.ascent_value), item.Ascent + "m");
+                    vh.Descent.Text = string.Format(holder.ItemView.Context.GetString(landscape ? Resource.String.descent_short : Resource.String.descent_value), item.Descent + "m");
                 }
 
                 if (item.GPXType == GPXType.Route)
@@ -75,7 +75,7 @@ namespace hajk.Adapter
 
                 //Naismith Travel Time
                 vh.NaismithTravelTime.Text = landscape
-                    ? $"Naismith {item.NaismithTravelTime ?? notAvailable}"
+                    ? $"{holder.ItemView.Context.GetString(Resource.String.naismith_short)} {item.NaismithTravelTime ?? notAvailable}"
                     : $"{TravelTimeSymbol} {item.NaismithTravelTime ?? notAvailable}";
 
                 //Shenandoah's Hiking Difficulty

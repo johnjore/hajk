@@ -95,11 +95,11 @@ namespace hajk.Fragments
                 if (id <= 0)
                 {
                     Log.Error("Fragment_rogaining_poi - The POI at zone {Zone}{Band}, {Easting} / {Northing} was not saved", input.ZoneNumber, input.LatitudeBand, easting_m, northing_m);
-                    Utils.Misc.ShowToast("Failed to add POI to database");
+                    Utils.Misc.ShowToast(Android.App.Application.Context.GetString(Resource.String.failed_to_add_poi_database));
                     return;
                 }
 
-                Utils.Misc.ShowToast("Added POI to database");
+                Utils.Misc.ShowToast(Android.App.Application.Context.GetString(Resource.String.added_poi_database));
 
                 //Ready for the next POI of the same map
                 fields.OffsetX.Text = string.Empty;
@@ -109,7 +109,7 @@ namespace hajk.Fragments
             catch (Exception ex)
             {
                 Log.Error(ex, "Fragment_rogaining_poi - Failed to add the rogaining POI");
-                Utils.Misc.ShowToast("Failed to add POI to database");
+                Utils.Misc.ShowToast(Android.App.Application.Context.GetString(Resource.String.failed_to_add_poi_database));
             }
             finally
             {
@@ -131,32 +131,32 @@ namespace hajk.Fragments
 
             if (!TryParseZone(fields.Zone.Text, out int zoneNumber, out string latitudeBand))
             {
-                problems.Add((fields.Zone, "Zone number and letter, for example 54H"));
+                problems.Add((fields.Zone, Android.App.Application.Context.GetString(Resource.String.zone_number_and_letter_example)));
             }
 
             if (!TryParseNumber(fields.Scale.Text, out long scale) || scale <= 0)
             {
-                problems.Add((fields.Scale, "Scale of the map, for example 25000"));
+                problems.Add((fields.Scale, Android.App.Application.Context.GetString(Resource.String.map_scale_example)));
             }
 
             if (!TryParseNumber(fields.GridX.Text, out long gridX))
             {
-                problems.Add((fields.GridX, "Required"));
+                problems.Add((fields.GridX, Android.App.Application.Context.GetString(Resource.String.required)));
             }
 
             if (!TryParseNumber(fields.GridY.Text, out long gridY))
             {
-                problems.Add((fields.GridY, "Required"));
+                problems.Add((fields.GridY, Android.App.Application.Context.GetString(Resource.String.required)));
             }
 
             if (!TryParseNumber(fields.OffsetX.Text, out long offsetX))
             {
-                problems.Add((fields.OffsetX, "Required"));
+                problems.Add((fields.OffsetX, Android.App.Application.Context.GetString(Resource.String.required)));
             }
 
             if (!TryParseNumber(fields.OffsetY.Text, out long offsetY))
             {
-                problems.Add((fields.OffsetY, "Required"));
+                problems.Add((fields.OffsetY, Android.App.Application.Context.GetString(Resource.String.required)));
             }
 
             if (problems.Count > 0)

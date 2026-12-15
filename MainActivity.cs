@@ -533,7 +533,7 @@ namespace hajk
 
                 GPXDataPOI p = new()
                 {
-                    Name = "Manual Entry",
+                    Name = Platform.AppContext.GetString(Resource.String.manual_entry),
                     Description = "",
                     Symbol = null,
                     Lat = (decimal)currentLocation.Latitude,
@@ -669,7 +669,7 @@ namespace hajk
             catch (ActivityNotFoundException ex)
             {
                 Log.Warning(ex, "MainActivity - No camera app to open");
-                Utils.Misc.ShowToast("There is no camera app");
+                Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.no_camera_app));
             }
         }
 
@@ -766,7 +766,7 @@ namespace hajk
             alert.SetTitle(Resources?.GetString(Resource.String.About));
             alert.SetMessage(Resources?.GetString(Resource.String.Build) + ": " + Microsoft.Maui.ApplicationModel.AppInfo.VersionString);
             alert.SetNeutralButton(Resource.String.Ok, (sender, args) => { });
-            alert.SetNegativeButton("Upload Log files", (sender, args) => _ = UploadLogFilesAsync());
+            alert.SetNegativeButton(Platform.AppContext.GetString(Resource.String.upload_logs), (sender, args) => _ = UploadLogFilesAsync());
             alert.Create()?.Show();
         }
 
@@ -829,17 +829,17 @@ namespace hajk
                 {
                     if (TileCache.MbTileCache.TryRunMaintenance(out int emptyRemoved, out int duplicatesRemoved))
                     {
-                        Utils.Misc.ShowToast($"Database maintenance done. Removed {emptyRemoved} empty and {duplicatesRemoved} duplicate map tiles");
+                        Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.database_maintenance_done), emptyRemoved, duplicatesRemoved));
                     }
                     else
                     {
-                        Utils.Misc.ShowToast("The map tile database is not open");
+                        Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.database_not_open));
                     }
                 }
                 catch (Exception ex)
                 {
                     Log.Error(ex, "MainActivity - RunDatabaseMaintenance()");
-                    Utils.Misc.ShowToast("Database maintenance failed");
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.database_maintenance_failed));
                 }
             });
         }

@@ -30,14 +30,14 @@ namespace hajk.GPX
             if (record?.GPX == null)
             {
                 Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                ShowToast("Unable to export, the route or track was not found");
+                ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export_route_track_not_found));
                 return;
             }
 
             if (record.GPXType != GPXType.Route && record.GPXType != GPXType.Track)
             {
                 Log.Error("Menus - GPXType not supported: {GpxType}", record.GPXType);
-                ShowToast("Unable to export, unknown type");
+                ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export_unknown_type));
                 return;
             }
 
@@ -69,7 +69,7 @@ namespace hajk.GPX
 
             if (!Share.ShareFile(Android.App.Application.Context, fileToShare, GpxMimeType))
             {
-                ShowToast("Failed to share the file");
+                ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_share_file));
             }
         }
     }

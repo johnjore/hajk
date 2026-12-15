@@ -34,9 +34,9 @@ namespace hajk.Utilities
             ];
 
             string[] items = [
-                "Routes",
-                "Tracks",
-                "POIs",
+                Platform.AppContext.GetString(Resource.String.Routes),
+                Platform.AppContext.GetString(Resource.String.Tracks),
+                Platform.AppContext.GetString(Resource.String.poi),
             ];
 
             AlertDialog.Builder builder = new(activity);
@@ -54,7 +54,7 @@ namespace hajk.Utilities
                 if (!selected.Any(isSelected => isSelected))
                 {
                     Log.Warning("BulkDownload - Nothing selected to download");
-                    Utils.Misc.ShowToast("Nothing to download");
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.nothing_to_download));
                     return;
                 }
 
@@ -114,12 +114,12 @@ namespace hajk.Utilities
                 }
 
                 Log.Information("BulkDownload - Done: {Succeeded} succeeded, {Failed} failed", succeeded, failed);
-                Utils.Misc.ShowToast(failed == 0 ? $"Bulk download done: {succeeded} downloaded" : $"Bulk download done: {succeeded} downloaded, {failed} failed");
+                Utils.Misc.ShowToast(failed == 0 ? string.Format(Platform.AppContext.GetString(Resource.String.bulk_download_completed), succeeded) : string.Format(Platform.AppContext.GetString(Resource.String.bulk_download_completed_with_failures), succeeded, failed));
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "BulkDownload - PerformBulkDownloadsAsync()");
-                Utils.Misc.ShowToast("Bulk download failed");
+                Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.bulk_download_failed));
             }
         }
 

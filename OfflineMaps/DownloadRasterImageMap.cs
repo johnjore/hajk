@@ -45,7 +45,7 @@ namespace hajk
             if (MbTileCache.SqlConn == null)
             {
                 Log.Error("DownloadRasterImageMap - The tile cache database is not open, the map for {Id} is not downloaded", id);
-                Utils.Misc.ShowToast("The map tile database is not open, map tiles can't be downloaded");
+                Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.map_tile_db_not_open_download));
                 return false;
             }
 
@@ -76,7 +76,7 @@ namespace hajk
 
                 if (failedDownloads > 0)
                 {
-                    Utils.Misc.ShowToast($"{failedDownloads} map tiles failed to download");
+                    Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_download_map_tiles), failedDownloads));
                     return false;
                 }
 
@@ -390,7 +390,7 @@ namespace hajk
                 if (MbTileCache.SqlConn == null)
                 {
                     Log.Error("DownloadRasterImageMap - The tile cache database is not open, there are no tiles to export");
-                    Utils.Misc.ShowToast("The map tile database is not open, map tiles can't be exported");
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.map_tile_db_not_open_export));
                     return;
                 }
 
@@ -473,7 +473,7 @@ namespace hajk
 
             if (skipped > 0)
             {
-                Utils.Misc.ShowToast($"{skipped} map tiles were not exported");
+                Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.map_tiles_export_skipped), skipped));
             }
         }
 
@@ -552,7 +552,9 @@ namespace hajk
 
             private string FormatMessage(int done, int remainingMissing)
             {
-                return _showMissingCount ? $"{done} of {Total} - ({remainingMissing})" : $"{done} of {Total}";
+                return _showMissingCount
+                ? string.Format(TileCache.GetString(Resource.String.tile_download_progress_with_missing), done, Total, remainingMissing)
+                : string.Format(TileCache.GetString(Resource.String.tile_download_progress), done, Total);
             }
         }
 
