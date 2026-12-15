@@ -171,7 +171,7 @@ namespace hajk
         /// map on the screen, so it has the same tiles and the same offline cache, and the map on the screen is never touched.
         /// </summary>
         /// <returns>The thumbnail as a Base64 string, or <c>null</c> if it could not be created.</returns>
-        public static async Task<string?> CreateThumbnailAsync(GPXType? gpxType, GpxClass? gpx)
+        public static async Task<string?> CreateThumbnailAsync(GPXType? gpxType, GpxClass? gpx, string? lineColor = null)
         {
             if (gpx == null)
             {
@@ -191,7 +191,7 @@ namespace hajk
 
             try
             {
-                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), gpxType, null);
+                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), gpxType, lineColor);
                 if (routeLayer == null)
                 {
                     return null;
