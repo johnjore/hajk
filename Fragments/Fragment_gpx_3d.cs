@@ -686,14 +686,16 @@ namespace hajk.Fragments
 
 
         private const int DetailMapZoom = 16;
+        private const int OuterDetailMapZoom = 15;
         private const int DetailAtlasColumns = 4;
         private const int DetailTilesPerAtlas = DetailAtlasColumns * DetailAtlasColumns;
         private const double DetailMapCorridorRadiusMeters = 1000;
+        private const double OuterDetailMapCorridorRadiusMeters = 2000;
 
         /// <summary>
-        /// Loads cached zoom-16 tiles intersecting the configured ground-distance corridor around
-        /// every GPX segment. Tiles are selected at natural tile boundaries, so the actual
-        /// rendered high-detail area may extend beyond the corridor to the tile edges.
+        /// Loads cached zoom-16 tiles within 1 km and zoom-15 tiles within 2 km of every
+        /// GPX segment. The renderer clips the zoom-15 surface wherever zoom-16 tiles exist,
+        /// so the two detail levels occupy one non-overlapping terrain surface.
         /// </summary>
         private static object? LoadHighResolutionMapTiles(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments)
@@ -710,116 +712,141 @@ namespace hajk.Fragments
             {
                 connection = new SQLiteConnection(databasePath, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
                 const double worldSize = 40075016.68557849;
-                int tileCount = 1 << DetailMapZoom;
-                double tileSize = worldSize / tileCount;
-                double halfWorld = worldSize / 2;
-                var selectedTiles = new HashSet<(int X, int Y)>();
+                var availableTiles = new List<(int Zoom, int X, int Y, byte[] Data)>();
+                const int QueryBatchSize = 350;
 
-                foreach (var segment in routeSegments)
+                // The fine level is restricted to the inner corridor. The coarser level
+                // covers the wider corridor and is clipped against the fine level in WebGL.
+                foreach (var level in new[]
                 {
-                    for (int i = 1; i < segment.Count; i++)
+                    (Zoom: DetailMapZoom, RadiusMeters: DetailMapCorridorRadiusMeters),
+                    (Zoom: OuterDetailMapZoom, RadiusMeters: OuterDetailMapCorridorRadiusMeters)
+                })
+                {
+                    int tileCount = 1 << level.Zoom;
+                    double tileSize = worldSize / tileCount;
+                    double halfWorld = worldSize / 2;
+                    var selectedTiles = new HashSet<(int X, int Y)>();
+
+                    foreach (var segment in routeSegments)
                     {
-                        var start = segment[i - 1];
-                        var end = segment[i];
-                        var (startX, startY) = SphericalMercator.FromLonLat(start.Longitude, start.Latitude);
-                        var (endX, endY) = SphericalMercator.FromLonLat(end.Longitude, end.Latitude);
-
-                        // Web Mercator distances are enlarged by sec(latitude). Use the
-                        // more conservative endpoint latitude for this short GPX segment.
-                        double maximumLatitude = Math.Max(Math.Abs(start.Latitude), Math.Abs(end.Latitude));
-                        double cosine = Math.Cos(maximumLatitude * Math.PI / 180);
-                        if (!double.IsFinite(cosine) || cosine <= 0) continue;
-                        double projectedRadius = DetailMapCorridorRadiusMeters / cosine;
-
-                        int minTileX = Math.Clamp((int)Math.Floor((Math.Min(startX, endX) - projectedRadius + halfWorld) / tileSize), 0, tileCount - 1);
-                        int maxTileX = Math.Clamp((int)Math.Floor((Math.Max(startX, endX) + projectedRadius + halfWorld) / tileSize), 0, tileCount - 1);
-                        int minTileY = Math.Clamp((int)Math.Floor((halfWorld - Math.Max(startY, endY) - projectedRadius) / tileSize), 0, tileCount - 1);
-                        int maxTileY = Math.Clamp((int)Math.Floor((halfWorld - Math.Min(startY, endY) + projectedRadius) / tileSize), 0, tileCount - 1);
-
-                        for (int tileY = minTileY; tileY <= maxTileY; tileY++)
+                        for (int i = 1; i < segment.Count; i++)
                         {
-                            double tileMaxY = halfWorld - tileY * tileSize;
-                            double tileMinY = tileMaxY - tileSize;
-                            for (int tileX = minTileX; tileX <= maxTileX; tileX++)
-                            {
-                                var key = (X: tileX, Y: tileY);
-                                if (selectedTiles.Contains(key)) continue;
+                            var start = segment[i - 1];
+                            var end = segment[i];
+                            var (startX, startY) = SphericalMercator.FromLonLat(start.Longitude, start.Latitude);
+                            var (endX, endY) = SphericalMercator.FromLonLat(end.Longitude, end.Latitude);
 
-                                double tileMinX = tileX * tileSize - halfWorld;
-                                double tileMaxX = tileMinX + tileSize;
-                                if (SegmentWithinDistanceOfRectangle(
-                                    startX, startY, endX, endY,
-                                    tileMinX, tileMinY, tileMaxX, tileMaxY,
-                                    projectedRadius))
+                            // Web Mercator distances are enlarged by sec(latitude). Use the
+                            // more conservative endpoint latitude for this GPX segment.
+                            double maximumLatitude = Math.Max(Math.Abs(start.Latitude), Math.Abs(end.Latitude));
+                            double cosine = Math.Cos(maximumLatitude * Math.PI / 180);
+                            if (!double.IsFinite(cosine) || cosine <= 0) continue;
+                            double projectedRadius = level.RadiusMeters / cosine;
+
+                            int minTileX = Math.Clamp((int)Math.Floor((Math.Min(startX, endX) - projectedRadius + halfWorld) / tileSize), 0, tileCount - 1);
+                            int maxTileX = Math.Clamp((int)Math.Floor((Math.Max(startX, endX) + projectedRadius + halfWorld) / tileSize), 0, tileCount - 1);
+                            int minTileY = Math.Clamp((int)Math.Floor((halfWorld - Math.Max(startY, endY) - projectedRadius) / tileSize), 0, tileCount - 1);
+                            int maxTileY = Math.Clamp((int)Math.Floor((halfWorld - Math.Min(startY, endY) + projectedRadius) / tileSize), 0, tileCount - 1);
+
+                            for (int tileY = minTileY; tileY <= maxTileY; tileY++)
+                            {
+                                double tileMaxY = halfWorld - tileY * tileSize;
+                                double tileMinY = tileMaxY - tileSize;
+                                for (int tileX = minTileX; tileX <= maxTileX; tileX++)
                                 {
-                                    selectedTiles.Add(key);
+                                    var key = (X: tileX, Y: tileY);
+                                    if (selectedTiles.Contains(key)) continue;
+
+                                    double tileMinX = tileX * tileSize - halfWorld;
+                                    double tileMaxX = tileMinX + tileSize;
+                                    if (SegmentWithinDistanceOfRectangle(
+                                        startX, startY, endX, endY,
+                                        tileMinX, tileMinY, tileMaxX, tileMaxY,
+                                        projectedRadius))
+                                    {
+                                        selectedTiles.Add(key);
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                if (selectedTiles.Count == 0)
-                {
-                    return null;
-                }
+                    if (selectedTiles.Count == 0) continue;
 
-                // Use bounded SQL batches to stay below SQLite's variable limit, even
-                // for long GPX files whose corridor crosses many zoom-16 tiles.
-                var candidates = selectedTiles.OrderBy(tile => tile.Y).ThenBy(tile => tile.X).ToList();
-                var rows = new List<MapTile>();
-                const int QueryBatchSize = 350;
-                for (int offset = 0; offset < candidates.Count; offset += QueryBatchSize)
-                {
-                    var batch = candidates.Skip(offset).Take(QueryBatchSize).ToList();
-                    var conditions = string.Join(" OR ", batch.Select(_ => "(tile_column = ? AND tile_row = ?)"));
-                    var arguments = new object[1 + batch.Count * 2];
-                    arguments[0] = DetailMapZoom;
-                    for (int i = 0; i < batch.Count; i++)
+                    // Bounded SQL batches stay below SQLite's variable limit, including
+                    // long GPX files whose corridor crosses many tiles.
+                    var candidates = selectedTiles.OrderBy(tile => tile.Y).ThenBy(tile => tile.X).ToList();
+                    var rows = new List<MapTile>();
+                    for (int offset = 0; offset < candidates.Count; offset += QueryBatchSize)
                     {
-                        arguments[1 + i * 2] = batch[i].X;
-                        arguments[2 + i * 2] = tileCount - batch[i].Y - 1; // MBTiles stores TMS rows.
+                        var batch = candidates.Skip(offset).Take(QueryBatchSize).ToList();
+                        var conditions = string.Join(" OR ", batch.Select(_ => "(tile_column = ? AND tile_row = ?)"));
+                        var arguments = new object[1 + batch.Count * 2];
+                        arguments[0] = level.Zoom;
+                        for (int i = 0; i < batch.Count; i++)
+                        {
+                            arguments[1 + i * 2] = batch[i].X;
+                            arguments[2 + i * 2] = tileCount - batch[i].Y - 1; // MBTiles stores TMS rows.
+                        }
+
+                        string sql = "SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles WHERE zoom_level = ? AND (" + conditions + ")";
+                        lock (connection)
+                        {
+                            rows.AddRange(connection.Query<MapTile>(sql, arguments));
+                        }
                     }
 
-                    string sql = "SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles WHERE zoom_level = ? AND (" + conditions + ")";
-                    lock (connection)
-                    {
-                        rows.AddRange(connection.Query<MapTile>(sql, arguments));
-                    }
-                }
+                    var levelTiles = rows
+                        .Where(tile => tile.TileData is { Length: > 0 })
+                        .GroupBy(tile => (X: tile.TileColumn, Y: tileCount - tile.TileRow - 1))
+                        .Select(group => group.First())
+                        .ToList();
 
-                var availableTiles = rows
-                    .Where(tile => tile.TileData is { Length: > 0 })
-                    .GroupBy(tile => (tile.TileColumn, TileY: tileCount - tile.TileRow - 1))
-                    .Select(group => group.First())
-                    .OrderBy(tile => tile.TileRow)
-                    .ThenBy(tile => tile.TileColumn)
-                    .ToList();
+                    availableTiles.AddRange(levelTiles.Select(tile =>
+                        (Zoom: level.Zoom,
+                         X: tile.TileColumn,
+                         Y: tileCount - tile.TileRow - 1,
+                         Data: tile.TileData!)));
+
+                    Serilog.Log.Information(
+                        "Fragment_gpx_3d - Selected {AvailableTileCount} cached zoom-{Zoom} tiles ({CandidateTileCount} candidates) within {Radius} m GPX corridor",
+                        levelTiles.Count, level.Zoom, selectedTiles.Count, level.RadiusMeters);
+                }
 
                 if (availableTiles.Count == 0)
                 {
                     return null;
                 }
 
-                var tiles = availableTiles.Select((tile, index) => new
+                // Atlas slots are assigned across both zoom levels. This keeps each atlas
+                // bounded to 4x4 tiles without requiring separate atlas handling per zoom.
+                var orderedTiles = availableTiles
+                    .OrderByDescending(tile => tile.Zoom)
+                    .ThenBy(tile => tile.Y)
+                    .ThenBy(tile => tile.X)
+                    .ToList();
+
+                var tiles = orderedTiles.Select((tile, index) => new
                 {
-                    x = tile.TileColumn,
-                    y = tileCount - tile.TileRow - 1,
+                    x = tile.X,
+                    y = tile.Y,
+                    zoom = tile.Zoom,
                     atlasIndex = index / DetailTilesPerAtlas,
                     atlasColumn = index % DetailAtlasColumns,
                     atlasRow = (index % DetailTilesPerAtlas) / DetailAtlasColumns,
-                    src = "data:image/png;base64," + Convert.ToBase64String(tile.TileData!)
+                    src = "data:image/png;base64," + Convert.ToBase64String(tile.Data)
                 }).ToList();
 
                 Serilog.Log.Information(
-                    "Fragment_gpx_3d - Selected {SelectedTileCount} cached zoom-{Zoom} tiles within {Radius} m GPX corridor ({CandidateCount} candidate tiles)",
-                    tiles.Count, DetailMapZoom, DetailMapCorridorRadiusMeters, selectedTiles.Count);
+                    "Fragment_gpx_3d - Prepared {Zoom16TileCount} zoom-16 and {Zoom15TileCount} zoom-15 corridor tiles across {AtlasCount} atlases",
+                    orderedTiles.Count(tile => tile.Zoom == DetailMapZoom),
+                    orderedTiles.Count(tile => tile.Zoom == OuterDetailMapZoom),
+                    (tiles.Count + DetailTilesPerAtlas - 1) / DetailTilesPerAtlas);
 
                 return new
                 {
-                    zoom = DetailMapZoom,
                     atlasColumns = DetailAtlasColumns,
-                    tileSize = tileSize,
                     tiles
                 };
             }
@@ -1358,8 +1385,9 @@ function initializeViewer(){
   // omitted from the background surface.
   return outside;
  }
- function terrainTileBounds(tile,tileSize){
+ function terrainTileBounds(tile){
   const halfWorld=worldSize/2;
+  const tileSize=worldSize/(1<<tile.zoom);
   const minX=tile.x*tileSize-halfWorld;
   const maxZ=halfWorld-tile.y*tileSize;
   return {
@@ -1368,15 +1396,68 @@ function initializeViewer(){
    size:tileSize
   };
  }
+ function getDetailTileLevels(tiles){
+  const levels=new Map();
+  for(const tile of (tiles||[])){
+   if(tile.failed)continue;
+   let level=levels.get(tile.zoom);
+   if(!level){
+    const count=1<<tile.zoom;
+    level={zoom:tile.zoom,count,tileSize:worldSize/count,lookup:new Map()};
+    levels.set(tile.zoom,level);
+   }
+   level.lookup.set(tile.x+'/'+tile.y,tile);
+  }
+  return [...levels.values()].sort((a,b)=>a.zoom-b.zoom);
+ }
+ function getDetailTileRange(bounds,level){
+  const halfWorld=worldSize/2;
+  const minX=bounds.minX+data.originX,maxX=bounds.maxX+data.originX;
+  const minY=bounds.minZ+data.originY,maxY=bounds.maxZ+data.originY;
+  return {
+   minX:Math.max(0,Math.min(level.count-1,Math.floor((minX+halfWorld)/level.tileSize))),
+   maxX:Math.max(0,Math.min(level.count-1,Math.floor((maxX+halfWorld)/level.tileSize))),
+   minY:Math.max(0,Math.min(level.count-1,Math.floor((halfWorld-maxY)/level.tileSize))),
+   maxY:Math.max(0,Math.min(level.count-1,Math.floor((halfWorld-minY)/level.tileSize)))
+  };
+ }
+ function getTerrainPolygonBounds(polygon){
+  return {
+   minX:Math.min(...polygon.map(vertex=>vertex[0])),
+   maxX:Math.max(...polygon.map(vertex=>vertex[0])),
+   minZ:Math.min(...polygon.map(vertex=>vertex[2])),
+   maxZ:Math.max(...polygon.map(vertex=>vertex[2]))
+  };
+ }
+ function subtractDetailCoverage(pieces,sourceBounds,levels){
+  for(const level of levels){
+   const range=getDetailTileRange(sourceBounds,level);
+   for(let tileY=range.minY;tileY<=range.maxY&&pieces.length;tileY++){
+    for(let tileX=range.minX;tileX<=range.maxX&&pieces.length;tileX++){
+     const tile=level.lookup.get(tileX+'/'+tileY);
+     if(!tile)continue;
+     const bounds=terrainTileBounds(tile);
+     const nextPieces=[];
+     for(const polygon of pieces){
+      const polygonBounds=getTerrainPolygonBounds(polygon);
+      if(polygonBounds.maxX<=bounds.minX+1e-8||polygonBounds.minX>=bounds.maxX-1e-8||
+         polygonBounds.maxZ<=bounds.minZ+1e-8||polygonBounds.minZ>=bounds.maxZ-1e-8){
+       nextPieces.push(polygon);
+      }else{
+       nextPieces.push(...subtractTerrainRectangle(polygon,bounds));
+      }
+     }
+     pieces=nextPieces;
+    }
+   }
+  }
+  return pieces;
+ }
  function buildBaseTerrainMesh(){
   const positions=[],uvs=[],normals=[];
   const map=data.map;
-  const detailTiles=data.detailMap&&data.detailMap.tiles?data.detailMap.tiles.filter(tile=>!tile.failed):[];
-  const detailTileLookup=new Map();
-  const detailZoom=data.detailMap?data.detailMap.zoom:0;
-  const detailTileCount=1<<detailZoom;
-  const detailTileSize=detailTiles.length?data.detailMap.tileSize:0;
-  for(const tile of detailTiles)detailTileLookup.set(tile.x+'/'+tile.y,tile);
+  const detailTiles=data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[];
+  const detailLevels=getDetailTileLevels(detailTiles);
 
   const sourcePositions=terrain.positions,sourceNormals=terrain.normals;
   const readVertex=index=>{
@@ -1412,41 +1493,11 @@ function initializeViewer(){
    const b=readVertex(terrain.indices[i+1]);
    const c=readVertex(terrain.indices[i+2]);
    let pieces=[[a,b,c]];
-
-   if(detailTileSize>0){
-    const minX=Math.min(a[0],b[0],c[0])+data.originX;
-    const maxX=Math.max(a[0],b[0],c[0])+data.originX;
-    const minY=Math.min(a[2],b[2],c[2])+data.originY;
-    const maxY=Math.max(a[2],b[2],c[2])+data.originY;
-    const halfWorld=worldSize/2;
-    const minTileX=Math.max(0,Math.min(detailTileCount-1,Math.floor((minX+halfWorld)/detailTileSize)));
-    const maxTileX=Math.max(0,Math.min(detailTileCount-1,Math.floor((maxX+halfWorld)/detailTileSize)));
-    const minTileY=Math.max(0,Math.min(detailTileCount-1,Math.floor((halfWorld-maxY)/detailTileSize)));
-    const maxTileY=Math.max(0,Math.min(detailTileCount-1,Math.floor((halfWorld-minY)/detailTileSize)));
-
-    for(let tileY=minTileY;tileY<=maxTileY&&pieces.length;tileY++){
-     for(let tileX=minTileX;tileX<=maxTileX&&pieces.length;tileX++){
-      const tile=detailTileLookup.get(tileX+'/'+tileY);
-      if(!tile)continue;
-      const bounds=terrainTileBounds(tile,detailTileSize);
-      const nextPieces=[];
-      for(const polygon of pieces){
-       const polyMinX=Math.min(...polygon.map(vertex=>vertex[0]));
-       const polyMaxX=Math.max(...polygon.map(vertex=>vertex[0]));
-       const polyMinZ=Math.min(...polygon.map(vertex=>vertex[2]));
-       const polyMaxZ=Math.max(...polygon.map(vertex=>vertex[2]));
-       if(polyMaxX<=bounds.minX+1e-8||polyMinX>=bounds.maxX-1e-8||
-          polyMaxZ<=bounds.minZ+1e-8||polyMinZ>=bounds.maxZ-1e-8){
-        nextPieces.push(polygon);
-       }else{
-        nextPieces.push(...subtractTerrainRectangle(polygon,bounds));
-       }
-      }
-      pieces=nextPieces;
-     }
-    }
-   }
-
+   const triangleBounds={
+    minX:Math.min(a[0],b[0],c[0]),maxX:Math.max(a[0],b[0],c[0]),
+    minZ:Math.min(a[2],b[2],c[2]),maxZ:Math.max(a[2],b[2],c[2])
+   };
+   pieces=subtractDetailCoverage(pieces,triangleBounds,detailLevels);
    for(const polygon of pieces)appendPolygon(polygon);
   }
 
@@ -1457,7 +1508,7 @@ function initializeViewer(){
    vertexCount:positions.length/3
   };
  }
- function appendDetailTriangle(vertices,tileBounds,atlasSlot,a,b,c){
+ function appendDetailTriangle(vertices,tileBounds,tile,atlasSlot,a,b,c,higherZoomLevels){
   const positions=terrain.positions,normals=terrain.normals;
   const readVertex=index=>{
    const p=index*3;
@@ -1470,6 +1521,13 @@ function initializeViewer(){
   polygon=clipTerrainPolygon(polygon,2,tileBounds.maxZ,false);
   if(polygon.length<3)return;
 
+  // Zoom-15 triangles are cut back wherever a zoom-16 tile exists. This gives
+  // the fine level priority and prevents two textured surfaces occupying one area.
+  let pieces=[polygon];
+  if(higherZoomLevels.length){
+   pieces=subtractDetailCoverage(pieces,getTerrainPolygonBounds(polygon),higherZoomLevels);
+  }
+
   const tilePixels=256,atlasColumns=data.detailMap.atlasColumns||4;
   const atlasSize=tilePixels*atlasColumns,gutter=1.5,usablePixels=tilePixels-2*gutter;
   const addVertex=vertex=>{
@@ -1481,17 +1539,16 @@ function initializeViewer(){
    vertices.push(vertex[0],vertex[1],vertex[2],u,v,
       vertex[3]/normalLength,vertex[4]/normalLength,vertex[5]/normalLength);
   };
-  for(let i=1;i<polygon.length-1;i++){
-   addVertex(polygon[0]);addVertex(polygon[i]);addVertex(polygon[i+1]);
+  for(const clippedPolygon of pieces){
+   for(let i=1;i<clippedPolygon.length-1;i++){
+    addVertex(clippedPolygon[0]);addVertex(clippedPolygon[i]);addVertex(clippedPolygon[i+1]);
+   }
   }
  }
  function buildDetailTerrainMeshes(){
   if(!data.detailMap||!data.detailMap.tiles||!data.detailMap.tiles.length)return [];
-  const zoom=data.detailMap.zoom;
-  const count=1<<zoom;
-  const tileSize=worldSize/count;
-  const halfWorld=worldSize/2;
   const atlasGroups=new Map();
+  const detailLevels=getDetailTileLevels(data.detailMap.tiles);
 
   for(const tile of data.detailMap.tiles){
    if(!atlasGroups.has(tile.atlasIndex))atlasGroups.set(tile.atlasIndex,[]);
@@ -1502,15 +1559,8 @@ function initializeViewer(){
   for(const [atlasIndex,tiles] of atlasGroups){
    const vertices=[];
    for(const tile of tiles){
-    const worldMinX=tile.x*tileSize-halfWorld;
-    const worldMaxX=worldMinX+tileSize;
-    const worldMaxZ=halfWorld-tile.y*tileSize;
-    const worldMinZ=worldMaxZ-tileSize;
-    const bounds={
-     minX:worldMinX-data.originX,maxX:worldMaxX-data.originX,
-     minZ:worldMinZ-data.originY,maxZ:worldMaxZ-data.originY,
-     size:tileSize
-    };
+    const bounds=terrainTileBounds(tile);
+    const higherZoomLevels=detailLevels.filter(level=>level.zoom>tile.zoom);
 
     for(let row=0;row<gridHeight-1;row++){
      const z0=data.zCoordinates[row],z1=data.zCoordinates[row+1];
@@ -1522,9 +1572,9 @@ function initializeViewer(){
       const a=row*gridWidth+column,b=a+1;
       const d=(row+1)*gridWidth+column+1,e=d-1;
       if(Number.isFinite(data.heights[a])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[b]))
-       appendDetailTriangle(vertices,bounds,tile,a,e,b);
+       appendDetailTriangle(vertices,bounds,tile,tile,a,e,b,higherZoomLevels);
       if(Number.isFinite(data.heights[b])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[d]))
-       appendDetailTriangle(vertices,bounds,tile,b,e,d);
+       appendDetailTriangle(vertices,bounds,tile,tile,b,e,d,higherZoomLevels);
      }
     }
    }
@@ -1577,7 +1627,10 @@ function initializeViewer(){
    }
   }
 
-  statusElement.textContent+=' · '+data.detailMap.tiles.length+' zoom-16 corridor tiles';
+  const tileCounts=new Map();
+  for(const tile of data.detailMap.tiles)tileCounts.set(tile.zoom,(tileCounts.get(tile.zoom)||0)+1);
+  statusElement.textContent+=' · '+[...tileCounts.entries()]
+   .sort((a,b)=>b[0]-a[0]).map(([zoom,count])=>'zoom-'+zoom+': '+count).join(', ')+' tiles';
   return batches;
  }
  const detailTerrainMeshes=buildDetailTerrainMeshes();
@@ -1781,7 +1834,7 @@ function initializeViewer(){
    if(terrain.indexCount>0)gl.drawElements(gl.TRIANGLES,terrain.indexCount,gl.UNSIGNED_SHORT,0);
   }else{
    // One partitioned terrain surface: base-map triangles stop exactly at each
-   // available zoom-16 tile boundary; detailed triangles fill those regions.
+   // available detail-tile boundaries; detailed triangles fill those regions.
    bindAttribute(baseTerrainMesh.positionBuffer,ta.aPosition,3,0,0);
    bindAttribute(baseTerrainMesh.uvBuffer,ta.aUv,2,0,0);
    bindAttribute(baseTerrainMesh.normalBuffer,ta.aNormal,3,0,0);
