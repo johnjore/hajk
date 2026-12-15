@@ -23,11 +23,17 @@ namespace hajk.GPX
                 return;
             }
 
-            manager.BeginTransaction()
-                .Hide(list)
-                .Add(Resource.Id.fragment_container, Fragment_route_editor.Create(vh.Id), "route-editor")
-                .AddToBackStack("route-editor")
-                .Commit();
+            FragmentTransaction? transaction = manager.BeginTransaction();
+            if (transaction == null)
+            {
+                Serilog.Log.Error("Menus - Unable to begin the route editor fragment transaction");
+                return;
+            }
+
+            transaction.Hide(list);
+            transaction.Add(Resource.Id.fragment_container, Fragment_route_editor.Create(vh.Id), "route-editor");
+            transaction.AddToBackStack("route-editor");
+            transaction.Commit();
         }
     }
 }
