@@ -320,7 +320,7 @@ namespace hajk
                     builder.SetTitle($"'{fileName}'");
                     builder.SetView(scrollView);
                     builder.SetCancelable(false);
-                    builder.SetPositiveButton(Platform.AppContext.GetString(Resource.String.import), (_, _) =>
+                    builder.SetPositiveButton(Platform.AppContext.GetString(Resource.String.import_gpx), (_, _) =>
                     {
                         var selected = new GpxClass();
 
@@ -519,7 +519,7 @@ namespace hajk
             if (await import())
             {
                 Log.Information("GpxImporter - Done importing '{Name}'", name);
-                ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.imported_item), name));
+                ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.import_gpxed_item), name));
             }
             else
             {
