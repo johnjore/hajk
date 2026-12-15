@@ -423,7 +423,20 @@ namespace hajk
         /// <returns>ascent and descent in meters</returns>
         public static (int ascent, int descent) CalculateAscentDescent(trkType track)
         {
-            return CalculateAscentDescent(track.trkseg.SelectMany(segment => segment.trkpt).Where(point => point.eleSpecified).Select(point => (double)point.ele));
+            int ascent = 0;
+            int descent = 0;
+
+            // Elevation jumps between separate GPX segments are not travelled distance.
+            // Use an independent analyzer for each continuous segment.
+            foreach (trksegType segment in track.trkseg)
+            {
+                (int segmentAscent, int segmentDescent) = CalculateAscentDescent(
+                    segment.trkpt.Where(point => point.eleSpecified).Select(point => (double)point.ele));
+                ascent += segmentAscent;
+                descent += segmentDescent;
+            }
+
+            return (ascent, descent);
         }
 
         private static (int ascent, int descent) CalculateAscentDescent(IEnumerable<double> elevations)
