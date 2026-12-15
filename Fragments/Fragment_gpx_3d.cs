@@ -100,7 +100,7 @@ namespace hajk.Fragments
                         maxY = maxY - (minY + maxY) / 2,
                         heights,
                         route,
-                        color = record.LineColor ?? (record.GPXType == Models.GPXType.Route ? "Blue" : "Red"),
+                        color = record.LineColor ?? (record.GPXType == GPXType.Route ? "Blue" : "Red"),
                         name = record.Name ?? string.Empty
                     };
 
