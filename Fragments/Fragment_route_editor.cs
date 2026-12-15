@@ -95,7 +95,7 @@ namespace hajk.Fragments
                 };
 
                 view.FindViewById<Android.Widget.Button>(Resource.Id.buttonCancelRouteEdit)!.Click += (_, _) => ParentFragmentManager.PopBackStack();
-                view.FindViewById<Button>(Resource.Id.buttonSaveRouteEdit)!.Click += async (_, _) =>
+                view.FindViewById<Android.Widget.Button>(Resource.Id.buttonSaveRouteEdit)!.Click += async (_, _) =>
                 {
                     try
                     {
@@ -118,7 +118,7 @@ namespace hajk.Fragments
                     }
                 };
 
-                view.FindViewById<Button>(Resource.Id.buttonDownloadRouteTiles)!.Click += async (_, _) => await DownloadMissingTilesAsync(view);
+                view.FindViewById<Android.Widget.Button>(Resource.Id.buttonDownloadRouteTiles)!.Click += async (_, _) => await DownloadMissingTilesAsync(view);
                 _ = UpdateTileStatusAsync(view);
             }
             catch (Exception ex)
