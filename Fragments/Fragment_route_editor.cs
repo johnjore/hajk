@@ -38,15 +38,21 @@ namespace hajk.Fragments
         public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
         {
             Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_route_editor, container, false);
-            if (view == null)
+            if (view != null)
             {
-                return null;
+                // Load database content after returning the view; never block Android's UI thread.
+                _ = InitializeEditorAsync(view);
             }
 
+            return view;
+        }
+
+        private async Task InitializeEditorAsync(Android.Views.View view)
+        {
             try
             {
                 int routeId = Arguments?.GetInt(RouteIdArgument) ?? 0;
-                _routeTrack = RouteDatabase.GetRouteTrackAsync(routeId).GetAwaiter().GetResult();
+                _routeTrack = await RouteDatabase.GetRouteTrackAsync(routeId);
                 if (_routeTrack?.GPX == null)
                 {
                     Toast.MakeText(view.Context, "The route or track could not be loaded", ToastLength.Long)?.Show();
@@ -125,8 +131,6 @@ namespace hajk.Fragments
             {
                 Serilog.Log.Error(ex, "Fragment_route_editor - OnCreateView()");
             }
-
-            return view;
         }
 
         private void SetupMap(Android.Views.View view, string color)
