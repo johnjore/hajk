@@ -14,6 +14,7 @@ using SharpGPX.Extensions.Garmin;
 using SharpGPX.GPX1_1;
 using System.Globalization;
 using System.Xml;
+using System.Xml.Linq;
 
 namespace hajk
 {
@@ -636,6 +637,8 @@ namespace hajk
         /// </summary>
         private static async Task<bool> SaveNewAsync(GPXType type, string? name, string? description, GpxClass gpx, ParsedRoute parsed, bool downloadOfflineMap)
         {
+            string gpxXml = gpx.ToXml();
+
             var record = new GPXDataRouteTrack()
             {
                 GPXType = type,
@@ -644,8 +647,9 @@ namespace hajk
                 Ascent = 0,
                 Descent = 0,
                 Description = description,
-                GPX = gpx.ToXml(),
+                GPX = gpxXml,
                 GPXStartLocation = FormatLocation(parsed.Positions[0]),
+                LineColor = GetLineColor(gpxXml, type),
             };
             record.Id = await RouteDatabase.SaveRouteTrackAsync(record);
 
@@ -658,6 +662,38 @@ namespace hajk
             RefreshList(type);
 
             return true;
+        }
+
+        /// <summary>
+        /// Reads the Garmin GPX extension colour for the route or track. GPX itself has no standard line-colour field.
+        /// </summary>
+        private static string? GetLineColor(string gpxXml, GPXType type)
+        {
+            const string GarminExtensionsNamespace = "http://www.garmin.com/xmlschemas/GpxExtensions/v3";
+
+            try
+            {
+                XDocument document = XDocument.Parse(gpxXml);
+                XNamespace garmin = GarminExtensionsNamespace;
+                string itemName = type == GPXType.Route ? "rte" : "trk";
+                string extensionName = type == GPXType.Route ? "RouteExtension" : "TrackExtension";
+
+                XElement? item = document.Descendants().FirstOrDefault(element => element.Name.LocalName == itemName);
+                string? color = item?.Elements()
+                    .Where(element => element.Name.LocalName == "extensions")
+                    .SelectMany(element => element.Elements(garmin + extensionName))
+                    .SelectMany(element => element.Elements(garmin + "DisplayColor"))
+                    .Select(element => element.Value.Trim())
+                    .FirstOrDefault();
+
+                return RouteTrackColors.Values.FirstOrDefault(value =>
+                    string.Equals(value, color, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "GpxImporter - Unable to read the imported {GpxType} line colour", type);
+                return null;
+            }
         }
 
         private static GpxClass CreateGpx(string? name, string? description)
@@ -747,7 +783,7 @@ namespace hajk
                 await RouteDatabase.SaveRouteTrackAsync(record);
 
                 ShowToast("Creating new overview image");
-                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, gpx);
+                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, gpx, record.LineColor);
                 if (thumbnail != null)
                 {
                     record.ImageBase64String = thumbnail;

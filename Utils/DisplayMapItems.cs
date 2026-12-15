@@ -108,7 +108,7 @@ namespace hajk
 
                     if (gpx != null && !alreadyOnMap)
                     {
-                        MemoryLayer? layer = CreateLayer(gpx, routeTrack.GPXType);
+                        MemoryLayer? layer = CreateLayer(gpx, routeTrack.GPXType, routeTrack.LineColor);
                         if (layer == null)
                         {
                             return;
@@ -171,7 +171,7 @@ namespace hajk
         /// map on the screen, so it has the same tiles and the same offline cache, and the map on the screen is never touched.
         /// </summary>
         /// <returns>The thumbnail as a Base64 string, or <c>null</c> if it could not be created.</returns>
-        public static async Task<string?> CreateThumbnailAsync(GPXType? gpxType, GpxClass? gpx)
+        public static async Task<string?> CreateThumbnailAsync(GPXType? gpxType, GpxClass? gpx, string? lineColor = null)
         {
             if (gpx == null)
             {
@@ -191,7 +191,7 @@ namespace hajk
 
             try
             {
-                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), gpxType);
+                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), gpxType, lineColor);
                 if (routeLayer == null)
                 {
                     return null;
@@ -422,17 +422,46 @@ namespace hajk
             return gpx;
         }
 
-        private static MemoryLayer? CreateLayer(GpxClass? gpx, GPXType? gpxType)
+        internal static MemoryLayer? CreateEditorLayer(GPXDataRouteTrack routeTrack, string? lineColor = null)
+        {
+            return CreateLayer(LoadOptimizedGpx(routeTrack), routeTrack.GPXType, lineColor ?? routeTrack.LineColor);
+        }
+
+        /// <summary>Replaces the displayed map layer for an edited route or track, if it is currently on the map.</summary>
+        internal static void RefreshRouteTrackOnMap(GPXDataRouteTrack routeTrack)
+        {
+            string idSuffix = "|" + routeTrack.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            List<ILayer> existingLayers = Fragment_map.Map.Layers
+                .Where(layer => layer.Name?.EndsWith(idSuffix, StringComparison.Ordinal) == true).ToList();
+
+            if (existingLayers.Count == 0)
+            {
+                return;
+            }
+
+            foreach (ILayer layer in existingLayers)
+            {
+                Fragment_map.Map.Layers.Remove(layer);
+            }
+
+            AddRouteTrackToMap(routeTrack, false, $"{routeTrack.Name}|{routeTrack.Id}", false);
+        }
+
+        private static MemoryLayer? CreateLayer(GpxClass? gpx, GPXType? gpxType, string? lineColor)
         {
             switch (gpxType)
             {
                 case GPXType.Track:
                     //All segments are drawn as one line
                     Coordinate[]? trackCoordinates = gpx?.Tracks.FirstOrDefault()?.trkseg.SelectMany(segment => segment.trkpt).Select(ToMercator).ToArray();
-                    return CreateRouteTrackLayer(trackCoordinates, Mapsui.Styles.Color.Red, CreateStyle("Red"));
+                    string trackColor = lineColor ?? "Red";
+                    trackColor = trackColor == "DarkYellow" ? "DarkGoldenRod" : trackColor;
+                    return CreateRouteTrackLayer(trackCoordinates, Mapsui.Styles.Color.FromString(trackColor), CreateStyle(trackColor));
                 case GPXType.Route:
                     Coordinate[]? routeCoordinates = gpx?.Routes.FirstOrDefault()?.rtept.Select(ToMercator).ToArray();
-                    return CreateRouteTrackLayer(routeCoordinates, Mapsui.Styles.Color.Blue, CreateStyle("Blue"));
+                    string routeColor = lineColor ?? "Blue";
+                    routeColor = routeColor == "DarkYellow" ? "DarkGoldenRod" : routeColor;
+                    return CreateRouteTrackLayer(routeCoordinates, Mapsui.Styles.Color.FromString(routeColor), CreateStyle(routeColor));
                 default:
                     Serilog.Log.Error("DisplayMapItems - GPXType not supported: {GpxType}", gpxType);
                     return null;

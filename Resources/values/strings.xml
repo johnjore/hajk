@@ -11,6 +11,8 @@
     <string name="DBMaintenance">DBMaintenance</string>
     <string name="export_map">Export map</string>
     <string name="save_offline_map">Save offline map</string>
+    <string name="edit_route">Edit route</string>
+    <string name="edit_track">Edit track</string>
     <string name="follow_route">Follow route</string>
     <string name="delete_route">Delete route</string>
     <string name="reverse_route">Reverse route</string>

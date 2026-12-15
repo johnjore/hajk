@@ -190,6 +190,7 @@ namespace hajk
                 NaismithTravelTime = item.NaismithTravelTime,
                 ShenandoahsScale = item.ShenandoahsScale,
                 GPXStartLocation = item.GPXStartLocation,
+                LineColor = item.LineColor,
                 DistanceToStart = distanceToStart,
             };
         }

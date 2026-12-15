@@ -16,7 +16,7 @@ namespace hajk.Data
             $"SELECT {nameof(GPXDataRouteTrack.Id)}, {nameof(GPXDataRouteTrack.GPXType)}, {nameof(GPXDataRouteTrack.Name)}, " +
             $"{nameof(GPXDataRouteTrack.Distance)}, {nameof(GPXDataRouteTrack.Ascent)}, {nameof(GPXDataRouteTrack.Descent)}, " +
             $"{nameof(GPXDataRouteTrack.Description)}, {nameof(GPXDataRouteTrack.NaismithTravelTime)}, " +
-            $"{nameof(GPXDataRouteTrack.ShenandoahsScale)}, {nameof(GPXDataRouteTrack.GPXStartLocation)} " +
+            $"{nameof(GPXDataRouteTrack.ShenandoahsScale)}, {nameof(GPXDataRouteTrack.GPXStartLocation)}, {nameof(GPXDataRouteTrack.LineColor)} " +
             $"FROM {nameof(GPXDataRouteTrack)} WHERE {nameof(GPXDataRouteTrack.GPXType)} = ?";
 
         private static readonly string _databasePath;
@@ -29,7 +29,7 @@ namespace hajk.Data
                 Directory.CreateDirectory(Fragment_Preferences.LiveData);
                 _databasePath = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.RouteDB);
 
-                // Create/upgrade the schema synchronously so no thread has to block on an async call
+                // Create the schema synchronously so no thread has to block on an async call
                 using (var connection = new SQLiteConnection(_databasePath))
                 {
                     connection.CreateTable<GPXDataRouteTrack>();
@@ -46,7 +46,7 @@ namespace hajk.Data
         }
 
         /// <summary>
-        /// Replaces the database file with <paramref name="sourcePath"/>, then brings the schema and index up to date.
+        /// Replaces the route and track database with the supplied database file.
         /// </summary>
         /// <returns><c>true</c> if the database was replaced.</returns>
         public static async Task<bool> ReplaceDBAsync(string sourcePath)
@@ -62,10 +62,6 @@ namespace hajk.Data
                 // The connection is reopened automatically on next use
                 await _database.CloseAsync();
                 File.Copy(sourcePath, _databasePath, overwrite: true);
-
-                // The replacement may come from an older version of the app
-                await _database.CreateTableAsync<GPXDataRouteTrack>();
-                await _database.CreateIndexAsync(GpxTypeIndexName, nameof(GPXDataRouteTrack), nameof(GPXDataRouteTrack.GPXType));
 
                 return true;
             }

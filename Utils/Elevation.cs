@@ -41,6 +41,20 @@ namespace hajk
 
         #region Download
 
+        /// <summary>Counts elevation tiles covering a GPX that are not yet available locally.</summary>
+        internal static (int Total, int Missing) GetTileStatus(GpxClass gpx)
+        {
+            AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, gpx);
+            if (range == null)
+            {
+                return (0, 0);
+            }
+
+            int total = range.Count;
+            int missing = range.Count(tile => !IsDownloaded(GetTileFileName(tile)));
+            return (total, missing);
+        }
+
         /// <summary>
         /// Download Elevation data files (GeoTiff) from AWS S3 bucket
         /// </summary>

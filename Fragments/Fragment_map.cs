@@ -47,6 +47,7 @@ namespace hajk.Fragments
 
         //Shows where north is on the map. Turned with the map, and turns the map to north when tapped
         private Android.Widget.ImageView? _northIndicator;
+        private static Android.Widget.ImageView? _mainNorthIndicator;
         private Mapsui.Navigator? _northNavigator;
         private float _northRotation;
 
@@ -205,6 +206,7 @@ namespace hajk.Fragments
 
             _northIndicator = indicator;
             _northNavigator = map.Navigator;
+            _mainNorthIndicator = indicator;
         }
 
         private void TearDownNorthIndicator()
@@ -218,6 +220,10 @@ namespace hajk.Fragments
             if (_northIndicator != null)
             {
                 _northIndicator.Click -= OnNorthIndicatorClick;
+                if (ReferenceEquals(_mainNorthIndicator, _northIndicator))
+                {
+                    _mainNorthIndicator = null;
+                }
                 _northIndicator = null;
             }
         }
@@ -267,6 +273,16 @@ namespace hajk.Fragments
             catch (Exception ex)
             {
                 Log.Error(ex, "Fragment_map - OnNorthIndicatorClick()");
+            }
+        }
+
+        /// <summary>Hides or shows the main map's north indicator while another map is presented.</summary>
+        public static void SetMainNorthIndicatorVisible(bool visible)
+        {
+            Android.Widget.ImageView? indicator = _mainNorthIndicator;
+            if (indicator != null)
+            {
+                indicator.Post(() => indicator.Visibility = visible ? ViewStates.Visible : ViewStates.Gone);
             }
         }
 

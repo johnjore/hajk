@@ -252,6 +252,12 @@ namespace hajk.Adapter
                     popup.Menu.FindItem(Resource.Id.gpx_menu_followroute)?.SetTitle(Resource.String.follow_track);
                     popup.Menu.FindItem(Resource.Id.gpx_menu_deleteroute)?.SetTitle(Resource.String.delete_track);
                     popup.Menu.FindItem(Resource.Id.gpx_menu_reverseroute)?.SetTitle(Resource.String.Reverse_track);
+                    popup.Menu.FindItem(Resource.Id.gpx_menu_editroute)?.SetTitle(Resource.String.edit_track);
+                }
+
+                if (vh.GPXType == GPXType.Route)
+                {
+                    popup.Menu.FindItem(Resource.Id.gpx_menu_editroute)?.SetTitle(Resource.String.edit_route);
                 }
 
                 popup.MenuItemClick += async (_, args) => await HandleMenuItemAsync(args?.Item?.ItemId, vh, parent);
@@ -291,6 +297,9 @@ namespace hajk.Adapter
                         break;
                     case var id when id == Resource.Id.gpx_menu_saveofflinemap:
                         await Menus.DownloadAndSaveOfflineMap(vh);
+                        break;
+                    case var id when id == Resource.Id.gpx_menu_editroute:
+                        Menus.EditRouteTrack(vh, parent);
                         break;
                 }
             }

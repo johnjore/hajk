@@ -29,4 +29,9 @@
         android:id="@+id/gpx_menu_saveofflinemap"
         android:title="@string/save_offline_map" />
 
+
+    <item
+        android:id="@+id/gpx_menu_editroute"
+        android:title="@string/edit_route" />
+
 </menu>
