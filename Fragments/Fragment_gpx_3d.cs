@@ -691,7 +691,7 @@ namespace hajk.Fragments
         private const double DetailMapCorridorRadiusMeters = 5000;
 
         /// <summary>
-        /// Loads cached zoom-16 tiles intersecting a 50 m ground-distance corridor around
+        /// Loads cached zoom-16 tiles intersecting the configured ground-distance corridor around
         /// every GPX segment. Tiles are selected at natural tile boundaries, so the actual
         /// rendered high-detail area may extend beyond the corridor to the tile edges.
         /// </summary>
