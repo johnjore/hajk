@@ -1240,7 +1240,7 @@ namespace hajk.Fragments
                 _tileImages = tileImages;
             }
 
-            public override WebResourceResponse? ShouldInterceptRequest(WebView? view, IWebResourceRequest? request)
+            public override WebResourceResponse? ShouldInterceptRequest(Android.Webkit.WebView? view, IWebResourceRequest? request)
             {
                 string? url = request?.Url?.ToString();
                 if (url != null && url.StartsWith(DetailTileRequestPrefix, StringComparison.Ordinal))
