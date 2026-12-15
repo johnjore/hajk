@@ -1,7 +1,6 @@
 ﻿using Android.App;
 using Android.Content;
 using Android.Text;
-using Android.Util;
 using Android.Views;
 using Android.Widget;
 using AndroidX.Fragment.App;
@@ -289,7 +288,7 @@ namespace hajk
                     int padding = ToPixels(activity, 20);
                     content.SetPadding(padding, ToPixels(activity, 12), padding, ToPixels(activity, 8));
 
-                    var scrollView = new ScrollView(activity);
+                    var scrollView = new Android.Widget.ScrollView(activity);
                     scrollView.AddView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
                     var routeSelections = new List<(rteType Item, RadioGroup Selection)>();
@@ -395,16 +394,16 @@ namespace hajk
             var name = new TextView(context)
             {
                 Text = label,
-                MaxLines = 1,
                 Ellipsize = TextUtils.TruncateAt.End,
             };
+            name.SetMaxLines(1);
             row.AddView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
 
             var selection = new RadioGroup(context)
             {
                 Orientation = Orientation.Horizontal,
             };
-            selection.AddView(new RadioButton(context) { Text = "Yes", Id = 1 });
+            selection.AddView(new Android.Widget.RadioButton(context) { Text = "Yes", Id = 1 });
             selection.AddView(new RadioButton(context) { Text = "No", Id = 2 });
             selection.Check(1);
             row.AddView(selection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
@@ -424,7 +423,7 @@ namespace hajk
 
         private static int ToPixels(Context context, int dp)
         {
-            return (int)TypedValue.ApplyDimension(ComplexUnitType.Dip, dp, context.Resources!.DisplayMetrics);
+            return (int)Android.Util.TypedValue.ApplyDimension(Android.Util.ComplexUnitType.Dip, dp, context.Resources!.DisplayMetrics);
         }
 
         /// <summary>
