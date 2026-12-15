@@ -122,7 +122,7 @@ namespace hajk.Fragments
                     }
                 };
 
-                view.FindViewById<Android.Widget.Button>(Resource.Id.buttonCancelRouteEdit)!.Click += (_, _) => ParentFragmentManager.PopBackStack();
+                view.FindViewById<Android.Widget.Button>(Resource.Id.buttonCancelRouteEdit)!.Click += (_, _) => ParentFragmentManager?.PopBackStack();
                 view.FindViewById<Android.Widget.Button>(Resource.Id.buttonSaveRouteEdit)!.Click += async (_, _) =>
                 {
                     try
@@ -137,7 +137,7 @@ namespace hajk.Fragments
                         await RouteDatabase.SaveRouteTrackAsync(_routeTrack);
                         DisplayMapItems.RefreshRouteTrackOnMap(_routeTrack);
                         Fragment_gpx.mAdapter?.UpdateItems(_routeTrack.GPXType);
-                        ParentFragmentManager.PopBackStack();
+                        ParentFragmentManager?.PopBackStack();
                     }
                     catch (Exception ex)
                     {
