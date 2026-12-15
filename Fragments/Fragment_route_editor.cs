@@ -70,6 +70,8 @@ namespace hajk.Fragments
                     return view;
                 }
 
+                view.FindViewById<TextView>(Resource.Id.routeEditorTitle)!.Text =
+                    _routeTrack.GPXType == GPXType.Route ? "Edit route" : "Edit track";
                 name.Text = _routeTrack.Name;
                 var adapter = new ArrayAdapter<string>(view.Context, Android.Resource.Layout.SimpleSpinnerItem, ColorNames);
                 adapter.SetDropDownViewResource(Android.Resource.Layout.SimpleSpinnerDropDownItem);
@@ -147,6 +149,13 @@ namespace hajk.Fragments
 
             SetupRouteLayer(color);
             control.Map = _map;
+
+            //The map is inside a ScrollView. Keep vertical drags on the map so Mapsui can pan it.
+            control.Touch += (_, args) =>
+            {
+                MotionEventActions action = args.Event?.Action ?? MotionEventActions.Cancel;
+                control.Parent?.RequestDisallowInterceptTouchEvent(action is MotionEventActions.Down or MotionEventActions.Move);
+            };
 
             boundsType? bounds = _gpx.GetBounds();
             if (bounds != null)
