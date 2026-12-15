@@ -146,9 +146,15 @@ namespace hajk
 
             var positionHandler = new PositionHandler();
 
-            return records
+            //Records without a start location cannot be compared by distance. Keep them at the end,
+            //in their existing order, without passing null coordinates to PositionHandler.
+            var withLocation = records.Where(item => !string.IsNullOrWhiteSpace(item.GPXStartLocation));
+            var withoutLocation = records.Where(item => string.IsNullOrWhiteSpace(item.GPXStartLocation));
+
+            return withLocation
                 .Select(item => ToExtended(item, positionHandler.CalculateDistance(item.GPXStartLocation, currentLocation, DistanceType.Meters)))
                 .OrderBy(item => item.DistanceToStart)
+                .Concat(withoutLocation.Select(item => ToExtended(item)))
                 .ToList();
         }
 
