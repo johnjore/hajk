@@ -19,8 +19,15 @@ namespace hajk.Fragments
     public class Fragment_route_editor : AndroidX.Fragment.App.Fragment
     {
         private const string RouteIdArgument = "route_id";
-        private static readonly string[] ColorNames = ["Black", "Dark red", "Dark green", "Dark yellow", "Dark blue", "Dark magenta", "Dark cyan", "Light gray", "Dark gray", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Transparent"];
         private static readonly string[] ColorValues = ["Black", "DarkRed", "DarkGreen", "DarkYellow", "DarkBlue", "DarkMagenta", "DarkCyan", "LightGray", "DarkGray", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Transparent"];
+
+        private static string GetColorName(string value)
+        {
+            return string.Concat(value.Select((character, index) =>
+                index > 0 && char.IsUpper(character)
+                    ? $" {char.ToLowerInvariant(character)}"
+                    : character.ToString()));
+        }
 
         private GPXDataRouteTrack? _routeTrack;
         private GpxClass? _gpx;
@@ -83,7 +90,7 @@ namespace hajk.Fragments
                 }
 
                 name.Text = _routeTrack.Name;
-                var adapter = new ArrayAdapter<string>(context, Android.Resource.Layout.SimpleSpinnerItem, ColorNames);
+                var adapter = new ArrayAdapter<string>(context, Android.Resource.Layout.SimpleSpinnerItem, ColorValues.Select(GetColorName).ToArray());
                 adapter.SetDropDownViewResource(Android.Resource.Layout.SimpleSpinnerDropDownItem);
                 color.Adapter = adapter;
 
