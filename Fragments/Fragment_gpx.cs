@@ -32,8 +32,15 @@ namespace hajk.Fragments
             RecyclerView? recyclerView = View?.FindViewById<RecyclerView>(Resource.Id.recyclerView);
             if (recyclerView != null && mAdapter != null)
             {
+                IParcelable? scrollState = mLayoutManager?.OnSaveInstanceState();
+
                 recyclerView.SetAdapter(null);
                 recyclerView.SetAdapter(mAdapter);
+
+                if (scrollState != null)
+                {
+                    mLayoutManager?.OnRestoreInstanceState(scrollState);
+                }
             }
         }
 
