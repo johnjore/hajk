@@ -37,6 +37,7 @@ namespace hajk.Fragments
         private float _northRotation;
         private IReadOnlyList<hajk.GPX.Helpers.ElevationProfilePoint> _profilePoints = Array.Empty<hajk.GPX.Helpers.ElevationProfilePoint>();
         private LineSeries? _selectionLine;
+        private OxyPlot.Annotations.ImageAnnotation? _selectionImage;
         private OxyPlot.PlotModel? _elevationPlotModel;
         private MemoryLayer? _selectionLayer;
         private MapControl? _editorMapControl;
@@ -118,6 +119,28 @@ namespace hajk.Fragments
                     if (elevationModel != null)
                     {
                         _elevationPlotModel = elevationModel;
+                        using (Stream? dogStream = typeof(Fragment_route_editor).Assembly.GetManifestResourceStream("hajk.Images.Dog.png"))
+                        {
+                            if (dogStream != null)
+                            {
+                                _selectionImage = new OxyPlot.Annotations.ImageAnnotation
+                                {
+                                    ImageSource = new OxyPlot.OxyImage(dogStream),
+                                    X = new OxyPlot.PlotLength(0, OxyPlot.PlotLengthUnit.Data),
+                                    Y = new OxyPlot.PlotLength(0, OxyPlot.PlotLengthUnit.Data),
+                                    Width = new OxyPlot.PlotLength(28, OxyPlot.PlotLengthUnit.ScreenUnits),
+                                    Height = new OxyPlot.PlotLength(28, OxyPlot.PlotLengthUnit.ScreenUnits),
+                                    HorizontalAlignment = OxyPlot.HorizontalAlignment.Center,
+                                    VerticalAlignment = OxyPlot.VerticalAlignment.Middle,
+                                    Interpolate = true,
+                                };
+                                elevationModel.Annotations.Add(_selectionImage);
+                            }
+                            else
+                            {
+                                Serilog.Log.Error("Fragment_route_editor - Embedded dog image was not found");
+                            }
+                        }
                         _selectionLine = new LineSeries
                         {
                             Color = OxyPlot.OxyColor.FromArgb(255, 220, 40, 40),
@@ -335,6 +358,20 @@ namespace hajk.Fragments
                     _selectionLine.Points.Add(new OxyPlot.DataPoint(selectedDistanceKm, yAxis.ActualMinimum));
                     _selectionLine.Points.Add(new OxyPlot.DataPoint(selectedDistanceKm, yAxis.ActualMaximum));
                 }
+                if (_selectionImage != null)
+                {
+                    OxyPlot.DataPoint? elevationPoint = _elevationPlotModel.Series
+                        .OfType<AreaSeries>()
+                        .SelectMany(series => series.Points)
+                        .OrderBy(point => Math.Abs(point.X - selectedDistanceKm))
+                        .Cast<OxyPlot.DataPoint?>()
+                        .FirstOrDefault();
+                    if (elevationPoint.HasValue)
+                    {
+                        _selectionImage.X = new OxyPlot.PlotLength(selectedDistanceKm, OxyPlot.PlotLengthUnit.Data);
+                        _selectionImage.Y = new OxyPlot.PlotLength(elevationPoint.Value.Y, OxyPlot.PlotLengthUnit.Data);
+                    }
+                }
                 _elevationPlotModel.InvalidatePlot(false);
             }
 
@@ -345,12 +382,13 @@ namespace hajk.Fragments
 
             var (x, y) = SphericalMercator.FromLonLat(selected.Longitude, selected.Latitude);
             var feature = new PointFeature(new MPoint(x, y));
-            feature.Styles.Add(new Mapsui.Styles.SymbolStyle
+            feature.Styles.Add(new Mapsui.Styles.ImageStyle
             {
-                SymbolType = Mapsui.Styles.SymbolType.Ellipse,
-                SymbolScale = 0.8,
-                Fill = new Mapsui.Styles.Brush { Color = Mapsui.Styles.Color.Red },
-                Outline = new Mapsui.Styles.Pen { Color = Mapsui.Styles.Color.White, Width = 1 },
+                Image = "embedded://hajk.Images.Dog.png",
+                SymbolScale = 1.0f,
+                RotateWithMap = false,
+                Offset = new Offset(0, 0),
+                MinVisible = 0.0f,
             });
             if (_selectionLayer == null)
             {
@@ -478,6 +516,7 @@ namespace hajk.Fragments
             }
             _selectionLayer = null;
             _selectionLine = null;
+            _selectionImage = null;
             _elevationPlotModel = null;
             _profilePoints = Array.Empty<hajk.GPX.Helpers.ElevationProfilePoint>();
             _map?.Dispose();
