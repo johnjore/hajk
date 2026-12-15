@@ -89,7 +89,7 @@ namespace hajk.Fragments
 
                 var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsedGpx.Bounds;
                 const double worldSize = 40075016.68557849;
-                const double maximumLatitude = Math.Min(
+                double maximumLatitude = Math.Min(
                     points.Max(point => Math.Abs(point.Latitude)), 85.05112878);
                 double latitudeCosine = Math.Cos(maximumLatitude * Math.PI / 180);
                 double projectedCorridorRadius = DetailMapCorridorRadiusMeters / Math.Max(latitudeCosine, 0.08);
