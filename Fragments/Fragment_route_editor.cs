@@ -7,7 +7,6 @@ using hajk.Models;
 using Mapsui;
 using Mapsui.Extensions;
 using Mapsui.Layers;
-using Mapsui.Layers;
 using Mapsui.Projections;
 using Mapsui.Tiling.Layers;
 using Mapsui.UI.Android;
@@ -95,7 +94,7 @@ namespace hajk.Fragments
                     }
                 };
 
-                view.FindViewById<Button>(Resource.Id.buttonCancelRouteEdit)!.Click += (_, _) => ParentFragmentManager.PopBackStack();
+                view.FindViewById<Android.Widget.Button>(Resource.Id.buttonCancelRouteEdit)!.Click += (_, _) => ParentFragmentManager.PopBackStack();
                 view.FindViewById<Button>(Resource.Id.buttonSaveRouteEdit)!.Click += async (_, _) =>
                 {
                     try
