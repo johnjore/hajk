@@ -355,7 +355,7 @@ namespace hajk.Fragments
             });
             if (_selectionLayer == null)
             {
-                _selectionLayer = new MemoryLayer { Name = "route-editor-selection", Enabled = true };
+                _selectionLayer = new MemoryLayer { Name = "route-editor-selection", Enabled = true, Style = null };
                 _map.Layers.Add(_selectionLayer);
             }
             _selectionLayer.Features = new List<IFeature> { feature };
