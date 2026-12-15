@@ -345,16 +345,17 @@ namespace hajk.Fragments
 
             var (x, y) = SphericalMercator.FromLonLat(selected.Longitude, selected.Latitude);
             var feature = new PointFeature(new MPoint(x, y));
-            feature.Styles.Add(new Mapsui.Styles.SymbolStyle
+            feature.Styles.Add(new Mapsui.Styles.ImageStyle
             {
-                SymbolType = Mapsui.Styles.SymbolType.Ellipse,
-                SymbolScale = 0.8,
-                Fill = new Mapsui.Styles.Brush { Color = Mapsui.Styles.Color.Red },
-                Outline = new Mapsui.Styles.Pen { Color = Mapsui.Styles.Color.White, Width = 1 },
+                Image = "embedded://hajk.Images.Dog.png",
+                SymbolScale = 1.0f,
+                RotateWithMap = false,
+                Offset = new Mapsui.Styles.Offset(0, 0),
+                MinVisible = 0.0f,
             });
             if (_selectionLayer == null)
             {
-                _selectionLayer = new MemoryLayer { Name = "route-editor-selection", Enabled = true };
+                _selectionLayer = new MemoryLayer { Name = "route-editor-selection", Enabled = true, Style = null };
                 _map.Layers.Add(_selectionLayer);
             }
             _selectionLayer.Features = new List<IFeature> { feature };
