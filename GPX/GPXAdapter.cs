@@ -331,12 +331,14 @@ namespace hajk.Adapter
 
         private static int MapHeight(GPXViewHolder vh)
         {
-            if (vh.TrackRouteMap?.Height > 0)
+            if (vh.TrackRouteMap != null && vh.TrackRouteMap.Height > 0)
             {
                 return vh.TrackRouteMap.Height;
             }
 
-            int width = vh.TrackRouteMap?.Width > 0 ? vh.TrackRouteMap.Width : vh.TrackRouteElevation?.Width ?? 0;
+            int width = vh.TrackRouteMap != null && vh.TrackRouteMap.Width > 0
+                ? vh.TrackRouteMap.Width
+                : vh.TrackRouteElevation?.Width ?? 0;
             return DisplayMapItems.ThumbnailHeightForWidth(width);
         }
 
