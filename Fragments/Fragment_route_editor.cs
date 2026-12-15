@@ -7,11 +7,14 @@ using hajk.Models;
 using Mapsui;
 using Mapsui.Extensions;
 using Mapsui.Layers;
+using Mapsui.Manipulations;
+using Mapsui.Nts;
 using Mapsui.Projections;
 using Mapsui.Tiling.Layers;
 using Mapsui.UI.Android;
 using SharpGPX;
 using SharpGPX.GPX1_1;
+using OxyPlot.Series;
 
 namespace hajk.Fragments
 {
@@ -32,6 +35,11 @@ namespace hajk.Fragments
         private GpxClass? _gpx;
         private Mapsui.Map? _map;
         private float _northRotation;
+        private IReadOnlyList<hajk.GPX.Helpers.ElevationProfilePoint> _profilePoints = Array.Empty<hajk.GPX.Helpers.ElevationProfilePoint>();
+        private LineSeries? _selectionLine;
+        private OxyPlot.PlotModel? _elevationPlotModel;
+        private MemoryLayer? _selectionLayer;
+        private MapControl? _editorMapControl;
 
         public static Fragment_route_editor Create(int routeId)
         {
@@ -106,10 +114,21 @@ namespace hajk.Fragments
                 var elevationPlot = view.FindViewById<OxyPlot.Xamarin.Android.PlotView>(Resource.Id.editRouteElevationPlot);
                 if (elevationPlot != null)
                 {
-                    OxyPlot.PlotModel? elevationModel = await Task.Run(() => hajk.GPX.Helpers.CreatePlotModel(_gpx));
+                    OxyPlot.PlotModel? elevationModel = await Task.Run(() => hajk.GPX.Helpers.CreatePlotModel(_gpx, out _profilePoints));
                     if (elevationModel != null)
                     {
+                        _elevationPlotModel = elevationModel;
+                        _selectionLine = new LineSeries
+                        {
+                            Color = OxyPlot.OxyColor.FromArgb(255, 220, 40, 40),
+                            StrokeThickness = 2,
+                            LineStyle = OxyPlot.LineStyle.Solid,
+                        };
+                        elevationModel.Series.Add(_selectionLine);
                         elevationPlot.Model = elevationModel;
+                        elevationPlot.Controller = new ElevationPlotController(
+                            elevationPlot,
+                            touchX => SelectFromElevationPlot(elevationPlot, touchX));
                     }
                     else
                     {
@@ -118,6 +137,10 @@ namespace hajk.Fragments
                 }
 
                 SetupMap(view, RouteTrackColors.Values[color.SelectedItemPosition]);
+                if (_profilePoints.Count > 0)
+                {
+                    SetSelectedDistance(_profilePoints[0].DistanceKm);
+                }
                 color.ItemSelected += (_, args) =>
                 {
                     if (args.Position >= 0 && args.Position < RouteTrackColors.Values.Length)
@@ -206,6 +229,8 @@ namespace hajk.Fragments
 
             SetupRouteLayer(color);
             control.Map = _map;
+            _editorMapControl = control;
+            control.Info += OnEditorMapInfo;
 
             //The map is inside a ScrollView. Keep vertical drags on the map so Mapsui can pan it.
             control.Touch += (_, args) =>
@@ -221,6 +246,117 @@ namespace hajk.Fragments
                 var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
                 control.Post(() => _map?.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit));
             }
+        }
+
+        private void OnEditorMapInfo(object? sender, MapInfoEventArgs args)
+        {
+            if (args.GestureType != GestureType.SingleTap || _profilePoints.Count == 0)
+            {
+                return;
+            }
+
+            (double longitude, double latitude) = SphericalMercator.ToLonLat(args.WorldPosition.X, args.WorldPosition.Y);
+            var handler = new GPXUtils.PositionHandler();
+            var tapped = new GPXUtils.Position(latitude, longitude, 0, false, null);
+            var nearest = _profilePoints.OrderBy(point => handler.CalculateDistance(tapped,
+                new GPXUtils.Position(point.Latitude, point.Longitude, 0, false, null), GPXUtils.DistanceType.Meters)).First();
+            SetSelectedDistance(nearest.DistanceKm);
+        }
+
+        private void SelectFromElevationPlot(OxyPlot.Xamarin.Android.PlotView plotView, float touchX)
+        {
+            if (plotView.Model == null || _profilePoints.Count == 0)
+            {
+                return;
+            }
+
+            OxyPlot.Axes.Axis? distanceAxis = plotView.Model.Axes.FirstOrDefault(axis => axis.Position == OxyPlot.Axes.AxisPosition.Bottom);
+            OxyPlot.OxyRect area = plotView.Model.PlotArea;
+            if (distanceAxis == null || area.Width <= 0 || touchX < area.Left || touchX > area.Right)
+            {
+                return;
+            }
+
+            double distanceKm = distanceAxis.InverseTransform(touchX);
+            SetSelectedDistance(distanceKm);
+        }
+
+        private sealed class ElevationPlotController : OxyPlot.PlotController
+        {
+            private readonly OxyPlot.Xamarin.Android.PlotView _plotView;
+            private readonly Action<float> _onTouch;
+
+            public ElevationPlotController(
+                OxyPlot.Xamarin.Android.PlotView plotView,
+                Action<float> onTouch)
+            {
+                _plotView = plotView;
+                _onTouch = onTouch;
+            }
+
+            public override bool HandleTouchStarted(OxyPlot.IView view, OxyPlot.OxyTouchEventArgs args)
+            {
+                _plotView.Parent?.RequestDisallowInterceptTouchEvent(true);
+                _onTouch((float)args.Position.X);
+                return true;
+            }
+
+            public override bool HandleTouchDelta(OxyPlot.IView view, OxyPlot.OxyTouchEventArgs args)
+            {
+                _onTouch((float)args.Position.X);
+                return true;
+            }
+
+            public override bool HandleTouchCompleted(OxyPlot.IView view, OxyPlot.OxyTouchEventArgs args)
+            {
+                _plotView.Parent?.RequestDisallowInterceptTouchEvent(false);
+                return true;
+            }
+        }
+
+        private void SetSelectedDistance(double distanceKm)
+        {
+            if (_profilePoints.Count == 0)
+            {
+                return;
+            }
+
+            double selectedDistanceKm = Math.Clamp(distanceKm, _profilePoints[0].DistanceKm, _profilePoints[^1].DistanceKm);
+            var selected = _profilePoints.OrderBy(point => Math.Abs(point.DistanceKm - selectedDistanceKm)).First();
+
+            if (_selectionLine != null && _elevationPlotModel != null)
+            {
+                OxyPlot.Axes.Axis? yAxis = _elevationPlotModel.Axes.FirstOrDefault(axis => axis.Position == OxyPlot.Axes.AxisPosition.Left);
+                _selectionLine.Points.Clear();
+                if (yAxis != null)
+                {
+                    _selectionLine.Points.Add(new OxyPlot.DataPoint(selectedDistanceKm, yAxis.ActualMinimum));
+                    _selectionLine.Points.Add(new OxyPlot.DataPoint(selectedDistanceKm, yAxis.ActualMaximum));
+                }
+                _elevationPlotModel.InvalidatePlot(false);
+            }
+
+            if (_map == null)
+            {
+                return;
+            }
+
+            var (x, y) = SphericalMercator.FromLonLat(selected.Longitude, selected.Latitude);
+            var feature = new PointFeature(new MPoint(x, y));
+            feature.Styles.Add(new Mapsui.Styles.SymbolStyle
+            {
+                SymbolType = Mapsui.Styles.SymbolType.Ellipse,
+                SymbolScale = 0.8,
+                Fill = new Mapsui.Styles.Brush { Color = Mapsui.Styles.Color.Red },
+                Outline = new Mapsui.Styles.Pen { Color = Mapsui.Styles.Color.White, Width = 1 },
+            });
+            if (_selectionLayer == null)
+            {
+                _selectionLayer = new MemoryLayer { Name = "route-editor-selection", Enabled = true };
+                _map.Layers.Add(_selectionLayer);
+            }
+            _selectionLayer.Features = new List<IFeature> { feature };
+            _selectionLayer.DataHasChanged();
         }
 
         private void SetupNorthIndicator(Android.Views.View view, Mapsui.Map map)
@@ -333,6 +469,15 @@ namespace hajk.Fragments
 
         public override void OnDestroyView()
         {
+            if (_editorMapControl != null)
+            {
+                _editorMapControl.Info -= OnEditorMapInfo;
+                _editorMapControl = null;
+            }
+            _selectionLayer = null;
+            _selectionLine = null;
+            _elevationPlotModel = null;
+            _profilePoints = Array.Empty<hajk.GPX.Helpers.ElevationProfilePoint>();
             _map?.Dispose();
             _map = null;
             Fragment_map.SetMainNorthIndicatorVisible(true);
