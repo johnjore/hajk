@@ -7,6 +7,7 @@ using hajk.Models;
 using Mapsui;
 using Mapsui.Extensions;
 using Mapsui.Layers;
+using Mapsui.Layers;
 using Mapsui.Projections;
 using Mapsui.Tiling.Layers;
 using Mapsui.UI.Android;
@@ -181,7 +182,7 @@ namespace hajk.Fragments
                     return;
                 }
 
-                var mapStatus = await Task.Run(() => DownloadRasterImageMap.GetTileStatus(_gpx));
+                var mapStatus = await Task.Run(() => DownloadRasterImageMap.GetTileStatus(_gpx, _routeTrack!.Id));
                 var elevationStatus = await Task.Run(() => Elevation.GetTileStatus(_gpx));
 
                 view.FindViewById<TextView>(Resource.Id.editRouteMapTiles)!.Text =
