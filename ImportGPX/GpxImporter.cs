@@ -519,7 +519,7 @@ namespace hajk
             if (await import())
             {
                 Log.Information("GpxImporter - Done importing '{Name}'", name);
-                ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.import_gpxed_item), name));
+                ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.imported_item), name));
             }
             else
             {

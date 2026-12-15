@@ -33,7 +33,7 @@ namespace hajk
 
         internal const string MbTilesFileExtension = ".mbtiles";
         private const string TileFormat = "png";
-        private const string UserAgentSuffix = " in Mapsui (hajk)";
+        private const string UserAgentSuffix = " in Mapsui (walkabout)";
         private const string ApplicationIdPragma = "PRAGMA application_id=0x4d504258;";
 
         #region Helpers shared with MBTiles.cs and DownloadRasterImageMap.cs
