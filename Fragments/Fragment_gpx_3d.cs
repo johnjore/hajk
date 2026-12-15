@@ -22,7 +22,7 @@ namespace hajk.Fragments
         private const double CoarseTerrainSpacing = 1_000;
         private const double FineTerrainPadding = 500;
         private const double TerrainPaddingMeters = 3_500;
-        private const int MaxFineTerrainIntervals = 48;
+        private const int MaxFineTerrainIntervals = 200;
         private const int MaxCoarseTerrainIntervals = 12;
         private Android.Webkit.WebView? _webView;
 
@@ -183,6 +183,9 @@ namespace hajk.Fragments
                     var renderedRouteSegments = routeGeometry.Segments;
                     int renderedRoutePoints = routeGeometry.PointCount;
                     Serilog.Log.Information(
+                        "Fragment_gpx_3d - Terrain sample grid is {GridWidth} x {GridHeight} ({SampleCount} samples)",
+                        xCoordinates.Length, zCoordinates.Length, (long)xCoordinates.Length * zCoordinates.Length);
+                    Serilog.Log.Information(
                         "Fragment_gpx_3d - Prepared {SegmentCount} GPX segments and {PointCount} points; {GpxElevationCount} GPX elevations, {TerrainElevationCount} terrain fallbacks, {InterpolatedElevationCount} interpolated elevations, {TerrainSurfaceCorrectionCount} terrain-surface corrections",
                         renderedRouteSegments.Count, renderedRoutePoints,
                         routeGeometry.GpxElevationCount,
@@ -215,8 +218,7 @@ namespace hajk.Fragments
                         return result;
                     });
 
-                    var mapTiles = await Task.Run(() => LoadMapTiles(minX, minY, maxX, maxY));
-                    var detailMapTiles = await Task.Run(() => LoadHighResolutionMapTiles(routeSegments));
+                    var corridorMapTiles = await Task.Run(() => LoadCorridorMapTiles(routeSegments));
                     var data = new
                     {
                         gridWidth = xCoordinates.Length,
@@ -234,8 +236,10 @@ namespace hajk.Fragments
                         routeSegments = renderedRouteSegments,
                         routePointCount = renderedRoutePoints,
                         pois = poiPoints,
-                        map = mapTiles,
-                        detailMap = detailMapTiles,
+                        detailMap = corridorMapTiles,
+                        viewExtent = Math.Max(
+                            routeMaxX - routeMinX + 2 * DetailMapCorridorRadiusMeters,
+                            routeMaxY - routeMinY + 2 * DetailMapCorridorRadiusMeters),
                         color = record.LineColor ?? (record.GPXType == GPXType.Route ? "Blue" : "Red"),
                         name = record.Name ?? string.Empty
                     };
@@ -686,19 +690,17 @@ namespace hajk.Fragments
         }
 
 
-        private const int DetailMapZoom = 16;
-        private const int OuterDetailMapZoom = 15;
+        private const int DetailMapZoom = 14;
         private const int DetailAtlasColumns = 4;
         private const int DetailTilesPerAtlas = DetailAtlasColumns * DetailAtlasColumns;
-        private const double DetailMapCorridorRadiusMeters = 1000;
-        private const double OuterDetailMapCorridorRadiusMeters = 2000;
+        private const double DetailMapCorridorRadiusMeters = 3000;
 
         /// <summary>
-        /// Loads cached zoom-16 tiles within 1 km and zoom-15 tiles within 2 km of every
-        /// GPX segment. The renderer clips the zoom-15 surface wherever zoom-16 tiles exist,
-        /// so the two detail levels occupy one non-overlapping terrain surface.
+        /// Loads only cached zoom-14 tiles whose tile rectangles are within 3 km of a
+        /// continuous GPX segment. The resulting tile set forms a narrow corridor rather
+        /// than a rectangular area around the GPX bounds.
         /// </summary>
-        private static object? LoadHighResolutionMapTiles(
+        private static object? LoadCorridorMapTiles(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments)
         {
             string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder,
@@ -716,12 +718,10 @@ namespace hajk.Fragments
                 var availableTiles = new List<(int Zoom, int X, int Y, byte[] Data)>();
                 const int QueryBatchSize = 350;
 
-                // The fine level is restricted to the inner corridor. The coarser level
-                // covers the wider corridor and is clipped against the fine level in WebGL.
+                // All rendered map tiles use one zoom level and one ground-distance corridor.
                 foreach (var level in new[]
                 {
-                    (Zoom: DetailMapZoom, RadiusMeters: DetailMapCorridorRadiusMeters),
-                    (Zoom: OuterDetailMapZoom, RadiusMeters: OuterDetailMapCorridorRadiusMeters)
+                    (Zoom: DetailMapZoom, RadiusMeters: DetailMapCorridorRadiusMeters)
                 })
                 {
                     int tileCount = 1 << level.Zoom;
@@ -839,11 +839,11 @@ namespace hajk.Fragments
                     src = "data:image/png;base64," + Convert.ToBase64String(tile.Data)
                 }).ToList();
 
+                long tileDataBytes = orderedTiles.Sum(tile => (long)tile.Data.Length);
                 Serilog.Log.Information(
-                    "Fragment_gpx_3d - Prepared {Zoom16TileCount} zoom-16 and {Zoom15TileCount} zoom-15 corridor tiles across {AtlasCount} atlases",
-                    orderedTiles.Count(tile => tile.Zoom == DetailMapZoom),
-                    orderedTiles.Count(tile => tile.Zoom == OuterDetailMapZoom),
-                    (tiles.Count + DetailTilesPerAtlas - 1) / DetailTilesPerAtlas);
+                    "Fragment_gpx_3d - Prepared {TileCount} cached zoom-{Zoom} corridor tiles within {Radius} m across {AtlasCount} atlases ({TileDataBytes} compressed bytes)",
+                    tiles.Count, DetailMapZoom, DetailMapCorridorRadiusMeters,
+                    (tiles.Count + DetailTilesPerAtlas - 1) / DetailTilesPerAtlas, tileDataBytes);
 
                 return new
                 {
@@ -934,103 +934,6 @@ namespace hajk.Fragments
             double offsetX = x - nearestX;
             double offsetY = y - nearestY;
             return offsetX * offsetX + offsetY * offsetY;
-        }
-
-        /// <summary>Loads already-cached raster map tiles for the expanded terrain bounds. This method never downloads tiles.</summary>
-        private static object? LoadMapTiles(double minX, double minY, double maxX, double maxY)
-        {
-            string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder,
-                TileCache.GetBrowseSourceName() + TileCache.MbTilesFileExtension);
-            if (!File.Exists(databasePath))
-            {
-                return null;
-            }
-
-            SQLiteConnection? connection = null;
-            try
-            {
-                connection = new SQLiteConnection(databasePath, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
-                const double worldSize = 40075016.68557849;
-                int desiredZoom = Math.Max(0, Fragment_Preferences.MaxZoom - 3);
-                const int MaxMapTilesInTextureAtlas = 64;
-                const int MaxMapTilesPerAtlasSide = 16;
-
-                List<MapTile> rows = new();
-                int selectedZoom = -1;
-                int minTileX = 0, maxTileX = 0, minTileY = 0, maxTileY = 0;
-                for (int zoom = desiredZoom; zoom >= 0; zoom--)
-                {
-                    int count = 1 << zoom;
-                    minTileX = Math.Clamp((int)Math.Floor((minX / worldSize + 0.5) * count), 0, count - 1);
-                    maxTileX = Math.Clamp((int)Math.Floor((maxX / worldSize + 0.5) * count), 0, count - 1);
-                    minTileY = Math.Clamp((int)Math.Floor((0.5 - maxY / worldSize) * count), 0, count - 1);
-                    maxTileY = Math.Clamp((int)Math.Floor((0.5 - minY / worldSize) * count), 0, count - 1);
-                    int minTmsRow = count - maxTileY - 1;
-                    int maxTmsRow = count - minTileY - 1;
-
-                    int tileWidth = maxTileX - minTileX + 1;
-                    int tileHeight = maxTileY - minTileY + 1;
-                    long tileCountInBounds = (long)tileWidth * tileHeight;
-                    if (tileCountInBounds > MaxMapTilesInTextureAtlas ||
-                        tileWidth > MaxMapTilesPerAtlasSide || tileHeight > MaxMapTilesPerAtlasSide)
-                    {
-                        continue;
-                    }
-
-                    lock (connection)
-                    {
-                        rows = connection.Query<MapTile>(
-                            "SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles WHERE zoom_level = ? AND tile_column BETWEEN ? AND ? AND tile_row BETWEEN ? AND ?",
-                            zoom, minTileX, maxTileX, minTmsRow, maxTmsRow);
-                    }
-
-                    if (rows.Count > 0)
-                    {
-                        selectedZoom = zoom;
-                        break;
-                    }
-                }
-
-                if (selectedZoom < 0)
-                {
-                    return null;
-                }
-
-                int tileCount = 1 << selectedZoom;
-                var tiles = rows
-                    .Where(tile => tile.TileData is { Length: > 0 })
-                    .Select(tile => new
-                    {
-                        x = tile.TileColumn,
-                        y = tileCount - tile.TileRow - 1,
-                        src = "data:image/png;base64," + Convert.ToBase64String(tile.TileData!)
-                    })
-                    .ToList();
-
-                if (tiles.Count == 0)
-                {
-                    return null;
-                }
-
-                return new
-                {
-                    zoom = selectedZoom,
-                    minTileX,
-                    minTileY,
-                    width = maxTileX - minTileX + 1,
-                    height = maxTileY - minTileY + 1,
-                    tiles
-                };
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Warning(ex, "Fragment_gpx_3d - Unable to read cached MBTiles imagery");
-                return null;
-            }
-            finally
-            {
-                connection?.Dispose();
-            }
         }
 
         private sealed class WebViewClientWithProgress : WebViewClient
@@ -1127,7 +1030,7 @@ function initializeViewer(){
  const minHeight=validHeights.length?Math.min.apply(null,validHeights):0;
  const maxHeight=validHeights.length?Math.max.apply(null,validHeights):1;
  const baseHeight=Number.isFinite(data.baseElevation)?data.baseElevation:(minHeight+maxHeight)/2;
- const extent=Math.max(data.maxX-data.minX,data.maxY-data.minY,1);
+ const extent=Math.max(data.viewExtent||Math.max(data.maxX-data.minX,data.maxY-data.minY),1);
  let viewScale=1,depthRange=Math.max(extent*2,Math.abs(maxHeight-minHeight)*3,1000);
  statusElement.textContent=(data.name?data.name+' · ':'')+data.routePointCount+' GPX points · '+data.routeSegments.length+' segments';
 
@@ -1174,21 +1077,6 @@ function initializeViewer(){
   'uniform vec2 uViewport;uniform vec2 uPan;uniform float uYaw;uniform float uPitch;'+
   'uniform float uScale;uniform float uZoom;uniform float uBaseHeight;'+
   'uniform float uVerticalScale;uniform float uDepthRange;';
- const terrainProgram=createProgram(
-  'attribute vec3 aPosition;attribute vec2 aUv;attribute vec3 aNormal;'+commonUniformDeclarations+
-  'varying vec2 vUv;varying float vElevation;varying float vLight;'+projectionFunction+
-  'void main(){gl_Position=projectPoint(aPosition);vUv=aUv;vElevation=aPosition.y;'+
-  'vec3 n=normalize(aNormal);vLight=0.72+0.28*max(dot(n,normalize(vec3(-0.35,0.85,0.4))),0.0);}',
-  'precision mediump float;uniform sampler2D uMap;uniform float uMapReady;'+
-  'uniform float uMinHeight;uniform float uMaxHeight;varying vec2 vUv;varying float vElevation;varying float vLight;'+
-  'void main(){float t=clamp((vElevation-uMinHeight)/max(1.0,uMaxHeight-uMinHeight),0.0,1.0);'+
-  'vec3 low=vec3(0.27,0.43,0.25);vec3 middle=vec3(0.54,0.62,0.35);vec3 high=vec3(0.69,0.66,0.55);'+
-  'vec3 heightColor=t<0.58?mix(low,middle,t/0.58):mix(middle,high,(t-0.58)/0.42);'+
-  'vec4 mapColor=texture2D(uMap,vUv);vec3 color=mix(heightColor,mapColor.rgb,uMapReady*mapColor.a*0.84);'+
-  'gl_FragColor=vec4(color*vLight,1.0);}',
-  ['aPosition','aUv','aNormal'],
-  cameraUniforms.concat(['uMap','uMapReady','uMinHeight','uMaxHeight'])
- );
  const detailProgram=createProgram(
   'attribute vec3 aPosition;attribute vec2 aUv;attribute vec3 aNormal;'+commonUniformDeclarations+
   'varying vec2 vUv;varying float vLight;'+projectionFunction+
@@ -1265,9 +1153,7 @@ function initializeViewer(){
  function buildTerrain(){
   const count=gridWidth*gridHeight;
   const positions=new Float32Array(count*3);
-  const uvs=new Float32Array(count*2);
-  const indices=[];
-  const map=data.map;
+  const normals=new Float32Array(count*3);
   for(let row=0;row<gridHeight;row++){
    for(let column=0;column<gridWidth;column++){
     const index=row*gridWidth+column;
@@ -1275,54 +1161,39 @@ function initializeViewer(){
     positions[index*3]=data.xCoordinates[column];
     positions[index*3+1]=Number.isFinite(height)?height:baseHeight;
     positions[index*3+2]=data.zCoordinates[row];
-    if(map){
-     const absoluteX=data.xCoordinates[column]+data.originX;
-     const absoluteY=data.zCoordinates[row]+data.originY;
-     const tileCount=1<<map.zoom;
-     const tileX=(absoluteX/worldSize+0.5)*tileCount-map.minTileX;
-     const tileY=(0.5-absoluteY/worldSize)*tileCount-map.minTileY;
-     uvs[index*2]=tileX/Math.max(1,map.width);
-     uvs[index*2+1]=tileY/Math.max(1,map.height);
-    }
    }
   }
-  for(let row=0;row<gridHeight-1;row++){
-   for(let column=0;column<gridWidth-1;column++){
-    const a=row*gridWidth+column,b=a+1,d=(row+1)*gridWidth+column+1,e=d-1;
-    if(Number.isFinite(data.heights[a])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[b]))indices.push(a,e,b);
-    if(Number.isFinite(data.heights[b])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[d]))indices.push(b,e,d);
-   }
-  }
-  const normals=new Float32Array(count*3);
-  for(let i=0;i<indices.length;i+=3){
-   const ia=indices[i],ib=indices[i+1],ic=indices[i+2];
+  const addFaceNormal=(ia,ib,ic)=>{
    const ax=positions[ia*3],ay=positions[ia*3+1],az=positions[ia*3+2];
    const bx=positions[ib*3],by=positions[ib*3+1],bz=positions[ib*3+2];
    const cx=positions[ic*3],cy=positions[ic*3+1],cz=positions[ic*3+2];
    const ux=bx-ax,uy=by-ay,uz=bz-az,vx=cx-ax,vy=cy-ay,vz=cz-az;
    let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
    if(ny<0){nx=-nx;ny=-ny;nz=-nz;}
-   for(const index of [ia,ib,ic]){normals[index*3]+=nx;normals[index*3+1]+=ny;normals[index*3+2]+=nz;}
+   for(const index of [ia,ib,ic]){
+    normals[index*3]+=nx;
+    normals[index*3+1]+=ny;
+    normals[index*3+2]+=nz;
+   }
+  };
+  for(let row=0;row<gridHeight-1;row++){
+   for(let column=0;column<gridWidth-1;column++){
+    const a=row*gridWidth+column,b=a+1,d=(row+1)*gridWidth+column+1,e=d-1;
+    if(Number.isFinite(data.heights[a])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[b]))
+     addFaceNormal(a,e,b);
+    if(Number.isFinite(data.heights[b])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[d]))
+     addFaceNormal(b,e,d);
+   }
   }
   for(let i=0;i<count;i++){
    const length=Math.hypot(normals[i*3],normals[i*3+1],normals[i*3+2]);
-   if(length>0){normals[i*3]/=length;normals[i*3+1]/=length;normals[i*3+2]/=length;}
-   else{normals[i*3]=0;normals[i*3+1]=1;normals[i*3+2]=0;}
+   if(length>0){
+    normals[i*3]/=length;normals[i*3+1]/=length;normals[i*3+2]/=length;
+   }else{
+    normals[i*3]=0;normals[i*3+1]=1;normals[i*3+2]=0;
+   }
   }
-  const indexArray=new Uint16Array(indices);
-  const indexBuffer=gl.createBuffer();
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indexArray,gl.STATIC_DRAW);
-  return {
-   positionBuffer:createArrayBuffer(positions),
-   uvBuffer:createArrayBuffer(uvs),
-   normalBuffer:createArrayBuffer(normals),
-   indexBuffer,
-   indexCount:indexArray.length,
-   positions,
-   normals,
-   indices:indexArray
-  };
+  return {positions,normals};
  }
  const terrain=buildTerrain();
 
@@ -1349,43 +1220,6 @@ function initializeViewer(){
   }
   return result;
  }
- function splitTerrainPolygon(polygon,axis,bound,keepGreater){
-  const inside=[],outside=[];
-  if(!polygon.length)return {inside,outside};
-  let previous=polygon[polygon.length-1];
-  let previousInside=keepGreater?previous[axis]>=bound-1e-8:previous[axis]<=bound+1e-8;
-  for(const current of polygon){
-   const currentInside=keepGreater?current[axis]>=bound-1e-8:current[axis]<=bound+1e-8;
-   if(currentInside!==previousInside){
-    const denominator=current[axis]-previous[axis];
-    if(Math.abs(denominator)>1e-12){
-     const crossing=interpolateTerrainVertex(previous,current,(bound-previous[axis])/denominator);
-     inside.push(crossing);
-     outside.push(crossing);
-    }
-   }
-   (currentInside?inside:outside).push(current);
-   previous=current;
-   previousInside=currentInside;
-  }
-  return {inside,outside};
- }
- function subtractTerrainRectangle(polygon,bounds){
-  let remaining=polygon;
-  const outside=[];
-  for(const [axis,bound,keepGreater] of [
-   [0,bounds.minX,true],[0,bounds.maxX,false],
-   [2,bounds.minZ,true],[2,bounds.maxZ,false]
-  ]){
-   const split=splitTerrainPolygon(remaining,axis,bound,keepGreater);
-   if(split.outside.length>=3)outside.push(split.outside);
-   remaining=split.inside;
-   if(remaining.length<3)break;
-  }
-  // The remaining polygon is inside the high-resolution tile and is deliberately
-  // omitted from the background surface.
-  return outside;
- }
  function terrainTileBounds(tile){
   const halfWorld=worldSize/2;
   const tileSize=worldSize/(1<<tile.zoom);
@@ -1397,119 +1231,7 @@ function initializeViewer(){
    size:tileSize
   };
  }
- function getDetailTileLevels(tiles){
-  const levels=new Map();
-  for(const tile of (tiles||[])){
-   if(tile.failed)continue;
-   let level=levels.get(tile.zoom);
-   if(!level){
-    const count=1<<tile.zoom;
-    level={zoom:tile.zoom,count,tileSize:worldSize/count,lookup:new Map()};
-    levels.set(tile.zoom,level);
-   }
-   level.lookup.set(tile.x+'/'+tile.y,tile);
-  }
-  return [...levels.values()].sort((a,b)=>a.zoom-b.zoom);
- }
- function getDetailTileRange(bounds,level){
-  const halfWorld=worldSize/2;
-  const minX=bounds.minX+data.originX,maxX=bounds.maxX+data.originX;
-  const minY=bounds.minZ+data.originY,maxY=bounds.maxZ+data.originY;
-  return {
-   minX:Math.max(0,Math.min(level.count-1,Math.floor((minX+halfWorld)/level.tileSize))),
-   maxX:Math.max(0,Math.min(level.count-1,Math.floor((maxX+halfWorld)/level.tileSize))),
-   minY:Math.max(0,Math.min(level.count-1,Math.floor((halfWorld-maxY)/level.tileSize))),
-   maxY:Math.max(0,Math.min(level.count-1,Math.floor((halfWorld-minY)/level.tileSize)))
-  };
- }
- function getTerrainPolygonBounds(polygon){
-  return {
-   minX:Math.min(...polygon.map(vertex=>vertex[0])),
-   maxX:Math.max(...polygon.map(vertex=>vertex[0])),
-   minZ:Math.min(...polygon.map(vertex=>vertex[2])),
-   maxZ:Math.max(...polygon.map(vertex=>vertex[2]))
-  };
- }
- function subtractDetailCoverage(pieces,sourceBounds,levels){
-  for(const level of levels){
-   const range=getDetailTileRange(sourceBounds,level);
-   for(let tileY=range.minY;tileY<=range.maxY&&pieces.length;tileY++){
-    for(let tileX=range.minX;tileX<=range.maxX&&pieces.length;tileX++){
-     const tile=level.lookup.get(tileX+'/'+tileY);
-     if(!tile)continue;
-     const bounds=terrainTileBounds(tile);
-     const nextPieces=[];
-     for(const polygon of pieces){
-      const polygonBounds=getTerrainPolygonBounds(polygon);
-      if(polygonBounds.maxX<=bounds.minX+1e-8||polygonBounds.minX>=bounds.maxX-1e-8||
-         polygonBounds.maxZ<=bounds.minZ+1e-8||polygonBounds.minZ>=bounds.maxZ-1e-8){
-       nextPieces.push(polygon);
-      }else{
-       nextPieces.push(...subtractTerrainRectangle(polygon,bounds));
-      }
-     }
-     pieces=nextPieces;
-    }
-   }
-  }
-  return pieces;
- }
- function buildBaseTerrainMesh(){
-  const positions=[],uvs=[],normals=[];
-  const map=data.map;
-  const detailTiles=data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[];
-  const detailLevels=getDetailTileLevels(detailTiles);
-
-  const sourcePositions=terrain.positions,sourceNormals=terrain.normals;
-  const readVertex=index=>{
-   const p=index*3;
-   return [sourcePositions[p],sourcePositions[p+1],sourcePositions[p+2],
-      sourceNormals[p],sourceNormals[p+1],sourceNormals[p+2]];
-  };
-  const addBaseVertex=vertex=>{
-   positions.push(vertex[0],vertex[1],vertex[2]);
-   if(map){
-    const absoluteX=vertex[0]+data.originX;
-    const absoluteY=vertex[2]+data.originY;
-    const baseTileCount=1<<map.zoom;
-    const tileX=(absoluteX/worldSize+0.5)*baseTileCount-map.minTileX;
-    const tileY=(0.5-absoluteY/worldSize)*baseTileCount-map.minTileY;
-    uvs.push(tileX/Math.max(1,map.width),tileY/Math.max(1,map.height));
-   }else{
-    uvs.push(0,0);
-   }
-   const normalLength=Math.hypot(vertex[3],vertex[4],vertex[5])||1;
-   normals.push(vertex[3]/normalLength,vertex[4]/normalLength,vertex[5]/normalLength);
-  };
-  const appendPolygon=polygon=>{
-   for(let i=1;i<polygon.length-1;i++){
-    addBaseVertex(polygon[0]);
-    addBaseVertex(polygon[i]);
-    addBaseVertex(polygon[i+1]);
-   }
-  };
-
-  for(let i=0;i<terrain.indices.length;i+=3){
-   const a=readVertex(terrain.indices[i]);
-   const b=readVertex(terrain.indices[i+1]);
-   const c=readVertex(terrain.indices[i+2]);
-   let pieces=[[a,b,c]];
-   const triangleBounds={
-    minX:Math.min(a[0],b[0],c[0]),maxX:Math.max(a[0],b[0],c[0]),
-    minZ:Math.min(a[2],b[2],c[2]),maxZ:Math.max(a[2],b[2],c[2])
-   };
-   pieces=subtractDetailCoverage(pieces,triangleBounds,detailLevels);
-   for(const polygon of pieces)appendPolygon(polygon);
-  }
-
-  return {
-   positionBuffer:createArrayBuffer(new Float32Array(positions)),
-   uvBuffer:createArrayBuffer(new Float32Array(uvs)),
-   normalBuffer:createArrayBuffer(new Float32Array(normals)),
-   vertexCount:positions.length/3
-  };
- }
- function appendDetailTriangle(vertices,tileBounds,atlasSlot,a,b,c,higherZoomLevels){
+ function appendDetailTriangle(vertices,tileBounds,atlasSlot,a,b,c){
   const positions=terrain.positions,normals=terrain.normals;
   const readVertex=index=>{
    const p=index*3;
@@ -1521,14 +1243,6 @@ function initializeViewer(){
   polygon=clipTerrainPolygon(polygon,2,tileBounds.minZ,true);
   polygon=clipTerrainPolygon(polygon,2,tileBounds.maxZ,false);
   if(polygon.length<3)return;
-
-  // Zoom-15 triangles are cut back wherever a zoom-16 tile exists. This gives
-  // the fine level priority and prevents two textured surfaces occupying one area.
-  let pieces=[polygon];
-  if(higherZoomLevels.length){
-   pieces=subtractDetailCoverage(pieces,getTerrainPolygonBounds(polygon),higherZoomLevels);
-  }
-
   const tilePixels=256,atlasColumns=data.detailMap.atlasColumns||4;
   const atlasSize=tilePixels*atlasColumns,gutter=1.5,usablePixels=tilePixels-2*gutter;
   const addVertex=vertex=>{
@@ -1540,49 +1254,47 @@ function initializeViewer(){
    vertices.push(vertex[0],vertex[1],vertex[2],u,v,
       vertex[3]/normalLength,vertex[4]/normalLength,vertex[5]/normalLength);
   };
-  for(const clippedPolygon of pieces){
-   for(let i=1;i<clippedPolygon.length-1;i++){
-    addVertex(clippedPolygon[0]);addVertex(clippedPolygon[i]);addVertex(clippedPolygon[i+1]);
-   }
+  for(let i=1;i<polygon.length-1;i++){
+   addVertex(polygon[0]);addVertex(polygon[i]);addVertex(polygon[i+1]);
   }
  }
  function buildDetailTerrainMeshes(){
-  if(!data.detailMap||!data.detailMap.tiles||!data.detailMap.tiles.length)return [];
+  const tiles=data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[];
+  if(!tiles.length){
+   statusElement.textContent+=' · no cached zoom-14 tiles in 3 km corridor';
+   return [];
+  }
   const atlasGroups=new Map();
-  const detailLevels=getDetailTileLevels(data.detailMap.tiles);
-
-  for(const tile of data.detailMap.tiles){
+  for(const tile of tiles){
    if(!atlasGroups.has(tile.atlasIndex))atlasGroups.set(tile.atlasIndex,[]);
    atlasGroups.get(tile.atlasIndex).push(tile);
   }
 
   const batches=[];
-  for(const [atlasIndex,tiles] of atlasGroups){
+  let atlasLoadQueue=Promise.resolve();
+  for(const [atlasIndex,atlasTiles] of atlasGroups){
    const vertices=[];
-   for(const tile of tiles){
+   for(const tile of atlasTiles){
     const bounds=terrainTileBounds(tile);
-    const higherZoomLevels=detailLevels.filter(level=>level.zoom>tile.zoom);
-
     for(let row=0;row<gridHeight-1;row++){
      const z0=data.zCoordinates[row],z1=data.zCoordinates[row+1];
      if(Math.max(z0,z1)<bounds.minZ||Math.min(z0,z1)>bounds.maxZ)continue;
      for(let column=0;column<gridWidth-1;column++){
       const x0=data.xCoordinates[column],x1=data.xCoordinates[column+1];
       if(x1<bounds.minX||x0>bounds.maxX)continue;
-
       const a=row*gridWidth+column,b=a+1;
       const d=(row+1)*gridWidth+column+1,e=d-1;
       if(Number.isFinite(data.heights[a])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[b]))
-       appendDetailTriangle(vertices,bounds,tile,a,e,b,higherZoomLevels);
+       appendDetailTriangle(vertices,bounds,tile,a,e,b);
       if(Number.isFinite(data.heights[b])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[d]))
-       appendDetailTriangle(vertices,bounds,tile,b,e,d,higherZoomLevels);
+       appendDetailTriangle(vertices,bounds,tile,b,e,d);
      }
     }
    }
-
    if(!vertices.length)continue;
-   const atlas=document.createElement('canvas');
+
    const atlasSize=256*(data.detailMap.atlasColumns||4);
+   const atlas=document.createElement('canvas');
    atlas.width=atlasSize;atlas.height=atlasSize;
    const context=atlas.getContext('2d');
    const texture=gl.createTexture();
@@ -1592,51 +1304,52 @@ function initializeViewer(){
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-
    const batch={
     index:atlasIndex,texture,buffer:createArrayBuffer(new Float32Array(vertices)),
     vertexCount:vertices.length/8,ready:false
    };
    batches.push(batch);
 
-   let pending=tiles.length;
-   const complete=()=>{
-    pending--;
-    if(pending===0){
-     gl.bindTexture(gl.TEXTURE_2D,texture);
-     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
-     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
-     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-     batch.ready=true;
-     if(detailTerrainMeshes.every(item=>item.ready)){
-      baseTerrainMesh=buildBaseTerrainMesh();
-      detailMapReady=true;
+   // Decode one atlas at a time and one tile at a time to limit peak image memory.
+   atlasLoadQueue=atlasLoadQueue.then(()=>new Promise(resolve=>{
+    let tileIndex=0;
+    const loadNextTile=()=>{
+     if(tileIndex>=atlasTiles.length){
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      batch.ready=true;
+      atlas.width=1;atlas.height=1;
+      scheduleDraw();
+      resolve();
+      return;
      }
-     scheduleDraw();
-    }
-   };
-   for(const tile of tiles){
-    const image=new Image();
-    image.onload=()=>{
-     context.drawImage(image,0,0,256,256,
-      tile.atlasColumn*256+1,tile.atlasRow*256+1,254,254);
-     complete();
+     const tile=atlasTiles[tileIndex++];
+     const image=new Image();
+     const releaseImage=()=>{
+      tile.src=null;
+      image.onload=null;image.onerror=null;image.src='';
+     };
+     image.onload=()=>{
+      context.drawImage(image,0,0,256,256,
+       tile.atlasColumn*256+1,tile.atlasRow*256+1,254,254);
+      releaseImage();loadNextTile();
+     };
+     image.onerror=()=>{
+      tile.failed=true;releaseImage();loadNextTile();
+     };
+     image.src=tile.src;
     };
-    image.onerror=()=>{tile.failed=true;complete();};
-    image.src=tile.src;
-   }
+    loadNextTile();
+   }));
   }
 
-  const tileCounts=new Map();
-  for(const tile of data.detailMap.tiles)tileCounts.set(tile.zoom,(tileCounts.get(tile.zoom)||0)+1);
-  statusElement.textContent+=' · '+[...tileCounts.entries()]
-   .sort((a,b)=>b[0]-a[0]).map(([zoom,count])=>'zoom-'+zoom+': '+count).join(', ')+' tiles';
+  statusElement.textContent+=' · zoom-14: '+tiles.length+' corridor tiles';
   return batches;
  }
  const detailTerrainMeshes=buildDetailTerrainMeshes();
- let baseTerrainMesh=detailTerrainMeshes.length===0?buildBaseTerrainMesh():null;
- let detailMapReady=detailTerrainMeshes.length===0;
 
  function buildRouteBuffers(){
   const totalPoints=data.routeSegments.reduce((total,segment)=>total+segment.coordinates.length/3,0);
@@ -1768,46 +1481,6 @@ function initializeViewer(){
  }
  const poiLabelPages=buildPoiLabelPages();
 
- let mapTexture=gl.createTexture(),mapReady=false;
- gl.bindTexture(gl.TEXTURE_2D,mapTexture);
- gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
- function loadMapTexture(){
-  if(!data.map||!data.map.tiles||!data.map.tiles.length)return;
-  const width=data.map.width*256,height=data.map.height*256;
-  const maxTextureSize=gl.getParameter(gl.MAX_TEXTURE_SIZE);
-  const maxTexturePixels=16*1024*1024;
-  if(width>maxTextureSize||height>maxTextureSize||width*height>maxTexturePixels){
-   statusElement.textContent+=' · map texture too large for this device';
-   return;
-  }
-  const atlas=document.createElement('canvas');atlas.width=width;atlas.height=height;
-  const atlasContext=atlas.getContext('2d');
-  let pending=data.map.tiles.length;
-  const complete=()=>{
-   pending--;
-   if(pending===0){
-    gl.bindTexture(gl.TEXTURE_2D,mapTexture);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    mapReady=true;
-    scheduleDraw();
-   }
-  };
-  for(const tile of data.map.tiles){
-   const image=new Image();
-   image.onload=()=>{atlasContext.drawImage(image,(tile.x-data.map.minTileX)*256,(tile.y-data.map.minTileY)*256,256,256);complete();};
-   image.onerror=complete;
-   image.src=tile.src;
-  }
- }
  function draw(){
   framePending=false;
   const w=canvas.width,h=canvas.height;
@@ -1818,44 +1491,20 @@ function initializeViewer(){
   viewScale=Math.min(w,h*0.95)/extent*0.92;
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
 
-  gl.useProgram(terrainProgram.program);setCamera(terrainProgram);
-  const ta=terrainProgram.attributes,tu=terrainProgram.uniforms;
+  // Only cached zoom-14 corridor tiles are rendered. No square background
+  // texture or separate zoom level is drawn beneath them.
+  gl.useProgram(detailProgram.program);setCamera(detailProgram);
+  const da=detailProgram.attributes,du=detailProgram.uniforms;
   const stride=8*4;
-  gl.uniform1f(tu.uMinHeight,minHeight);gl.uniform1f(tu.uMaxHeight,maxHeight);
-  gl.activeTexture(gl.TEXTURE0);
-  if(mapTexture)gl.bindTexture(gl.TEXTURE_2D,mapTexture);
-  gl.uniform1i(tu.uMap,0);gl.uniform1f(tu.uMapReady,mapReady?1:0);
-
-  if(!detailMapReady){
-   // Keep the complete background map visible while local detail images decode.
-   bindAttribute(terrain.positionBuffer,ta.aPosition,3,0,0);
-   bindAttribute(terrain.uvBuffer,ta.aUv,2,0,0);
-   bindAttribute(terrain.normalBuffer,ta.aNormal,3,0,0);
-   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,terrain.indexBuffer);
-   if(terrain.indexCount>0)gl.drawElements(gl.TRIANGLES,terrain.indexCount,gl.UNSIGNED_SHORT,0);
-  }else{
-   // One partitioned terrain surface: base-map triangles stop exactly at each
-   // available detail-tile boundaries; detailed triangles fill those regions.
-   bindAttribute(baseTerrainMesh.positionBuffer,ta.aPosition,3,0,0);
-   bindAttribute(baseTerrainMesh.uvBuffer,ta.aUv,2,0,0);
-   bindAttribute(baseTerrainMesh.normalBuffer,ta.aNormal,3,0,0);
-   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
-   if(baseTerrainMesh.vertexCount>0)gl.drawArrays(gl.TRIANGLES,0,baseTerrainMesh.vertexCount);
-
-   gl.useProgram(detailProgram.program);setCamera(detailProgram);
-   const da=detailProgram.attributes,du=detailProgram.uniforms;
-   gl.uniform1i(du.uDetailMap,0);
-   for(const batch of detailTerrainMeshes){
-    if(!batch.ready)continue;
-    bindAttribute(batch.buffer,da.aPosition,3,stride,0);
-    bindAttribute(batch.buffer,da.aUv,2,stride,3*4);
-    bindAttribute(batch.buffer,da.aNormal,3,stride,5*4);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D,batch.texture);
-    gl.drawArrays(gl.TRIANGLES,0,batch.vertexCount);
-   }
-   gl.useProgram(terrainProgram.program);
-   gl.depthMask(true);
+  gl.uniform1i(du.uDetailMap,0);
+  for(const batch of detailTerrainMeshes){
+   if(!batch.ready)continue;
+   bindAttribute(batch.buffer,da.aPosition,3,stride,0);
+   bindAttribute(batch.buffer,da.aUv,2,stride,3*4);
+   bindAttribute(batch.buffer,da.aNormal,3,stride,5*4);
+   gl.activeTexture(gl.TEXTURE0);
+   gl.bindTexture(gl.TEXTURE_2D,batch.texture);
+   gl.drawArrays(gl.TRIANGLES,0,batch.vertexCount);
   }
 
   if(poiPositions.length){
@@ -1968,7 +1617,7 @@ function initializeViewer(){
  canvas.addEventListener('dblclick',()=>{yaw=-0.35;pitch=0.82;zoom=1;panX=0;panY=0;scheduleDraw();});
  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();showFatal('The WebGL graphics context was lost. Close and reopen the 3D view.');});
  if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas);else window.addEventListener('resize',resize);
- loadMapTexture();
+ 
  resize();
  requestAnimationFrame(()=>{loadingElement.classList.add('hidden');scheduleDraw();});
 }
