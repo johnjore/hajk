@@ -189,9 +189,11 @@ namespace hajk.Fragments
                     });
                     var renderedRouteSegments = routeGeometry.Segments;
                     int renderedRoutePoints = routeGeometry.PointCount;
+                    int missingTerrainSamples = heights.Count(height => !float.IsFinite(height));
                     Serilog.Log.Information(
-                        "Fragment_gpx_3d - Terrain sample grid is {GridWidth} x {GridHeight} ({SampleCount} samples)",
-                        xCoordinates.Length, zCoordinates.Length, (long)xCoordinates.Length * zCoordinates.Length);
+                        "Fragment_gpx_3d - Terrain sample grid is {GridWidth} x {GridHeight} ({SampleCount} samples, {MissingSampleCount} missing)",
+                        xCoordinates.Length, zCoordinates.Length,
+                        (long)xCoordinates.Length * zCoordinates.Length, missingTerrainSamples);
                     Serilog.Log.Information(
                         "Fragment_gpx_3d - Prepared {SegmentCount} GPX segments and {PointCount} points; {GpxElevationCount} GPX elevations, {TerrainElevationCount} terrain fallbacks, {InterpolatedElevationCount} interpolated elevations, {TerrainSurfaceCorrectionCount} terrain-surface corrections",
                         renderedRouteSegments.Count, renderedRoutePoints,
@@ -1265,6 +1267,17 @@ function initializeViewer(){
    addVertex(polygon[0]);addVertex(polygon[i]);addVertex(polygon[i+1]);
   }
  }
+ function firstTerrainCoordinateIndex(values,target,descending,strict){
+  let low=0,high=values.length;
+  while(low<high){
+   const middle=(low+high)>>1,value=values[middle];
+   const matches=descending
+    ?(strict?value<target:value<=target)
+    :(strict?value>target:value>=target);
+   if(matches)high=middle;else low=middle+1;
+  }
+  return low;
+ }
  function buildDetailTerrainMeshes(){
   const tiles=data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[];
   if(!tiles.length){
@@ -1283,18 +1296,24 @@ function initializeViewer(){
    const vertices=[];
    for(const tile of atlasTiles){
     const bounds=terrainTileBounds(tile);
-    for(let row=0;row<gridHeight-1;row++){
-     const z0=data.zCoordinates[row],z1=data.zCoordinates[row+1];
-     if(Math.max(z0,z1)<bounds.minZ||Math.min(z0,z1)>bounds.maxZ)continue;
-     for(let column=0;column<gridWidth-1;column++){
-      const x0=data.xCoordinates[column],x1=data.xCoordinates[column+1];
-      if(x1<bounds.minX||x0>bounds.maxX)continue;
+
+    // Restrict work to terrain cells intersecting this tile. The previous implementation
+    // scanned the complete terrain grid for every tile, even though each tile covers only
+    // a small part of it.
+    const columnStart=Math.max(0,firstTerrainCoordinateIndex(data.xCoordinates,bounds.minX,false,false)-1);
+    const columnEnd=Math.min(gridWidth-1,firstTerrainCoordinateIndex(data.xCoordinates,bounds.maxX,false,true));
+    const rowStart=Math.max(0,firstTerrainCoordinateIndex(data.zCoordinates,bounds.maxZ,true,false)-1);
+    const rowEnd=Math.min(gridHeight-1,firstTerrainCoordinateIndex(data.zCoordinates,bounds.minZ,true,true));
+
+    for(let row=rowStart;row<rowEnd;row++){
+     for(let column=columnStart;column<columnEnd;column++){
       const a=row*gridWidth+column,b=a+1;
       const d=(row+1)*gridWidth+column+1,e=d-1;
-      if(Number.isFinite(data.heights[a])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[b]))
-       appendDetailTriangle(vertices,bounds,tile,a,e,b);
-      if(Number.isFinite(data.heights[b])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[d]))
-       appendDetailTriangle(vertices,bounds,tile,b,e,d);
+
+      // Missing elevation samples use buildTerrain()'s base-elevation fallback.
+      // They must not remove the corresponding map surface or make roads/streams vanish.
+      appendDetailTriangle(vertices,bounds,tile,a,e,b);
+      appendDetailTriangle(vertices,bounds,tile,b,e,d);
      }
     }
    }
