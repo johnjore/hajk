@@ -307,7 +307,12 @@ namespace hajk.Adapter
             }
 
             int width = vh.TrackRouteMap.Width > 0 ? vh.TrackRouteMap.Width : vh.TrackRouteElevation.Width;
-            int height = DisplayMapItems.ThumbnailHeightForWidth(width);
+            int imageWidth = vh.TrackRouteMap.Drawable?.IntrinsicWidth ?? 0;
+            int imageHeight = vh.TrackRouteMap.Drawable?.IntrinsicHeight ?? 0;
+            int height = width > 0 && imageWidth > 0 && imageHeight > 0
+                ? Math.Max(1, (int)Math.Round(width * (double)imageHeight / imageWidth))
+                : DisplayMapItems.ThumbnailHeightForWidth(width);
+
             SetViewHeight(vh.TrackRouteMap, height);
             SetViewHeight(vh.TrackRouteElevation, height);
         }
