@@ -1151,7 +1151,7 @@ namespace hajk.Fragments
         {
             public override bool OnConsoleMessage(ConsoleMessage? consoleMessage)
             {
-                if (consoleMessage?.Message == "HAJK_3D_ATLASES_READY")
+                if (consoleMessage?.Message() == "HAJK_3D_ATLASES_READY")
                 {
                     LogMemoryDiagnostics("all map atlas textures uploaded");
                     return true;
