@@ -96,6 +96,28 @@ namespace hajk
             }
         }
 
+        /// <summary>Counts the map tiles covering a GPX and how many are missing or stale.</summary>
+        internal static (int Total, int Missing) GetTileStatus(GpxClass gpx)
+        {
+            int total = 0;
+            int missing = 0;
+
+            for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
+            {
+                AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(zoom, gpx);
+                if (range == null)
+                {
+                    continue;
+                }
+
+                (int zoomTotal, int zoomMissing) = CountTiles(range, zoom);
+                total += zoomTotal;
+                missing += zoomMissing;
+            }
+
+            return (total, missing);
+        }
+
         /// <summary>Counts the tiles in the range, and how many of them are missing or stale in the tile cache.</summary>
         private static (int TotalTiles, int MissingTiles) CountTiles(AwesomeTiles.TileRange range, int zoom)
         {
