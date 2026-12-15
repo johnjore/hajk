@@ -29,11 +29,10 @@ namespace hajk.Data
                 Directory.CreateDirectory(Fragment_Preferences.LiveData);
                 _databasePath = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.RouteDB);
 
-                // Create/upgrade the schema synchronously so no thread has to block on an async call
+                // Create the schema synchronously so no thread has to block on an async call
                 using (var connection = new SQLiteConnection(_databasePath))
                 {
                     connection.CreateTable<GPXDataRouteTrack>();
-                    EnsureLineColorColumn(connection);
                     connection.CreateIndex(GpxTypeIndexName, nameof(GPXDataRouteTrack), nameof(GPXDataRouteTrack.GPXType));
                 }
 
@@ -47,7 +46,7 @@ namespace hajk.Data
         }
 
         /// <summary>
-        /// Replaces the database file with <paramref name="sourcePath"/>, then brings the schema and index up to date.
+        /// Replaces the route and track database with the supplied database file.
         /// </summary>
         /// <returns><c>true</c> if the database was replaced.</returns>
         public static async Task<bool> ReplaceDBAsync(string sourcePath)
@@ -64,42 +63,12 @@ namespace hajk.Data
                 await _database.CloseAsync();
                 File.Copy(sourcePath, _databasePath, overwrite: true);
 
-                // The replacement may come from an older version of the app
-                await _database.CreateTableAsync<GPXDataRouteTrack>();
-                await EnsureLineColorColumnAsync();
-                await _database.CreateIndexAsync(GpxTypeIndexName, nameof(GPXDataRouteTrack), nameof(GPXDataRouteTrack.GPXType));
-
                 return true;
             }
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "RouteDatabase - Failed to replace the route and track database file");
                 return false;
-            }
-        }
-
-        // SQLite-net CreateTable does not add columns to an existing table.
-        private static void EnsureLineColorColumn(SQLiteConnection connection)
-        {
-            try
-            {
-                connection.Execute($"ALTER TABLE {nameof(GPXDataRouteTrack)} ADD COLUMN {nameof(GPXDataRouteTrack.LineColor)} TEXT");
-            }
-            catch (SQLiteException ex) when (ex.Message.Contains("duplicate column name", StringComparison.OrdinalIgnoreCase))
-            {
-                // Already upgraded.
-            }
-        }
-
-        private static async Task EnsureLineColorColumnAsync()
-        {
-            try
-            {
-                await _database.ExecuteAsync($"ALTER TABLE {nameof(GPXDataRouteTrack)} ADD COLUMN {nameof(GPXDataRouteTrack.LineColor)} TEXT");
-            }
-            catch (SQLiteException ex) when (ex.Message.Contains("duplicate column name", StringComparison.OrdinalIgnoreCase))
-            {
-                // Already upgraded.
             }
         }
 
