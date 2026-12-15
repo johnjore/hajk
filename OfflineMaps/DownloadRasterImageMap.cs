@@ -97,7 +97,7 @@ namespace hajk
         }
 
         /// <summary>Counts the map tiles covering a GPX and how many are missing or stale.</summary>
-        internal static (int Total, int Missing) GetTileStatus(GpxClass gpx)
+        internal static (int Total, int Missing) GetTileStatus(GpxClass gpx, int id)
         {
             int total = 0;
             int missing = 0;
@@ -110,7 +110,18 @@ namespace hajk
                     continue;
                 }
 
-                (int zoomTotal, int zoomMissing) = CountTiles(range, zoom);
+                int zoomTotal = 0;
+                int zoomMissing = 0;
+                DateTime cutoff = GetFreshnessCutoffUtc();
+                foreach (AwesomeTiles.Tile tile in range)
+                {
+                    zoomTotal++;
+                    if (!MbTileCache.HasFreshTileReference(zoom, tile.X, OsmToTms(zoom, tile.Y), cutoff, id))
+                    {
+                        zoomMissing++;
+                    }
+                }
+
                 total += zoomTotal;
                 missing += zoomMissing;
             }
