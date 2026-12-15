@@ -94,10 +94,7 @@ namespace hajk.Adapter
                     vh.HasElevationPlot = false;
                 }
 
-                if (showElevation)
-                {
-                    vh.TrackRouteElevation.SetMinimumHeight(MapHeight(vh));
-                }
+                SetMapAndElevationHeight(vh);
 
                 //Stop loading for the route or track this holder showed before. Then load what is shown for this one:
                 //the other one is loaded when it is first shown
@@ -142,6 +139,7 @@ namespace hajk.Adapter
                 }
 
                 vh.TrackRouteMap?.SetImageBitmap(thumbnail);
+                SetMapAndElevationHeight(vh);
             }
             catch (OperationCanceledException)
             {
@@ -205,8 +203,9 @@ namespace hajk.Adapter
                     //Toggle between map and elevation profile
                     if (vh.TrackRouteMap != null && vh.TrackRouteElevation != null)
                     {
-                        //Reserve the height of the thumbnail, so the row does not grow and push the rows below it down when the thumbnail has loaded
-                        vh.TrackRouteMap.SetMinimumHeight(DisplayMapItems.ThumbnailViewportHeight);
+                        //Keep the map and elevation plot at the same aspect-preserving dimensions as the available row width.
+                        SetMapAndElevationHeight(vh);
+                        vh.ItemView.LayoutChange += (_, _) => SetMapAndElevationHeight(vh);
 
                         vh.TrackRouteMap.Click += (_, _) => ToggleMapElevationProfile(vh);
                         vh.TrackRouteElevation.Click += (_, _) => ToggleMapElevationProfile(vh);
@@ -299,10 +298,39 @@ namespace hajk.Adapter
             }
         }
 
-        //The height of the map, so the elevation plot takes the same space. A row that never showed the map has not measured it yet
+        //The map and elevation plot occupy identical bounds. The thumbnail aspect ratio determines their shared height.
+        private static void SetMapAndElevationHeight(GPXViewHolder vh)
+        {
+            if (vh.TrackRouteMap == null || vh.TrackRouteElevation == null)
+            {
+                return;
+            }
+
+            int width = vh.TrackRouteMap.Width > 0 ? vh.TrackRouteMap.Width : vh.TrackRouteElevation.Width;
+            int height = DisplayMapItems.ThumbnailHeightForWidth(width);
+            SetViewHeight(vh.TrackRouteMap, height);
+            SetViewHeight(vh.TrackRouteElevation, height);
+        }
+
+        private static void SetViewHeight(View view, int height)
+        {
+            ViewGroup.LayoutParams? layoutParams = view.LayoutParameters;
+            if (layoutParams != null && layoutParams.Height != height)
+            {
+                layoutParams.Height = height;
+                view.LayoutParameters = layoutParams;
+            }
+        }
+
         private static int MapHeight(GPXViewHolder vh)
         {
-            return vh.TrackRouteMap != null && vh.TrackRouteMap.Height > 0 ? vh.TrackRouteMap.Height : DisplayMapItems.ThumbnailViewportHeight;
+            if (vh.TrackRouteMap?.Height > 0)
+            {
+                return vh.TrackRouteMap.Height;
+            }
+
+            int width = vh.TrackRouteMap?.Width > 0 ? vh.TrackRouteMap.Width : vh.TrackRouteElevation?.Width ?? 0;
+            return DisplayMapItems.ThumbnailHeightForWidth(width);
         }
 
         private void ToggleMapElevationProfile(GPXViewHolder vh)
@@ -316,7 +344,7 @@ namespace hajk.Adapter
 
             if (vh.TrackRouteMap.Visibility == ViewStates.Visible)
             {
-                vh.TrackRouteElevation.SetMinimumHeight(MapHeight(vh));
+                SetViewHeight(vh.TrackRouteElevation, MapHeight(vh));
                 vh.TrackRouteMap.Visibility = ViewStates.Gone;
                 vh.TrackRouteElevation.Visibility = ViewStates.Visible;
                 _showingElevation.Add(vh.Id);
@@ -329,6 +357,7 @@ namespace hajk.Adapter
             }
             else
             {
+                SetViewHeight(vh.TrackRouteMap, vh.TrackRouteElevation.Height > 0 ? vh.TrackRouteElevation.Height : MapHeight(vh));
                 vh.TrackRouteMap.Visibility = ViewStates.Visible;
                 vh.TrackRouteElevation.Visibility = ViewStates.Gone;
                 _showingElevation.Remove(vh.Id);
