@@ -206,6 +206,8 @@ namespace hajk.Adapter
                         //Keep the map and elevation plot at the same aspect-preserving dimensions as the available row width.
                         SetMapAndElevationHeight(vh);
                         vh.ItemView.LayoutChange += (_, _) => SetMapAndElevationHeight(vh);
+                        vh.TrackRouteMap.LayoutChange += (_, _) => SetMapAndElevationHeight(vh);
+                        vh.TrackRouteElevation.LayoutChange += (_, _) => SetMapAndElevationHeight(vh);
 
                         vh.TrackRouteMap.Click += (_, _) => ToggleMapElevationProfile(vh);
                         vh.TrackRouteElevation.Click += (_, _) => ToggleMapElevationProfile(vh);
