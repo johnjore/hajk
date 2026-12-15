@@ -307,15 +307,17 @@ function draw(){
  const faces=[];
  for(let r=0;r<n-1;r++)for(let c=0;c<n-1;c++){let a=r*n+c,b=a+1,d=(r+1)*n+c+1,e=d-1;faces.push([a,e,b],[b,e,d]);}
  faces.sort((a,b)=>(vertices[a[0]].depth+vertices[a[1]].depth+vertices[a[2]].depth)-(vertices[b[0]].depth+vertices[b[1]].depth+vertices[b[2]].depth));
- const depthBuffer=new Float32Array(w*h);depthBuffer.fill(-Infinity);
+ const depthScale=.5,dw=Math.max(1,Math.ceil(w*depthScale)),dh=Math.max(1,Math.ceil(h*depthScale));
+ const depthBuffer=new Float32Array(dw*dh);depthBuffer.fill(-Infinity);
  function rasterDepth(p){
-  const area=(p[1].x-p[0].x)*(p[2].y-p[0].y)-(p[1].y-p[0].y)*(p[2].x-p[0].x);if(Math.abs(area)<.001)return;
-  const x0=Math.max(0,Math.floor(Math.min(p[0].x,p[1].x,p[2].x))),x1=Math.min(w-1,Math.ceil(Math.max(p[0].x,p[1].x,p[2].x)));
-  const y0=Math.max(0,Math.floor(Math.min(p[0].y,p[1].y,p[2].y))),y1=Math.min(h-1,Math.ceil(Math.max(p[0].y,p[1].y,p[2].y)));
+  const q=p.map(v=>({x:v.x*depthScale,y:v.y*depthScale,depth:v.depth}));
+  const area=(q[1].x-q[0].x)*(q[2].y-q[0].y)-(q[1].y-q[0].y)*(q[2].x-q[0].x);if(Math.abs(area)<.001)return;
+  const x0=Math.max(0,Math.floor(Math.min(q[0].x,q[1].x,q[2].x))),x1=Math.min(dw-1,Math.ceil(Math.max(q[0].x,q[1].x,q[2].x)));
+  const y0=Math.max(0,Math.floor(Math.min(q[0].y,q[1].y,q[2].y))),y1=Math.min(dh-1,Math.ceil(Math.max(q[0].y,q[1].y,q[2].y)));
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const px=x+.5,py=y+.5;
-   const a=((p[1].x-px)*(p[2].y-py)-(p[1].y-py)*(p[2].x-px))/area;
-   const b=((p[2].x-px)*(p[0].y-py)-(p[2].y-py)*(p[0].x-px))/area,c=1-a-b;
-   if(a>=0&&b>=0&&c>=0){const k=y*w+x,z=a*p[0].depth+b*p[1].depth+c*p[2].depth;if(z>depthBuffer[k])depthBuffer[k]=z;}
+   const a=((q[1].x-px)*(q[2].y-py)-(q[1].y-py)*(q[2].x-px))/area;
+   const b=((q[2].x-px)*(q[0].y-py)-(q[2].y-py)*(q[0].x-px))/area,c=1-a-b;
+   if(a>=0&&b>=0&&c>=0){const k=y*dw+x,z=a*q[0].depth+b*q[1].depth+c*q[2].depth;if(z>depthBuffer[k])depthBuffer[k]=z;}
   }
  }
  for(const face of faces){const p=face.map(i=>vertices[i]),elev=face.reduce((v,i)=>v+data.heights[i],0)/3;
@@ -326,14 +328,14 @@ function draw(){
   ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin='round';ctx.lineCap='round';
   for(let i=1;i<points.length;i++){const a=project(points[i-1].x,points[i-1].z,points[i-1].h+heightOffset,scale,cx,cy),b=project(points[i].x,points[i].z,points[i].h+heightOffset,scale,cx,cy);
    const steps=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/2));ctx.beginPath();let drawing=false;
-   for(let j=0;j<=steps;j++){const t=j/steps,x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t,z=a.depth+(b.depth-a.depth)*t,ix=Math.round(x),iy=Math.round(y);
-    const visible=ix>=0&&ix<w&&iy>=0&&iy<h&&z>=depthBuffer[iy*w+ix]-1.5;
+   for(let j=0;j<=steps;j++){const t=j/steps,x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t,z=a.depth+(b.depth-a.depth)*t,ix=Math.round(x*depthScale),iy=Math.round(y*depthScale);
+    const visible=ix>=0&&ix<dw&&iy>=0&&iy<dh&&z>=depthBuffer[iy*dw+ix]-1.5;
     if(visible){if(!drawing){ctx.moveTo(x,y);drawing=true;}else ctx.lineTo(x,y);}else{if(drawing)ctx.stroke();ctx.beginPath();drawing=false;}
    }if(drawing)ctx.stroke();
   }
  }
- if(data.pois)for(const poi of data.pois){const p=project(poi.x,poi.z,poi.h+5,scale,cx,cy),ix=Math.round(p.x),iy=Math.round(p.y);
-  if(ix<0||ix>=w||iy<0||iy>=h||p.depth<depthBuffer[iy*w+ix]-1.5)continue;
+ if(data.pois)for(const poi of data.pois){const p=project(poi.x,poi.z,poi.h+5,scale,cx,cy),ix=Math.round(p.x*depthScale),iy=Math.round(p.y*depthScale);
+  if(ix<0||ix>=dw||iy<0||iy>=dh||p.depth<depthBuffer[iy*dw+ix]-1.5)continue;
   ctx.beginPath();ctx.arc(p.x,p.y,6,0,Math.PI*2);ctx.fillStyle='#ffeb3b';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#263238';ctx.stroke();
   if(poi.name){ctx.font='12px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.strokeText(poi.name,p.x+9,p.y);ctx.fillStyle='#263238';ctx.fillText(poi.name,p.x+9,p.y);}
  }
