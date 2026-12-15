@@ -7,10 +7,9 @@ using SharpGPX.GPX1_1;
 
 namespace hajk.GPX
 {
-    internal sealed record ElevationProfilePoint(double DistanceKm, double Latitude, double Longitude);
-
     internal static partial class Helpers
     {
+        internal sealed record ElevationProfilePoint(double DistanceKm, double Latitude, double Longitude);
         private static readonly OxyColor ElevationLineColor = OxyColor.FromArgb(255, 21, 101, 192);
         private static readonly OxyColor ElevationFillColor = OxyColor.FromArgb(128, 144, 202, 249);
 
