@@ -1,4 +1,7 @@
-﻿using Android.Content;
+﻿using Android.App;
+using Android.Content;
+using Android.Text;
+using Android.Views;
 using Android.Widget;
 using AndroidX.Fragment.App;
 using GPXUtils;
@@ -87,13 +90,14 @@ namespace hajk
                     return;
                 }
 
-                if (!await ConfirmImportAsync(fileName, gpx))
+                GpxClass? selected = await ConfirmImportAsync(fileName, gpx);
+                if (selected == null)
                 {
                     return;
                 }
 
                 bool downloadOfflineMap = await AskDownloadOfflineMapAsync();
-                await Task.Run(() => ImportAsync(gpx, downloadOfflineMap));
+                await Task.Run(() => ImportAsync(selected, downloadOfflineMap));
             }
             catch (Exception ex)
             {
@@ -139,9 +143,10 @@ namespace hajk
                     continue;
                 }
 
-                if (await ConfirmImportAsync(file.FileName, gpx))
+                GpxClass? confirmed = await ConfirmImportAsync(file.FileName, gpx);
+                if (confirmed != null)
                 {
-                    Merge(selected, gpx);
+                    Merge(selected, confirmed);
                 }
             }
 
@@ -251,22 +256,174 @@ namespace hajk
             return gpx.Routes.Count > 0 || gpx.Tracks.Count > 0 || gpx.Waypoints.Count > 0;
         }
 
-        private static string DescribeContents(GpxClass gpx)
-        {
-            string routes = gpx.Routes.Count == 1 ? "route" : "routes";
-            string tracks = gpx.Tracks.Count == 1 ? "track" : "tracks";
-            string pois = gpx.Waypoints.Count == 1 ? "POI" : "POIs";
 
-            return $"Found {gpx.Routes.Count} {routes}, {gpx.Tracks.Count} {tracks} and {gpx.Waypoints.Count} {pois}. Import?";
-        }
 
         #endregion
 
         #region Dialogs and messages
 
-        private static Task<bool> ConfirmImportAsync(string fileName, GpxClass gpx)
+        /// <summary>
+        /// Lets the user choose which routes and tracks to import. POIs are selected as one group.
+        /// Every item is selected by default.
+        /// </summary>
+        private static async Task<GpxClass?> ConfirmImportAsync(string fileName, GpxClass gpx)
         {
-            return AskAsync($"'{fileName}'", DescribeContents(gpx));
+            Activity? activity = await MessageDialog.GetUsableActivityAsync(Platform.CurrentActivity);
+            if (activity == null)
+            {
+                Log.Error("GpxImporter - No usable activity to show the import selection for '{FileName}'", fileName);
+                return null;
+            }
+
+            var completion = new TaskCompletionSource<GpxClass?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                try
+                {
+                    var content = new LinearLayout(activity)
+                    {
+                        Orientation = Orientation.Vertical,
+                    };
+                    int padding = ToPixels(activity, 20);
+                    content.SetPadding(padding, ToPixels(activity, 12), padding, ToPixels(activity, 8));
+
+                    var scrollView = new Android.Widget.ScrollView(activity);
+                    scrollView.AddView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+                    var routeSelections = new List<(rteType Item, RadioGroup Selection)>();
+                    var trackSelections = new List<(trkType Item, RadioGroup Selection)>();
+                    RadioGroup? poiSelection = null;
+
+                    AddDescription(content, activity, "Choose the routes and tracks to import:");
+
+                    foreach (rteType route in gpx.Routes)
+                    {
+                        RadioGroup selection = AddSelectionRow(content, activity, $"Route: {DisplayName(route.name)}");
+                        routeSelections.Add((route, selection));
+                    }
+
+                    foreach (trkType track in gpx.Tracks)
+                    {
+                        RadioGroup selection = AddSelectionRow(content, activity, $"Track: {DisplayName(track.name)}");
+                        trackSelections.Add((track, selection));
+                    }
+
+                    if (gpx.Waypoints.Count > 0)
+                    {
+                        string label = gpx.Waypoints.Count == 1 ? "1 POI" : $"{gpx.Waypoints.Count} POIs";
+                        poiSelection = AddSelectionRow(content, activity, $"All {label}");
+                    }
+
+                    var builder = new AlertDialog.Builder(activity);
+                    builder.SetTitle($"'{fileName}'");
+                    builder.SetView(scrollView);
+                    builder.SetCancelable(false);
+                    builder.SetPositiveButton("Import", (_, _) =>
+                    {
+                        var selected = new GpxClass();
+
+                        foreach ((rteType item, RadioGroup selection) in routeSelections)
+                        {
+                            if (selection.CheckedRadioButtonId == 1)
+                            {
+                                selected.Routes.Add(item);
+                            }
+                        }
+
+                        foreach ((trkType item, RadioGroup selection) in trackSelections)
+                        {
+                            if (selection.CheckedRadioButtonId == 1)
+                            {
+                                selected.Tracks.Add(item);
+                            }
+                        }
+
+                        if (poiSelection?.CheckedRadioButtonId == 1)
+                        {
+                            foreach (wptType waypoint in gpx.Waypoints)
+                            {
+                                selected.Waypoints.Add(waypoint);
+                            }
+                        }
+
+                        completion.TrySetResult(HasContent(selected) ? selected : null);
+                    });
+                    builder.SetNegativeButton("Cancel", (_, _) => completion.TrySetResult(null));
+
+                    AlertDialog? dialog = builder.Create();
+                    if (dialog == null)
+                    {
+                        completion.TrySetResult(null);
+                        return;
+                    }
+
+                    dialog.DismissEvent += (_, _) => completion.TrySetResult(null);
+                    dialog.Show();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "GpxImporter - Failed to show the import selection for '{FileName}'", fileName);
+                    completion.TrySetResult(null);
+                }
+            });
+
+            return await completion.Task;
+        }
+
+        private static void AddDescription(LinearLayout content, Context context, string message)
+        {
+            var description = new TextView(context)
+            {
+                Text = message,
+            };
+            content.AddView(description, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+            {
+                BottomMargin = ToPixels(context, 8),
+            });
+        }
+
+        private static RadioGroup AddSelectionRow(LinearLayout content, Context context, string label)
+        {
+            var row = new LinearLayout(context)
+            {
+                Orientation = Orientation.Horizontal,
+            };
+            row.SetGravity(GravityFlags.CenterVertical);
+
+            var name = new TextView(context)
+            {
+                Text = label,
+                Ellipsize = TextUtils.TruncateAt.End,
+            };
+            name.SetMaxLines(1);
+            row.AddView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+
+            var selection = new RadioGroup(context)
+            {
+                Orientation = Orientation.Horizontal,
+            };
+            selection.AddView(new Android.Widget.RadioButton(context) { Text = "Yes", Id = 1 });
+            selection.AddView(new Android.Widget.RadioButton(context) { Text = "No", Id = 2 });
+            selection.Check(1);
+            row.AddView(selection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
+
+            content.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+            {
+                BottomMargin = ToPixels(context, 4),
+            });
+
+            return selection;
+        }
+
+        private static string DisplayName(string? name)
+        {
+            return string.IsNullOrWhiteSpace(name) ? "(unnamed)" : name;
+        }
+
+        private static int ToPixels(Context context, int dp)
+        {
+            return (int)Android.Util.TypedValue.ApplyDimension(Android.Util.ComplexUnitType.Dip, dp, context.Resources!.DisplayMetrics);
         }
 
         /// <summary>
