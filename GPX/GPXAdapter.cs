@@ -298,6 +298,9 @@ namespace hajk.Adapter
                     case var id when id == Resource.Id.gpx_menu_saveofflinemap:
                         await Menus.DownloadAndSaveOfflineMap(vh);
                         break;
+                    case var id when id == Resource.Id.gpx_menu_showin3d:
+                        Menus.ShowIn3D(vh, parent);
+                        break;
                     case var id when id == Resource.Id.gpx_menu_editroute:
                         Menus.EditRouteTrack(vh, parent);
                         break;
