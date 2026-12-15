@@ -21,7 +21,6 @@ namespace hajk.Fragments
         private const double FineTerrainSpacing = 30;
         private const double CoarseTerrainSpacing = 1_000;
         private const double FineTerrainPadding = 500;
-        private const double TerrainPaddingMeters = 6_000;
         private const int MaxFineTerrainIntervals = 200;
         private const int MaxCoarseTerrainIntervals = 12;
         private Android.Webkit.WebView? _webView;
@@ -89,7 +88,15 @@ namespace hajk.Fragments
                 }
 
                 var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsedGpx.Bounds;
-                const double padding = TerrainPaddingMeters;
+                const double worldSize = 40075016.68557849;
+                const double maximumLatitude = Math.Min(
+                    points.Max(point => Math.Abs(point.Latitude)), 85.05112878);
+                double latitudeCosine = Math.Cos(maximumLatitude * Math.PI / 180);
+                double projectedCorridorRadius = DetailMapCorridorRadiusMeters / Math.Max(latitudeCosine, 0.08);
+                double mapTileSize = worldSize / (1 << DetailMapZoom);
+                // A selected tile can extend to its far corner beyond the 3 km corridor.
+                // Include the full tile footprint in the terrain sample bounds.
+                double padding = projectedCorridorRadius + mapTileSize * Math.Sqrt(2);
                 double minX = routeMinX - padding;
                 double minY = routeMinY - padding;
                 double maxX = routeMaxX + padding;
@@ -238,8 +245,8 @@ namespace hajk.Fragments
                         pois = poiPoints,
                         detailMap = corridorMapTiles,
                         viewExtent = Math.Max(
-                            routeMaxX - routeMinX + 2 * TerrainPaddingMeters,
-                            routeMaxY - routeMinY + 2 * TerrainPaddingMeters),
+                            routeMaxX - routeMinX + 2 * padding,
+                            routeMaxY - routeMinY + 2 * padding),
                         color = record.LineColor ?? (record.GPXType == GPXType.Route ? "Blue" : "Red"),
                         name = record.Name ?? string.Empty
                     };
