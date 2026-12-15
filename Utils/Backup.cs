@@ -20,6 +20,11 @@ namespace hajk
 
         private const string DefaultFailureMessage = "Could not create backup";
 
+        //The date of the last successful backup, kept so that the once-a-day check does not depend on listing the backup folder.
+        //Not one of the backed up settings: a restore does not set it
+        private const string LastBackupDateKey = "LastBackupDate";
+        private const string LastBackupDateFormat = "yyyy-MM-dd";
+
         //The keys of the backup selection. The restore sets the same keys when it restores the preferences
         private const string PreferencesKey = "BackupPreferences";
         private const string RouteTrackDataKey = "BackupRoute&TrackData";
@@ -54,6 +59,12 @@ namespace hajk
             if (!SafServices.IsFolderSelected(Platform.AppContext))
             {
                 Serilog.Log.Information("Backup - No backup folder selected; skipping automatic backup");
+                return;
+            }
+
+            //The preferences know the date of the last backup, so the folder provider does not have to be asked for it
+            if (BackupMadeTodayAccordingToPreferences())
+            {
                 return;
             }
 
@@ -134,6 +145,23 @@ namespace hajk
         }
 
         /// <summary>
+        /// Whether the last successful backup was made today, from the date kept in the preferences.
+        /// Does not ask the folder provider: <see cref="BackupTakenToday"/> counts the backups in the folder, and DocumentFile.ListFiles()
+        /// can return an empty list when the folder provider fails, which looks like a folder without a backup from today.
+        /// </summary>
+        private static bool BackupMadeTodayAccordingToPreferences()
+        {
+            string lastBackupDate = Preferences.Get(LastBackupDateKey, string.Empty);
+            if (lastBackupDate != DateTime.Today.ToString(LastBackupDateFormat, CultureInfo.InvariantCulture))
+            {
+                return false;
+            }
+
+            Serilog.Log.Information("Backup - A backup was already made today, on {Date}", lastBackupDate);
+            return true;
+        }
+
+        /// <summary>
         /// A backup file is named after the time it was made, the modified date is not reliable on every SAF provider.
         /// Asks the folder provider, so not for the UI thread.
         /// </summary>
@@ -181,6 +209,9 @@ namespace hajk
             bool success;
             bool reportFailure = true;
 
+            //The day the backup was started: a backup that runs past midnight is still the backup of that day
+            string backupDate = DateTime.Today.ToString(LastBackupDateFormat, CultureInfo.InvariantCulture);
+
             try
             {
                 //A missing destination is expected when the user has not configured backups.
@@ -222,6 +253,7 @@ namespace hajk
 
             if (success)
             {
+                Preferences.Set(LastBackupDateKey, backupDate);
                 Serilog.Log.Information("Backup - Completed");
                 ShowToast("Backup completed");
                 return;
