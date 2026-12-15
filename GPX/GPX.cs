@@ -50,7 +50,17 @@ namespace hajk
             //Reverse order?
             if ((SortOrder)Preferences.Get(SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder) == SortOrder.Descending)
             {
-                items.Reverse();
+                if (option == SortOption.DistanceFromHere)
+                {
+                    //Reverse the known distances, but keep records without a start location at the end.
+                    items = items.Where(item => item.DistanceToStart.HasValue).Reverse()
+                        .Concat(items.Where(item => !item.DistanceToStart.HasValue))
+                        .ToList();
+                }
+                else
+                {
+                    items.Reverse();
+                }
             }
 
             _items = items;
