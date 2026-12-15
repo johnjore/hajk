@@ -280,7 +280,10 @@ namespace hajk.Fragments
         public static void SetMainNorthIndicatorVisible(bool visible)
         {
             Android.Widget.ImageView? indicator = _mainNorthIndicator;
-            indicator?.Post(() => indicator.Visibility = visible ? ViewStates.Visible : ViewStates.Gone);
+            if (indicator != null)
+            {
+                indicator.Post(() => indicator.Visibility = visible ? ViewStates.Visible : ViewStates.Gone);
+            }
         }
 
         #endregion
