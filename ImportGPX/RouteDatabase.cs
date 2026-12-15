@@ -33,6 +33,7 @@ namespace hajk.Data
                 using (var connection = new SQLiteConnection(_databasePath))
                 {
                     connection.CreateTable<GPXDataRouteTrack>();
+                    EnsureLineColorColumn(connection);
                     connection.CreateIndex(GpxTypeIndexName, nameof(GPXDataRouteTrack), nameof(GPXDataRouteTrack.GPXType));
                 }
 
@@ -65,6 +66,7 @@ namespace hajk.Data
 
                 // The replacement may come from an older version of the app
                 await _database.CreateTableAsync<GPXDataRouteTrack>();
+                await EnsureLineColorColumnAsync();
                 await _database.CreateIndexAsync(GpxTypeIndexName, nameof(GPXDataRouteTrack), nameof(GPXDataRouteTrack.GPXType));
 
                 return true;
@@ -73,6 +75,31 @@ namespace hajk.Data
             {
                 Serilog.Log.Error(ex, "RouteDatabase - Failed to replace the route and track database file");
                 return false;
+            }
+        }
+
+        // SQLite-net CreateTable does not add columns to an existing table.
+        private static void EnsureLineColorColumn(SQLiteConnection connection)
+        {
+            try
+            {
+                connection.Execute($"ALTER TABLE {nameof(GPXDataRouteTrack)} ADD COLUMN {nameof(GPXDataRouteTrack.LineColor)} TEXT");
+            }
+            catch (SQLiteException ex) when (ex.Message.Contains("duplicate column name", StringComparison.OrdinalIgnoreCase))
+            {
+                // Already upgraded.
+            }
+        }
+
+        private static async Task EnsureLineColorColumnAsync()
+        {
+            try
+            {
+                await _database.ExecuteAsync($"ALTER TABLE {nameof(GPXDataRouteTrack)} ADD COLUMN {nameof(GPXDataRouteTrack.LineColor)} TEXT");
+            }
+            catch (SQLiteException ex) when (ex.Message.Contains("duplicate column name", StringComparison.OrdinalIgnoreCase))
+            {
+                // Already upgraded.
             }
         }
 
