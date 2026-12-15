@@ -319,7 +319,7 @@ namespace hajk.Adapter
             SetViewHeight(vh.TrackRouteElevation, height);
         }
 
-        private static void SetViewHeight(View view, int height)
+        private static void SetViewHeight(Android.Views.View view, int height)
         {
             ViewGroup.LayoutParams? layoutParams = view.LayoutParameters;
             if (layoutParams != null && layoutParams.Height != height)
