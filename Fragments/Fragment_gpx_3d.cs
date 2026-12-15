@@ -21,6 +21,7 @@ namespace hajk.Fragments
         private const double FineTerrainSpacing = 30;
         private const double CoarseTerrainSpacing = 1_000;
         private const double FineTerrainPadding = 500;
+        private const double TerrainPaddingMeters = 3_500;
         private const int MaxFineTerrainIntervals = 48;
         private const int MaxCoarseTerrainIntervals = 12;
         private Android.Webkit.WebView? _webView;
@@ -88,7 +89,7 @@ namespace hajk.Fragments
                 }
 
                 var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsedGpx.Bounds;
-                const double padding = 10_000;
+                const double padding = TerrainPaddingMeters;
                 double minX = routeMinX - padding;
                 double minY = routeMinY - padding;
                 double maxX = routeMaxX + padding;
