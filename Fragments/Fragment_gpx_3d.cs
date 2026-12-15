@@ -866,13 +866,13 @@ namespace hajk.Fragments
             });
         }
 
-        private const int DetailMapZoom = 14;
+        private const int DetailMapZoom = 15;
         private const int DetailAtlasColumns = 4;
         private const int DetailTilesPerAtlas = DetailAtlasColumns * DetailAtlasColumns;
         private const double DetailMapCorridorRadiusMeters = 3000;
 
         /// <summary>
-        /// Loads only cached zoom-14 tiles whose tile rectangles are within 3 km of a
+        /// Loads only cached zoom-15 tiles whose tile rectangles are within 3 km of a
         /// continuous GPX segment. The resulting tile set forms a narrow corridor rather
         /// than a rectangular area around the GPX bounds.
         /// </summary>
@@ -1506,7 +1506,7 @@ function initializeViewer(){
  function buildDetailTerrainMeshes(){
   const tiles=data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[];
   if(!tiles.length){
-   statusElement.textContent+=' · no cached zoom-14 tiles in 3 km corridor';
+   statusElement.textContent+=' · no cached zoom-15 tiles in 3 km corridor';
    return [];
   }
   const atlasGroups=new Map();
@@ -1638,7 +1638,7 @@ function initializeViewer(){
    statusElement.textContent+=' · atlas decode/upload '+Math.round(performance.now()-atlasLoadStart)+'ms';
    console.log('HAJK_3D_ATLASES_READY');
   });
-  statusElement.textContent+=' · zoom-14: '+tiles.length+' corridor tiles';
+  statusElement.textContent+=' · zoom-15: '+tiles.length+' corridor tiles';
   return batches;
  }
  const detailTerrainMeshes=buildDetailTerrainMeshes();
@@ -1787,7 +1787,7 @@ function initializeViewer(){
   viewScale=Math.min(w,h*0.95)/extent*0.92;
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
 
-  // Only cached zoom-14 corridor tiles are rendered. No square background
+  // Only cached zoom-15 corridor tiles are rendered. No square background
   // texture or separate zoom level is drawn beneath them.
   gl.useProgram(detailProgram.program);setCamera(detailProgram);
   const da=detailProgram.attributes,du=detailProgram.uniforms;
