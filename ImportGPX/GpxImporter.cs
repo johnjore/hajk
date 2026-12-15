@@ -404,7 +404,7 @@ namespace hajk
                 Orientation = Orientation.Horizontal,
             };
             selection.AddView(new Android.Widget.RadioButton(context) { Text = "Yes", Id = 1 });
-            selection.AddView(new RadioButton(context) { Text = "No", Id = 2 });
+            selection.AddView(new Android.Widget.RadioButton(context) { Text = "No", Id = 2 });
             selection.Check(1);
             row.AddView(selection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
 
