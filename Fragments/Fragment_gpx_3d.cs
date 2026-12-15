@@ -688,7 +688,7 @@ namespace hajk.Fragments
         private const int DetailMapZoom = 16;
         private const int DetailAtlasColumns = 4;
         private const int DetailTilesPerAtlas = DetailAtlasColumns * DetailAtlasColumns;
-        private const double DetailMapCorridorRadiusMeters = 2000;
+        private const double DetailMapCorridorRadiusMeters = 1000;
 
         /// <summary>
         /// Loads cached zoom-16 tiles intersecting the configured ground-distance corridor around
