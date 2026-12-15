@@ -308,7 +308,16 @@ namespace hajk.Adapter
                 return;
             }
 
-            int width = vh.TrackRouteMap.Width > 0 ? vh.TrackRouteMap.Width : vh.TrackRouteElevation.Width;
+            // A GONE view can retain its previous orientation's measured width.
+            // Use the currently visible view so rotation recalculates from the new available width.
+            int width = vh.TrackRouteMap.Visibility == ViewStates.Visible
+                ? vh.TrackRouteMap.Width
+                : vh.TrackRouteElevation.Width;
+            if (width <= 0)
+            {
+                width = vh.TrackRouteMap.Width > 0 ? vh.TrackRouteMap.Width : vh.TrackRouteElevation.Width;
+            }
+
             int imageWidth = vh.TrackRouteMap.Drawable?.IntrinsicWidth ?? 0;
             int imageHeight = vh.TrackRouteMap.Drawable?.IntrinsicHeight ?? 0;
             int height = width > 0 && imageWidth > 0 && imageHeight > 0
