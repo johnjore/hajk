@@ -103,6 +103,7 @@ namespace hajk.Fragments
                     else
                     {
                         elevationPlot.Visibility = ViewStates.Gone;
+                        view.FindViewById<TextView>(Resource.Id.editRouteElevationTitle)!.Visibility = ViewStates.Gone;
                     }
                 }
 
