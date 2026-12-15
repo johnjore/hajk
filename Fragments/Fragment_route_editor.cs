@@ -25,6 +25,8 @@ namespace hajk.Fragments
         private GPXDataRouteTrack? _routeTrack;
         private GpxClass? _gpx;
         private Mapsui.Map? _map;
+        private Android.Widget.ImageView? _northIndicator;
+        private float _northRotation;
 
         public static Fragment_route_editor Create(int routeId)
         {
@@ -181,8 +183,13 @@ namespace hajk.Fragments
 
             _map?.Dispose();
             _map = new Mapsui.Map { CRS = "EPSG:3857" };
-            // The main map has a north indicator for its own rotation. The editor preview must not show that control.
+            _map.Navigator.UnSnapRotation = 0;
+            _map.Navigator.ReSnapRotation = 0;
+            _map.Navigator.RotationLock = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b);
             _map.Widgets.Clear();
+
+            SetupNorthIndicator(view, _map);
+            Fragment_map.SetMainNorthIndicatorVisible(false);
 
             TileLayer? visibleTileLayer = Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.TileLayerName).OfType<TileLayer>().FirstOrDefault();
             if (visibleTileLayer != null)
@@ -207,6 +214,34 @@ namespace hajk.Fragments
                 var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
                 control.Post(() => _map?.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit));
             }
+        }
+
+        private void SetupNorthIndicator(Android.Views.View view, Mapsui.Map map)
+        {
+            Android.Widget.ImageView? indicator = view.FindViewById<Android.Widget.ImageView>(Resource.Id.editRouteMapNorth);
+            if (indicator == null)
+            {
+                return;
+            }
+
+            _northRotation = (float)map.Navigator.Viewport.Rotation;
+            indicator.Rotation = _northRotation;
+            indicator.Click += (_, _) =>
+            {
+                double north = Math.Round(map.Navigator.Viewport.Rotation / 360) * 360;
+                map.Navigator.RotateTo(north, 300, Mapsui.Animations.Easing.CubicOut);
+            };
+            map.Navigator.ViewportChanged += (_, args) =>
+            {
+                float rotation = (float)args.Viewport.Rotation;
+                if (rotation == _northRotation)
+                {
+                    return;
+                }
+
+                _northRotation = rotation;
+                indicator.Post(() => indicator.Rotation = rotation);
+            };
         }
 
         private void SetupRouteLayer(string color)
@@ -293,6 +328,8 @@ namespace hajk.Fragments
         {
             _map?.Dispose();
             _map = null;
+            _northIndicator = null;
+            Fragment_map.SetMainNorthIndicatorVisible(true);
             base.OnDestroyView();
         }
     }
