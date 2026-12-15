@@ -11,6 +11,12 @@ namespace GeoTiffCOG
         string _tiffSource;
         TraceTiffErrorHandler _traceLogHandler = new TraceTiffErrorHandler();
         Dictionary<int, byte[]>? tilesCache;
+        private byte[]? scanlineCache;
+        private int cachedScanline = -1;
+        // Tracks the last row decoded in order. Some TIFF codecs require
+        // sequential scanline access; advancing this cursor preserves that
+        // behavior without rereading all preceding rows for every sample.
+        private int lastSequentialScanline = -1;
         public Metadata metadata { get; private set; }
 
         internal Tiff TiffFile
@@ -122,6 +128,9 @@ namespace GeoTiffCOG
                     tilesCache.Clear();
                     tilesCache = null;
                 }
+                scanlineCache = null;
+                cachedScanline = -1;
+                lastSequentialScanline = -1;
             }
         }
 
@@ -175,17 +184,39 @@ namespace GeoTiffCOG
                 }
                 else
                 {
-                    int bytesPerSample = metadata.BitsPerSample / 8;
-                    byte[] byteScanline = new byte[metadata.ScanlineSize];
+                    // Preserve the original reader's sequential scanline access.
+                    // Cache the current row and advance only over rows not decoded yet,
+                    // avoiding the former O(points * raster height) repeated reads.
+                    if (scanlineCache == null)
+                        scanlineCache = new byte[metadata.ScanlineSize];
 
-                    //it is necessary to iterate until you reach the desired line
-                    int _minHeigh = Math.Min(y, metadata.Height);
-                    for (int iLine = 0; iLine < _minHeigh; ++iLine)
-                        TiffFile.ReadScanline(byteScanline, iLine);
+                    if (cachedScanline != y)
+                    {
+                        // A request behind the current decoder position requires a
+                        // sequential restart, just as the original implementation did.
+                        if (y < lastSequentialScanline)
+                        {
+                            lastSequentialScanline = -1;
+                            cachedScanline = -1;
+                        }
 
-                    TiffFile.ReadScanline(byteScanline, y);
+                        for (int nextScanline = lastSequentialScanline + 1;
+                             nextScanline <= y;
+                             nextScanline++)
+                        {
+                            if (!TiffFile.ReadScanline(scanlineCache, nextScanline))
+                            {
+                                throw new Exception(
+                                    $"Unable to read TIFF scanline {nextScanline} of {metadata.Height} from '{_tiffSource}'.");
+                            }
 
-                    heightValue = GetElevationAtPoint(x, byteScanline);
+                            lastSequentialScanline = nextScanline;
+                        }
+
+                        cachedScanline = y;
+                    }
+
+                    heightValue = GetElevationAtPoint(x, scanlineCache);
                 }
             }
             catch (Exception e)

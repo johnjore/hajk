@@ -396,6 +396,14 @@ namespace hajk
                 return;
             }
 
+            //Return from the 3D viewer to the routes/tracks list that opened it.
+            AndroidX.Fragment.App.FragmentManager? threeDFragmentManager = SupportFragmentManager;
+            if (threeDFragmentManager?.FindFragmentByTag("gpx-3d") != null)
+            {
+                threeDFragmentManager.PopBackStack();
+                return;
+            }
+
             //The route editor is shown over the route/track list. Pop it before handling the list or map.
             AndroidX.Fragment.App.FragmentManager? editorFragmentManager = SupportFragmentManager;
             if (editorFragmentManager?.FindFragmentByTag("route-editor") != null)
