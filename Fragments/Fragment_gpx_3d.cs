@@ -18,7 +18,7 @@ namespace hajk.Fragments
     {
         private const string RouteIdArgument = "route_id";
         private const int GridSize = 49;
-        private WebView? _webView;
+        private Android.Webkit.WebView? _webView;
 
         public static Fragment_gpx_3d Create(int routeId)
         {
@@ -29,10 +29,15 @@ namespace hajk.Fragments
             return fragment;
         }
 
-        public override Android.Views.View OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
+        public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
         {
-            var view = inflater.Inflate(Resource.Layout.fragment_gpx_3d, container, false)!;
-            _webView = view.FindViewById<WebView>(Resource.Id.gpx3dWebView);
+            Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_gpx_3d, container, false);
+            if (view == null)
+            {
+                return null;
+            }
+
+            _webView = view.FindViewById<Android.Webkit.WebView>(Resource.Id.gpx3dWebView);
             _ = LoadRouteAsync(view);
             return view;
         }

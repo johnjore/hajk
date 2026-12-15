@@ -7,6 +7,8 @@ using SharpGPX.GPX1_1;
 
 namespace hajk.GPX
 {
+    internal sealed record ElevationProfilePoint(double DistanceKm, double Latitude, double Longitude);
+
     internal static partial class Helpers
     {
         private static readonly OxyColor ElevationLineColor = OxyColor.FromArgb(255, 21, 101, 192);
@@ -24,6 +26,13 @@ namespace hajk.GPX
         /// <returns>The plot, or <c>null</c> if fewer than two points have an elevation</returns>
         public static PlotModel? CreatePlotModel(GpxClass? gpx)
         {
+            return CreatePlotModel(gpx, out _);
+        }
+
+        public static PlotModel? CreatePlotModel(GpxClass? gpx, out IReadOnlyList<ElevationProfilePoint> profilePoints)
+        {
+            var points = new List<ElevationProfilePoint>();
+            profilePoints = points;
             if (gpx == null)
             {
                 return null;
@@ -47,6 +56,11 @@ namespace hajk.GPX
                 double step_m = previous == null ? 0 : positionHandler.CalculateDistance(ToPosition(previous), ToPosition(point), DistanceType.Meters);
                 distance_m += step_m;
                 previous = point;
+
+                if (step_m > 0 || points.Count == 0)
+                {
+                    points.Add(new ElevationProfilePoint(distance_m / 1000.0, (double)point.lat, (double)point.lon));
+                }
 
                 //Without elevation, or on the same spot as the point before, there is nothing to add to the line
                 if (!point.eleSpecified || (series.Points.Count > 0 && step_m <= 0))
