@@ -19,8 +19,8 @@ namespace hajk.Fragments
     public class Fragment_route_editor : AndroidX.Fragment.App.Fragment
     {
         private const string RouteIdArgument = "route_id";
-        private static readonly string[] ColorNames = ["Blue", "Red", "Green", "Orange", "Purple", "Black", "Magenta", "Cyan"];
-        private static readonly string[] ColorValues = ["Blue", "Red", "Green", "Orange", "Purple", "Black", "Magenta", "Cyan"];
+        private static readonly string[] ColorNames = ["Black", "Dark red", "Dark green", "Dark yellow", "Dark blue", "Dark magenta", "Dark cyan", "Light gray", "Dark gray", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Transparent"];
+        private static readonly string[] ColorValues = ["Black", "DarkRed", "DarkGreen", "DarkYellow", "DarkBlue", "DarkMagenta", "DarkCyan", "LightGray", "DarkGray", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Transparent"];
 
         private GPXDataRouteTrack? _routeTrack;
         private GpxClass? _gpx;
@@ -86,9 +86,10 @@ namespace hajk.Fragments
                 int selectedColor = Array.IndexOf(ColorValues, defaultColor);
                 color.SetSelection(selectedColor >= 0 ? selectedColor : (_routeTrack.GPXType == GPXType.Route ? 0 : 1));
 
-                distance!.Text = $"Length: {_routeTrack.Distance:N1}km";
-                ascentDescent!.Text = $"Ascent: {_routeTrack.Ascent}m    Descent: {_routeTrack.Descent}m";
-                travelTime!.Text = $"Naismith's rule: {_routeTrack.NaismithTravelTime ?? "N/A"}";
+                distance!.Text = $"Length: {_routeTrack.Distance:N1}km    Ascent: {_routeTrack.Ascent}m    Descent: {_routeTrack.Descent}m";
+                ascentDescent!.Visibility = ViewStates.Gone;
+                string naismithTime = FormatNaismithTime(_routeTrack.NaismithTravelTime);
+                travelTime!.Text = $"Naismith estimate (walking time): {naismithTime}";
                 difficulty!.Text = $"Shenandoah's Hiking Difficulty: {ShenandoahsHikingDifficulty.CalculateRating(_routeTrack.ShenandoahsScale)}";
 
                 SetupMap(view, ColorValues[color.SelectedItemPosition]);
@@ -131,6 +132,22 @@ namespace hajk.Fragments
             {
                 Serilog.Log.Error(ex, "Fragment_route_editor - OnCreateView()");
             }
+        }
+
+        private static string FormatNaismithTime(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return "N/A";
+            }
+
+            if (TimeSpan.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out TimeSpan duration))
+            {
+                int hours = (int)duration.TotalHours;
+                return hours > 0 ? $"{hours}h {duration.Minutes}min" : $"{duration.Minutes}min";
+            }
+
+            return value;
         }
 
         private void SetupMap(Android.Views.View view, string color)
@@ -203,9 +220,9 @@ namespace hajk.Fragments
                 var elevationStatus = await Task.Run(() => Elevation.GetTileStatus(_gpx));
 
                 view.FindViewById<TextView>(Resource.Id.editRouteMapTiles)!.Text =
-                    $"Map tiles: {mapStatus.Total - mapStatus.Missing}/{mapStatus.Total} downloaded ({mapStatus.Missing} missing)";
+                    $"Map tiles: {mapStatus.Total - mapStatus.Missing}/{mapStatus.Total} downloaded";
                 view.FindViewById<TextView>(Resource.Id.editRouteElevationTiles)!.Text =
-                    $"Elevation tiles: {elevationStatus.Total - elevationStatus.Missing}/{elevationStatus.Total} downloaded ({elevationStatus.Missing} missing)";
+                    $"Elevation tiles: {elevationStatus.Total - elevationStatus.Missing}/{elevationStatus.Total} downloaded";
             }
             catch (Exception ex)
             {
