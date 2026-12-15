@@ -326,6 +326,19 @@ namespace hajk
             return metrics == null ? DefaultThumbnailWidthPixels : Math.Min(metrics.WidthPixels, metrics.HeightPixels);
         }
 
+        /// <summary>
+        /// Calculates the display height for a thumbnail at the measured view width, preserving the rendered image's aspect ratio.
+        /// </summary>
+        internal static int ThumbnailHeightForWidth(int widthPixels)
+        {
+            if (widthPixels <= 0)
+            {
+                return ThumbnailViewportHeight;
+            }
+
+            return Math.Max(1, (int)Math.Round(widthPixels * (double)ThumbnailViewportHeight / GetThumbnailWidthPixels()));
+        }
+
         private static (double Min, double Max) ExpandToMinimumExtent(double min, double max)
         {
             double extent = Math.Abs(max - min);
