@@ -61,8 +61,10 @@ namespace hajk.Fragments
             {
                 _webView.SetWebViewClient(new WebViewClientWithProgress(() =>
                 {
+                    LogMemoryDiagnostics("WebView document loaded; map atlases may still be uploading");
                     if (progress != null) progress.Visibility = ViewStates.Gone;
                 }));
+                _webView.SetWebChromeClient(new WebChromeClientWithMemoryDiagnostics());
             }
             view.FindViewById<Android.Widget.Button>(Resource.Id.buttonExitGpx3d)!.Click += (_, _) => ParentFragmentManager?.PopBackStack();
             _ = LoadRouteAsync(view);
@@ -72,6 +74,7 @@ namespace hajk.Fragments
         private async Task LoadRouteAsync(Android.Views.View view)
         {
             var totalTimer = Stopwatch.StartNew();
+            LogMemoryDiagnostics("before 3D preparation");
             try
             {
                 int routeId = Arguments?.GetInt(RouteIdArgument) ?? 0;
@@ -131,6 +134,7 @@ namespace hajk.Fragments
                     var stageTimer = Stopwatch.StartNew();
                     var heights = await Task.Run(() => SampleTerrain(xCoordinates, zCoordinates, elevationFiles, elevationDiagnostics));
                     Serilog.Log.Information("Fragment_gpx_3d PERF - Elevation grid {Width}x{Height}: {ElapsedMs} ms", xCoordinates.Length, zCoordinates.Length, stageTimer.ElapsedMilliseconds);
+                    LogMemoryDiagnostics("elevation grid ready");
                     float[] validTerrainHeights = heights.Where(float.IsFinite).OrderBy(height => height).ToArray();
                     if (validTerrainHeights.Length == 0)
                     {
@@ -286,6 +290,7 @@ namespace hajk.Fragments
                     string json = await Task.Run(() => JsonSerializer.Serialize(data));
                     Serilog.Log.Information("Fragment_gpx_3d PERF - JSON serialization ({JsonChars} chars): {ElapsedMs} ms", json.Length, stageTimer.ElapsedMilliseconds);
                     string html = ViewerHtml.Replace("__GPX_DATA__", json, StringComparison.Ordinal);
+                    LogMemoryDiagnostics("JSON and HTML ready; before WebView load");
                     if (_webView == null || !IsAdded)
                     {
                         return;
@@ -1011,10 +1016,17 @@ namespace hajk.Fragments
                 }).ToList();
 
                 long tileDataBytes = orderedTiles.Sum(tile => (long)tile.Data.Length);
+                long atlasCount = (tiles.Count + DetailTilesPerAtlas - 1) / DetailTilesPerAtlas;
+                long atlasTextureBytes = atlasCount * 1024L * 1024 * 4;
+                long workingAtlasCanvasBytes = tiles.Count > 0 ? 1024L * 1024 * 4 : 0;
+                long base64SourceBytes = ((tileDataBytes + 2) / 3) * 4;
                 Serilog.Log.Information(
-                    "Fragment_gpx_3d - Prepared {TileCount} cached zoom-{Zoom} corridor tiles within {Radius} m across {AtlasCount} atlases ({TileDataBytes} compressed bytes)",
+                    "Fragment_gpx_3d - Prepared {TileCount} cached zoom-{Zoom} corridor tiles within {Radius} m across {AtlasCount} atlases ({TileDataBytes} compressed bytes); WebGL texture allocation {TextureMiB:F1} MiB, working canvas {CanvasMiB:F1} MiB, base64 tile sources {Base64MiB:F1} MiB",
                     tiles.Count, DetailMapZoom, DetailMapCorridorRadiusMeters,
-                    (tiles.Count + DetailTilesPerAtlas - 1) / DetailTilesPerAtlas, tileDataBytes);
+                    atlasCount, tileDataBytes,
+                    atlasTextureBytes / (1024.0 * 1024.0),
+                    workingAtlasCanvasBytes / (1024.0 * 1024.0),
+                    base64SourceBytes / (1024.0 * 1024.0));
 
                 return new
                 {
@@ -1105,6 +1117,48 @@ namespace hajk.Fragments
             double offsetX = x - nearestX;
             double offsetY = y - nearestY;
             return offsetX * offsetX + offsetY * offsetY;
+        }
+
+        private static void LogMemoryDiagnostics(string stage)
+        {
+            try
+            {
+                using var memoryInfo = new Android.OS.Debug.MemoryInfo();
+                Android.OS.Debug.GetMemoryInfo(memoryInfo);
+
+                long managedHeapBytes = GC.GetTotalMemory(false);
+                long nativeHeapBytes = Android.OS.Debug.NativeHeapAllocatedSize;
+                string graphicsMemoryKb = memoryInfo.GetMemoryStat("summary.graphics") ?? "unavailable";
+
+                Serilog.Log.Information(
+                    "Fragment_gpx_3d MEMORY - {Stage}; process PSS {TotalPssMiB:F1} MiB (Dalvik {DalvikPssMiB:F1}, native {NativePssMiB:F1}, other {OtherPssMiB:F1}); graphics {GraphicsMemoryKb} KiB; .NET managed heap {ManagedHeapMiB:F1} MiB; native heap allocated {NativeHeapMiB:F1} MiB",
+                    stage,
+                    memoryInfo.TotalPss / 1024.0,
+                    memoryInfo.DalvikPss / 1024.0,
+                    memoryInfo.NativePss / 1024.0,
+                    memoryInfo.OtherPss / 1024.0,
+                    graphicsMemoryKb,
+                    managedHeapBytes / (1024.0 * 1024.0),
+                    nativeHeapBytes / (1024.0 * 1024.0));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Fragment_gpx_3d - Unable to collect Android memory diagnostics at {Stage}", stage);
+            }
+        }
+
+        private sealed class WebChromeClientWithMemoryDiagnostics : WebChromeClient
+        {
+            public override bool OnConsoleMessage(ConsoleMessage? consoleMessage)
+            {
+                if (consoleMessage?.Message == "HAJK_3D_ATLASES_READY")
+                {
+                    LogMemoryDiagnostics("all map atlas textures uploaded");
+                    return true;
+                }
+
+                return base.OnConsoleMessage(consoleMessage);
+            }
         }
 
         private sealed class WebViewClientWithProgress : WebViewClient
@@ -1582,6 +1636,7 @@ function initializeViewer(){
 
   atlasLoadQueue.then(()=>{
    statusElement.textContent+=' · atlas decode/upload '+Math.round(performance.now()-atlasLoadStart)+'ms';
+   console.log('HAJK_3D_ATLASES_READY');
   });
   statusElement.textContent+=' · zoom-14: '+tiles.length+' corridor tiles';
   return batches;
