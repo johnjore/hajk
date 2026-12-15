@@ -283,8 +283,16 @@ namespace hajk.Fragments
                 return;
             }
 
-            double fraction = (touchX - area.Left) / area.Width;
-            double distanceKm = distanceAxis.ActualMinimum + fraction * (distanceAxis.ActualMaximum - distanceAxis.ActualMinimum);
+            // OxyPlot lays out its plot area in density-independent units, while Android
+            // MotionEvent coordinates are physical pixels.
+            float density = plotView.Context?.Resources?.DisplayMetrics?.Density ?? 1f;
+            double plotX = touchX / density;
+            if (plotX < area.Left || plotX > area.Right)
+            {
+                return;
+            }
+
+            double distanceKm = distanceAxis.InverseTransform(plotX);
             SetSelectedDistance(distanceKm);
         }
 
@@ -320,9 +328,9 @@ namespace hajk.Fragments
             feature.Styles.Add(new Mapsui.Styles.SymbolStyle
             {
                 SymbolType = Mapsui.Styles.SymbolType.Ellipse,
-                SymbolScale = 1.3,
+                SymbolScale = 0.8,
                 Fill = new Mapsui.Styles.Brush { Color = Mapsui.Styles.Color.Red },
-                Outline = new Mapsui.Styles.Pen { Color = Mapsui.Styles.Color.White, Width = 2 },
+                Outline = new Mapsui.Styles.Pen { Color = Mapsui.Styles.Color.White, Width = 1 },
             });
             if (_selectionLayer == null)
             {
