@@ -108,7 +108,7 @@ namespace hajk
 
                     if (gpx != null && !alreadyOnMap)
                     {
-                        MemoryLayer? layer = CreateLayer(gpx, routeTrack.GPXType);
+                        MemoryLayer? layer = CreateLayer(gpx, routeTrack.GPXType, routeTrack.LineColor);
                         if (layer == null)
                         {
                             return;
@@ -191,7 +191,7 @@ namespace hajk
 
             try
             {
-                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), gpxType);
+                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), gpxType, null);
                 if (routeLayer == null)
                 {
                     return null;
@@ -422,17 +422,24 @@ namespace hajk
             return gpx;
         }
 
-        private static MemoryLayer? CreateLayer(GpxClass? gpx, GPXType? gpxType)
+        internal static MemoryLayer? CreateEditorLayer(GPXDataRouteTrack routeTrack)
+        {
+            return CreateLayer(LoadOptimizedGpx(routeTrack), routeTrack.GPXType, routeTrack.LineColor);
+        }
+
+        private static MemoryLayer? CreateLayer(GpxClass? gpx, GPXType? gpxType, string? lineColor)
         {
             switch (gpxType)
             {
                 case GPXType.Track:
                     //All segments are drawn as one line
                     Coordinate[]? trackCoordinates = gpx?.Tracks.FirstOrDefault()?.trkseg.SelectMany(segment => segment.trkpt).Select(ToMercator).ToArray();
-                    return CreateRouteTrackLayer(trackCoordinates, Mapsui.Styles.Color.Red, CreateStyle("Red"));
+                    string trackColor = lineColor ?? "Red";
+                    return CreateRouteTrackLayer(trackCoordinates, Mapsui.Styles.Color.FromString(trackColor), CreateStyle(trackColor));
                 case GPXType.Route:
                     Coordinate[]? routeCoordinates = gpx?.Routes.FirstOrDefault()?.rtept.Select(ToMercator).ToArray();
-                    return CreateRouteTrackLayer(routeCoordinates, Mapsui.Styles.Color.Blue, CreateStyle("Blue"));
+                    string routeColor = lineColor ?? "Blue";
+                    return CreateRouteTrackLayer(routeCoordinates, Mapsui.Styles.Color.FromString(routeColor), CreateStyle(routeColor));
                 default:
                     Serilog.Log.Error("DisplayMapItems - GPXType not supported: {GpxType}", gpxType);
                     return null;
