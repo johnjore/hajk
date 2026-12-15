@@ -40,40 +40,70 @@ namespace hajk.GPX
                 return null;
             }
 
-            var series = new AreaSeries
+            var profileSeries = new List<AreaSeries>();
+
+            static AreaSeries CreateElevationSeries()
             {
-                MarkerType = MarkerType.None,
-                Color = ElevationLineColor,
-                Fill = ElevationFillColor,
-            };
+                return new AreaSeries
+                {
+                    MarkerType = MarkerType.None,
+                    Color = ElevationLineColor,
+                    Fill = ElevationFillColor,
+                };
+            }
 
             double distance_m = 0;
             double lowest_m = double.MaxValue;
             double highest_m = double.MinValue;
-            wptType? previous = null;
             var positionHandler = new PositionHandler();
 
-            foreach (wptType point in GetPoints(gpx))
+            // Each GPX route and track segment is a separate continuous line.
+            // Distance accumulates within segments only; no artificial jump is
+            // added between the end of one segment and the start of the next.
+            foreach (IEnumerable<wptType> segmentPoints in GetPointSegments(gpx))
             {
-                double step_m = previous == null ? 0 : positionHandler.CalculateDistance(ToPosition(previous), ToPosition(point), DistanceType.Meters);
-                distance_m += step_m;
-                previous = point;
+                AreaSeries series = CreateElevationSeries();
+                wptType? previous = null;
 
-                //Without elevation, or on the same spot as the point before, there is nothing to add to the line
-                if (!point.eleSpecified || (series.Points.Count > 0 && step_m <= 0))
+                foreach (wptType point in segmentPoints)
                 {
-                    continue;
+                    double step_m = previous == null
+                        ? 0
+                        : positionHandler.CalculateDistance(ToPosition(previous), ToPosition(point), DistanceType.Meters);
+                    distance_m += step_m;
+                    previous = point;
+
+                    if (!point.eleSpecified)
+                    {
+                        if (series.Points.Count >= 2)
+                        {
+                            profileSeries.Add(series);
+                        }
+
+                        series = CreateElevationSeries();
+                        continue;
+                    }
+
+                    if (series.Points.Count > 0 && step_m <= 0)
+                    {
+                        continue;
+                    }
+
+                    double elevation_m = (double)point.ele;
+                    double distanceKm = distance_m / 1000.0;
+                    series.Points.Add(new DataPoint(distanceKm, elevation_m));
+                    points.Add(new ElevationProfilePoint(distanceKm, (double)point.lat, (double)point.lon));
+                    lowest_m = Math.Min(lowest_m, elevation_m);
+                    highest_m = Math.Max(highest_m, elevation_m);
                 }
 
-                double elevation_m = (double)point.ele;
-                double distanceKm = distance_m / 1000.0;
-                series.Points.Add(new DataPoint(distanceKm, elevation_m));
-                points.Add(new ElevationProfilePoint(distanceKm, (double)point.lat, (double)point.lon));
-                lowest_m = Math.Min(lowest_m, elevation_m);
-                highest_m = Math.Max(highest_m, elevation_m);
+                if (series.Points.Count >= 2)
+                {
+                    profileSeries.Add(series);
+                }
             }
 
-            if (series.Points.Count < 2)
+            if (profileSeries.Count == 0)
             {
                 return null;
             }
@@ -83,17 +113,45 @@ namespace hajk.GPX
             var plotModel = new PlotModel();
             plotModel.Axes.Add(new LinearAxis { Position = AxisPosition.Bottom, FormatAsFractions = false, Unit = "km" });
             plotModel.Axes.Add(new LinearAxis { Position = AxisPosition.Left, Minimum = lowest_m - margin_m, Maximum = highest_m + margin_m, Unit = "m" });
-            plotModel.Series.Add(series);
+            foreach (AreaSeries profile in profileSeries)
+            {
+                plotModel.Series.Add(profile);
+            }
 
             return plotModel;
         }
 
-        private static IEnumerable<wptType> GetPoints(GpxClass gpx)
+        private static IEnumerable<IEnumerable<wptType>> GetPointSegments(GpxClass gpx)
         {
-            IEnumerable<wptType> routePoints = gpx.Routes?.SelectMany(route => route.rtept ?? Enumerable.Empty<wptType>()) ?? Enumerable.Empty<wptType>();
-            IEnumerable<wptType> trackPoints = gpx.Tracks?.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt ?? Enumerable.Empty<wptType>()) ?? Enumerable.Empty<wptType>();
+            if (gpx.Routes != null)
+            {
+                foreach (rteType route in gpx.Routes)
+                {
+                    if (route.rtept != null)
+                    {
+                        yield return route.rtept;
+                    }
+                }
+            }
 
-            return routePoints.Concat(trackPoints);
+            if (gpx.Tracks != null)
+            {
+                foreach (trkType track in gpx.Tracks)
+                {
+                    if (track.trkseg == null)
+                    {
+                        continue;
+                    }
+
+                    foreach (trksegType segment in track.trkseg)
+                    {
+                        if (segment.trkpt != null)
+                        {
+                            yield return segment.trkpt;
+                        }
+                    }
+                }
+            }
         }
 
         private static GPXUtils.Position ToPosition(wptType point)

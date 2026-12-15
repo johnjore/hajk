@@ -596,34 +596,54 @@ namespace hajk
         {
             try
             {
-                //All segments are merged into one
-                List<Position> positions = track.trkseg.SelectMany(segment => segment.trkpt).Select(ToPosition).ToList();
+                // Measure each segment separately. Joining segments would introduce artificial
+                // distance and destroy the gaps that distinguish separate recording sections.
+                var allPositions = new List<Position>();
+                float totalDistanceMeters = 0;
 
-                //Recorded tracks already have elevation data, so no extra points are needed to look it up
-                bool hasElevation = positions.Count > 0 && positions.All(position => position.ElevationSpecified);
-
-                ParsedRoute? parsed = Measure(positions, densify: !hasElevation);
-                if (parsed == null)
+                foreach (trksegType segment in track.trkseg)
                 {
+                    List<Position> positions = segment.trkpt.Select(ToPosition).ToList();
+                    if (positions.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    bool hasElevation = positions.All(position => position.ElevationSpecified);
+                    ParsedRoute? parsed = positions.Count > 1
+                        ? Measure(positions, densify: !hasElevation)
+                        : null;
+
+                    if (parsed != null)
+                    {
+                        segment.trkpt.Clear();
+                        foreach (Position position in parsed.Positions)
+                        {
+                            segment.trkpt.Add(ToWaypoint(position));
+                        }
+
+                        totalDistanceMeters += parsed.DistanceMeters;
+                        allPositions.AddRange(parsed.Positions);
+                    }
+                    else
+                    {
+                        // Retain single-point or zero-distance segments without using them
+                        // to calculate the track's travelled distance.
+                        allPositions.AddRange(positions);
+                    }
+                }
+
+                if (totalDistanceMeters <= 0 || allPositions.Count <= 1)
+                {
+                    Log.Information("GpxImporter - Track '{Name}' has no measurable segments", track.name);
                     return false;
                 }
 
-                //Rebuild the track as a single segment, as it might contain extensions
-                while (track.trkseg.Count > 1)
-                {
-                    track.trkseg.RemoveAt(track.trkseg.Count - 1);
-                }
-
-                track.trkseg[0].trkpt.Clear();
-                foreach (Position position in parsed.Positions)
-                {
-                    track.trkseg[0].trkpt.Add(ToWaypoint(position));
-                }
-
+                var parsedTrack = new ParsedRoute(totalDistanceMeters, allPositions);
                 GpxClass gpx = CreateGpx(track.name, track.desc);
                 gpx.Tracks.Add(track);
 
-                return await SaveNewAsync(GPXType.Track, track.name, track.desc, gpx, parsed, downloadOfflineMap);
+                return await SaveNewAsync(GPXType.Track, track.name, track.desc, gpx, parsedTrack, downloadOfflineMap);
             }
             catch (Exception ex)
             {
