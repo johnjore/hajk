@@ -350,7 +350,7 @@ namespace hajk.Fragments
                 Image = "embedded://hajk.Images.Dog.png",
                 SymbolScale = 1.0f,
                 RotateWithMap = false,
-                Offset = new Offset(0, 0),
+                Offset = new Mapsui.Styles.Offset(0, 0),
                 MinVisible = 0.0f,
             });
             if (_selectionLayer == null)
