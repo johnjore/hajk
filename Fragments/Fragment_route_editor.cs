@@ -100,6 +100,11 @@ namespace hajk.Fragments
                     {
                         _routeTrack.Name = name.Text?.Trim();
                         _routeTrack.LineColor = ColorValues[color.SelectedItemPosition];
+                        string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(_routeTrack.GPXType, _gpx, _routeTrack.LineColor);
+                        if (thumbnail != null)
+                        {
+                            _routeTrack.ImageBase64String = thumbnail;
+                        }
                         await RouteDatabase.SaveRouteTrackAsync(_routeTrack);
                         DisplayMapItems.RefreshRouteTrackOnMap(_routeTrack);
                         Fragment_gpx.mAdapter?.UpdateItems(_routeTrack.GPXType);
