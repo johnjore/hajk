@@ -10,6 +10,7 @@ using Mapsui.Projections;
 using SharpGPX;
 using SharpGPX.GPX1_1;
 using System.Text.Json;
+using System.Diagnostics;
 using SQLite;
 
 namespace hajk.Fragments
@@ -21,9 +22,21 @@ namespace hajk.Fragments
         private const double FineTerrainSpacing = 30;
         private const double CoarseTerrainSpacing = 1_000;
         private const double FineTerrainPadding = 500;
-        private const int MaxFineTerrainIntervals = 48;
+        private const int MaxFineTerrainIntervals = 200;
         private const int MaxCoarseTerrainIntervals = 12;
         private Android.Webkit.WebView? _webView;
+
+        private sealed class ElevationDiagnostics
+        {
+            public long SampleCount, ValidSampleCount, InvalidSampleCount, ZeroElevationCount;
+            public double MinimumElevation = double.PositiveInfinity;
+            public double MaximumElevation = double.NegativeInfinity;
+            public int MissingTileCount, OpenFailureCount, ReadFailureCount;
+            public readonly HashSet<(int Zoom, int X, int Y)> MissingTiles = new();
+            public readonly HashSet<(int Zoom, int X, int Y)> OpenedTiles = new();
+            public readonly List<string> FailureDetails = new();
+            public void AddFailure(string detail) { if (FailureDetails.Count < 20) FailureDetails.Add(detail); }
+        }
 
         public static Fragment_gpx_3d Create(int routeId)
         {
@@ -58,16 +71,20 @@ namespace hajk.Fragments
 
         private async Task LoadRouteAsync(Android.Views.View view)
         {
+            var totalTimer = Stopwatch.StartNew();
             try
             {
                 int routeId = Arguments?.GetInt(RouteIdArgument) ?? 0;
+                var databaseTimer = Stopwatch.StartNew();
                 GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(routeId);
+                Serilog.Log.Information("Fragment_gpx_3d PERF - Route database read: {ElapsedMs} ms", databaseTimer.ElapsedMilliseconds);
                 if (record?.GPX == null)
                 {
                     ShowError(view, "The route or track could not be loaded");
                     return;
                 }
 
+                var parseTimer = Stopwatch.StartNew();
                 // Parse and extract every continuous segment off the UI thread. Large GPX files
                 // can contain hundreds of thousands of points.
                 var parsedGpx = await Task.Run(() =>
@@ -78,6 +95,7 @@ namespace hajk.Fragments
                     var bounds = allPoints.Count > 0 ? GetBounds(allPoints) : (0d, 0d, 0d, 0d);
                     return (Gpx: imported, Segments: segments, Points: allPoints, Bounds: bounds);
                 });
+                Serilog.Log.Information("Fragment_gpx_3d PERF - GPX parse/extract/bounds: {ElapsedMs} ms", parseTimer.ElapsedMilliseconds);
                 GpxClass gpx = parsedGpx.Gpx;
                 var routeSegments = parsedGpx.Segments;
                 var points = parsedGpx.Points;
@@ -88,7 +106,15 @@ namespace hajk.Fragments
                 }
 
                 var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsedGpx.Bounds;
-                const double padding = 10_000;
+                const double worldSize = 40075016.68557849;
+                double maximumLatitude = Math.Min(
+                    points.Max(point => Math.Abs(point.Latitude)), 85.05112878);
+                double latitudeCosine = Math.Cos(maximumLatitude * Math.PI / 180);
+                double projectedCorridorRadius = DetailMapCorridorRadiusMeters / Math.Max(latitudeCosine, 0.08);
+                double mapTileSize = worldSize / (1 << DetailMapZoom);
+                // A selected tile can extend to its far corner beyond the 3 km corridor.
+                // Include the full tile footprint in the terrain sample bounds.
+                double padding = projectedCorridorRadius + mapTileSize * Math.Sqrt(2);
                 double minX = routeMinX - padding;
                 double minY = routeMinY - padding;
                 double maxX = routeMaxX + padding;
@@ -98,13 +124,17 @@ namespace hajk.Fragments
                 double[] zCoordinates = BuildTerrainAxis(minY, maxY, routeMinY, routeMaxY);
                 Array.Reverse(zCoordinates);
 
-                var elevationFiles = new Dictionary<string, GeoTiff>(StringComparer.Ordinal);
+                var elevationFiles = new Dictionary<(int Zoom, int X, int Y), GeoTiff?>();
+                var elevationDiagnostics = new ElevationDiagnostics();
                 try
                 {
-                    var heights = await Task.Run(() => SampleTerrain(xCoordinates, zCoordinates, elevationFiles));
+                    var stageTimer = Stopwatch.StartNew();
+                    var heights = await Task.Run(() => SampleTerrain(xCoordinates, zCoordinates, elevationFiles, elevationDiagnostics));
+                    Serilog.Log.Information("Fragment_gpx_3d PERF - Elevation grid {Width}x{Height}: {ElapsedMs} ms", xCoordinates.Length, zCoordinates.Length, stageTimer.ElapsedMilliseconds);
                     float[] validTerrainHeights = heights.Where(float.IsFinite).OrderBy(height => height).ToArray();
                     if (validTerrainHeights.Length == 0)
                     {
+                        ReportElevationDiagnostics(elevationDiagnostics, xCoordinates.Length, zCoordinates.Length);
                         ShowError(view, "No downloaded elevation tiles cover this route. Download its offline elevation data first.");
                         return;
                     }
@@ -115,6 +145,7 @@ namespace hajk.Fragments
                     double[] localXCoordinates = xCoordinates.Select(x => x - originX).ToArray();
                     double[] localZCoordinates = zCoordinates.Select(y => y - originY).ToArray();
 
+                    stageTimer.Restart();
                     var routeGeometry = await Task.Run(() =>
                     {
                         var renderedSegments = new List<object>();
@@ -134,7 +165,7 @@ namespace hajk.Fragments
                                 {
                                     // Routes use the local elevation model, as they do during import.
                                     // Recorded tracks retain their GPX elevation and only use terrain as a fallback.
-                                    double? terrainElevation = ReadLocalElevation(point.Latitude, point.Longitude, elevationFiles);
+                                    double? terrainElevation = ReadLocalElevationProjected(y, x, elevationFiles, elevationDiagnostics);
                                     if (terrainElevation.HasValue)
                                     {
                                         elevation = terrainElevation;
@@ -179,8 +210,14 @@ namespace hajk.Fragments
                             TerrainSurfaceCorrectionCount: terrainSurfaceCorrections,
                             GpxElevationCount: points.Count(point => point.Elevation.HasValue));
                     });
+                    Serilog.Log.Information("Fragment_gpx_3d PERF - GPX elevation/conformance/geometry: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
                     var renderedRouteSegments = routeGeometry.Segments;
                     int renderedRoutePoints = routeGeometry.PointCount;
+                    int missingTerrainSamples = heights.Count(height => !float.IsFinite(height));
+                    Serilog.Log.Information(
+                        "Fragment_gpx_3d - Terrain sample grid is {GridWidth} x {GridHeight} ({SampleCount} samples, {MissingSampleCount} missing)",
+                        xCoordinates.Length, zCoordinates.Length,
+                        (long)xCoordinates.Length * zCoordinates.Length, missingTerrainSamples);
                     Serilog.Log.Information(
                         "Fragment_gpx_3d - Prepared {SegmentCount} GPX segments and {PointCount} points; {GpxElevationCount} GPX elevations, {TerrainElevationCount} terrain fallbacks, {InterpolatedElevationCount} interpolated elevations, {TerrainSurfaceCorrectionCount} terrain-surface corrections",
                         renderedRouteSegments.Count, renderedRoutePoints,
@@ -188,6 +225,7 @@ namespace hajk.Fragments
                         routeGeometry.TerrainElevationCount, routeGeometry.InterpolatedElevationCount,
                         routeGeometry.TerrainSurfaceCorrectionCount);
 
+                    stageTimer.Restart();
                     var pois = Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b)
                         ? await POIDatabase.GetAllPOIsAsync()
                         : new List<GPXDataPOI>();
@@ -198,7 +236,7 @@ namespace hajk.Fragments
                         {
                             var (poiX, poiY) = SphericalMercator.FromLonLat((double)poi.Lon, (double)poi.Lat);
                             if (poiX < minX || poiX > maxX || poiY < minY || poiY > maxY) continue;
-                            double? poiElevation = ReadLocalElevation((double)poi.Lat, (double)poi.Lon, elevationFiles);
+                            double? poiElevation = ReadLocalElevationProjected(poiY, poiX, elevationFiles, elevationDiagnostics);
                             if (poiElevation.HasValue)
                             {
                                 result.Add(new
@@ -214,7 +252,11 @@ namespace hajk.Fragments
                         return result;
                     });
 
-                    var mapTiles = await Task.Run(() => LoadMapTiles(minX, minY, maxX, maxY));
+                    Serilog.Log.Information("Fragment_gpx_3d PERF - POI query/projection/elevation: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
+                    ReportElevationDiagnostics(elevationDiagnostics, xCoordinates.Length, zCoordinates.Length);
+                    stageTimer.Restart();
+                    var corridorMapTiles = await Task.Run(() => LoadCorridorMapTiles(routeSegments));
+                    Serilog.Log.Information("Fragment_gpx_3d PERF - Map corridor selection/SQLite/base64: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
                     var data = new
                     {
                         gridWidth = xCoordinates.Length,
@@ -232,12 +274,17 @@ namespace hajk.Fragments
                         routeSegments = renderedRouteSegments,
                         routePointCount = renderedRoutePoints,
                         pois = poiPoints,
-                        map = mapTiles,
+                        detailMap = corridorMapTiles,
+                        viewExtent = Math.Max(
+                            routeMaxX - routeMinX + 2 * padding,
+                            routeMaxY - routeMinY + 2 * padding),
                         color = record.LineColor ?? (record.GPXType == GPXType.Route ? "Blue" : "Red"),
                         name = record.Name ?? string.Empty
                     };
 
+                    stageTimer.Restart();
                     string json = await Task.Run(() => JsonSerializer.Serialize(data));
+                    Serilog.Log.Information("Fragment_gpx_3d PERF - JSON serialization ({JsonChars} chars): {ElapsedMs} ms", json.Length, stageTimer.ElapsedMilliseconds);
                     string html = ViewerHtml.Replace("__GPX_DATA__", json, StringComparison.Ordinal);
                     if (_webView == null || !IsAdded)
                     {
@@ -248,12 +295,13 @@ namespace hajk.Fragments
                     _webView.Settings.DomStorageEnabled = false;
                     _webView.SetBackgroundColor(Android.Graphics.Color.Rgb(225, 235, 242));
                     _webView.LoadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
+                    Serilog.Log.Information("Fragment_gpx_3d PERF - WebView load submitted; total preparation: {ElapsedMs} ms", totalTimer.ElapsedMilliseconds);
                 }
                 finally
                 {
-                    foreach (GeoTiff tile in elevationFiles.Values)
+                    foreach (GeoTiff? tile in elevationFiles.Values)
                     {
-                        tile.Dispose();
+                        tile?.Dispose();
                     }
                 }
             }
@@ -482,13 +530,32 @@ namespace hajk.Fragments
             List<double> parameters, double start, double end, double[] coordinates)
         {
             double delta = end - start;
-            if (Math.Abs(delta) < 1e-9) return;
+            if (Math.Abs(delta) < 1e-9 || coordinates.Length < 3) return;
 
-            double minimum = Math.Min(start, end);
-            double maximum = Math.Max(start, end);
-            foreach (double coordinate in coordinates)
+            double minimum = Math.Min(start, end) + 1e-8;
+            double maximum = Math.Max(start, end) - 1e-8;
+            bool ascending = coordinates[0] < coordinates[^1];
+
+            // Find the first grid coordinate inside the segment's range. Scanning the
+            // complete terrain axis for every GPX edge was O(points * grid dimension);
+            // binary search makes it O(log grid dimension + crossed cells).
+            int low = 0;
+            int high = coordinates.Length;
+            while (low < high)
             {
-                if (coordinate <= minimum + 1e-8 || coordinate >= maximum - 1e-8) continue;
+                int middle = low + (high - low) / 2;
+                bool beforeRange = ascending
+                    ? coordinates[middle] <= minimum
+                    : coordinates[middle] >= maximum;
+                if (beforeRange) low = middle + 1;
+                else high = middle;
+            }
+
+            for (int i = low; i < coordinates.Length; i++)
+            {
+                double coordinate = coordinates[i];
+                if (ascending ? coordinate >= maximum : coordinate <= minimum) break;
+
                 double t = (coordinate - start) / delta;
                 if (t > 1e-9 && t < 1 - 1e-9) parameters.Add(t);
             }
@@ -631,15 +698,28 @@ namespace hajk.Fragments
             }
         }
 
-        private static float[] SampleTerrain(double[] xCoordinates, double[] zCoordinates, Dictionary<string, GeoTiff> openTiles)
+        private static float[] SampleTerrain(
+            double[] xCoordinates, double[] zCoordinates,
+            Dictionary<(int Zoom, int X, int Y), GeoTiff?> openTiles,
+            ElevationDiagnostics diagnostics)
         {
             var heights = new float[xCoordinates.Length * zCoordinates.Length];
             for (int row = 0; row < zCoordinates.Length; row++)
             {
+                double northing = zCoordinates[row];
+                int rowOffset = row * xCoordinates.Length;
                 for (int column = 0; column < xCoordinates.Length; column++)
                 {
-                    var (longitude, latitude) = SphericalMercator.ToLonLat(xCoordinates[column], zCoordinates[row]);
-                    heights[row * xCoordinates.Length + column] = (float)(ReadLocalElevation(latitude, longitude, openTiles) ?? float.NaN);
+                    diagnostics.SampleCount++;
+                    double? elevation = ReadLocalElevationProjected(northing, xCoordinates[column], openTiles, diagnostics, countZeroElevation: true);
+                    if (elevation.HasValue)
+                    {
+                        diagnostics.ValidSampleCount++;
+                        diagnostics.MinimumElevation = Math.Min(diagnostics.MinimumElevation, elevation.Value);
+                        diagnostics.MaximumElevation = Math.Max(diagnostics.MaximumElevation, elevation.Value);
+                    }
+                    else diagnostics.InvalidSampleCount++;
+                    heights[rowOffset + column] = (float)(elevation ?? float.NaN);
                 }
             }
 
@@ -647,48 +727,156 @@ namespace hajk.Fragments
         }
 
         /// <summary>Reads an already-downloaded GeoTIFF only. This method never starts a network request.</summary>
-        private static double? ReadLocalElevation(double latitude, double longitude, Dictionary<string, GeoTiff> openTiles)
+        private static double? ReadLocalElevation(
+            double latitude, double longitude,
+            Dictionary<(int Zoom, int X, int Y), GeoTiff?> openTiles)
         {
-            var position = new GPXUtils.Position(latitude, longitude, 0, false, null);
-            var tile = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, position)?.FirstOrDefault();
-            if (tile == null)
+            if (!double.IsFinite(latitude) || !double.IsFinite(longitude) ||
+                latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180)
+                return null;
+
+            var (easting, northing) = SphericalMercator.FromLonLat(longitude, latitude);
+            return ReadLocalElevationProjected(northing, easting, openTiles);
+        }
+
+        private static double? ReadLocalElevationProjected(
+            double northing, double easting,
+            Dictionary<(int Zoom, int X, int Y), GeoTiff?> openTiles,
+            ElevationDiagnostics? diagnostics = null,
+            bool countZeroElevation = false)
+        {
+            // AwesomeTiles uses the standard XYZ Web Mercator tile scheme. Calculate the
+            // index directly instead of allocating a Position and a one-tile TileRange for
+            // every terrain-grid sample and every GPX point.
+            if (!double.IsFinite(northing) || !double.IsFinite(easting))
             {
+                if (diagnostics != null) diagnostics.InvalidSampleCount++;
                 return null;
             }
 
-            string file = System.IO.Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder,
-                $"{tile.Zoom}-{tile.X}-{tile.Y}.tif");
-            if (!File.Exists(file))
+            int zoom = Fragment_Preferences.Elevation_Tile_Zoom;
+            int tileCount = 1 << zoom;
+            const double halfWorld = 20037508.342789244;
+            int tileX = Math.Clamp((int)Math.Floor((easting + halfWorld) / (2 * halfWorld) * tileCount), 0, tileCount - 1);
+            int tileY = Math.Clamp((int)Math.Floor((halfWorld - northing) / (2 * halfWorld) * tileCount), 0, tileCount - 1);
+
+            var tileKey = (Zoom: zoom, X: tileX, Y: tileY);
+            if (!openTiles.TryGetValue(tileKey, out GeoTiff? geoTiff))
             {
-                return null;
+                string file = System.IO.Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder,
+                    $"{zoom}-{tileX}-{tileY}.tif");
+                if (!File.Exists(file))
+                {
+                    // Cache missing files too; otherwise dense grids repeatedly hit the filesystem
+                    // for every sample that falls inside the same unavailable elevation tile.
+                    openTiles.Add(tileKey, null);
+                    if (diagnostics != null)
+                    {
+                        diagnostics.MissingTileCount++;
+                        diagnostics.MissingTiles.Add(tileKey);
+                        diagnostics.AddFailure($"Missing tile {zoom}-{tileX}-{tileY}");
+                    }
+                    return null;
+                }
+
+                try
+                {
+                    geoTiff = new GeoTiff(file);
+                    openTiles.Add(tileKey, geoTiff);
+                    diagnostics?.OpenedTiles.Add(tileKey);
+                }
+                catch (Exception ex)
+                {
+                    openTiles.Add(tileKey, null);
+                    if (diagnostics != null)
+                    {
+                        diagnostics.OpenFailureCount++;
+                        diagnostics.AddFailure($"Open {zoom}-{tileX}-{tileY}: {ex.GetType().Name}: {ex.Message}");
+                    }
+                    return null;
+                }
             }
 
-            if (!openTiles.TryGetValue(file, out GeoTiff? geoTiff))
+            if (geoTiff == null)
             {
-                geoTiff = new GeoTiff(file);
-                openTiles.Add(file, geoTiff);
+                return null;
             }
 
             try
             {
-                var (easting, northing) = SphericalMercator.FromLonLat(longitude, latitude);
                 float elevation = geoTiff.GetElevationAtLatLon(northing, easting);
-                return float.IsFinite(elevation) && elevation > -1000 && elevation < 10000 ? elevation : null;
+                if (elevation == 0f)
+                {
+                    if (diagnostics != null && countZeroElevation)
+                    {
+                        diagnostics.ZeroElevationCount++;
+                        diagnostics.AddFailure($"Zero-metre elevation in {zoom}-{tileX}-{tileY}");
+                    }
+                    return null;
+                }
+                if (float.IsFinite(elevation) && elevation > -1000 && elevation < 10000) return elevation;
+                diagnostics?.AddFailure($"Invalid/no-data sample in {zoom}-{tileX}-{tileY}: {elevation}");
+                return null;
             }
             catch (Exception ex)
             {
-                Serilog.Log.Debug(ex, "Fragment_gpx_3d - No elevation sample at {Latitude}, {Longitude}", latitude, longitude);
+                if (diagnostics != null)
+                {
+                    diagnostics.ReadFailureCount++;
+                    diagnostics.AddFailure($"Read {zoom}-{tileX}-{tileY}: {ex.GetType().Name}: {ex.Message}");
+                }
+                Serilog.Log.Debug(ex, "Fragment_gpx_3d - No elevation sample at projected {Northing}, {Easting}", northing, easting);
                 return null;
             }
         }
 
 
-        /// <summary>Loads already-cached raster map tiles for the expanded terrain bounds. This method never downloads tiles.</summary>
-        private static object? LoadMapTiles(double minX, double minY, double maxX, double maxY)
+        private static void ReportElevationDiagnostics(ElevationDiagnostics diagnostics, int gridWidth, int gridHeight)
+        {
+            Serilog.Log.Information(
+                "Fragment_gpx_3d ELEVATION - Grid {GridWidth}x{GridHeight}; samples {SampleCount}, valid {ValidSampleCount}, zero elevations {ZeroElevationCount}, other missing {InvalidSampleCount}, range {MinimumElevation}..{MaximumElevation} m; opened tiles {OpenedTileCount}, missing tile files {MissingTileCount}, open failures {OpenFailureCount}, read failures {ReadFailureCount}",
+                gridWidth, gridHeight, diagnostics.SampleCount, diagnostics.ValidSampleCount,
+                diagnostics.ZeroElevationCount, diagnostics.InvalidSampleCount,
+                double.IsFinite(diagnostics.MinimumElevation) ? diagnostics.MinimumElevation : double.NaN,
+                double.IsFinite(diagnostics.MaximumElevation) ? diagnostics.MaximumElevation : double.NaN,
+                diagnostics.OpenedTiles.Count, diagnostics.MissingTileCount,
+                diagnostics.OpenFailureCount, diagnostics.ReadFailureCount);
+
+            SentrySdk.CaptureMessage("3D terrain elevation diagnostics", scope =>
+            {
+                scope.SetExtra("grid_width", gridWidth);
+                scope.SetExtra("grid_height", gridHeight);
+                scope.SetExtra("sample_count", diagnostics.SampleCount);
+                scope.SetExtra("valid_samples", diagnostics.ValidSampleCount);
+                scope.SetExtra("missing_samples", diagnostics.InvalidSampleCount);
+                scope.SetExtra("zero_elevation_samples", diagnostics.ZeroElevationCount);
+                scope.SetExtra("minimum_elevation_m", double.IsFinite(diagnostics.MinimumElevation) ? diagnostics.MinimumElevation : null);
+                scope.SetExtra("maximum_elevation_m", double.IsFinite(diagnostics.MaximumElevation) ? diagnostics.MaximumElevation : null);
+                scope.SetExtra("opened_tiles", diagnostics.OpenedTiles.Count);
+                scope.SetExtra("missing_tile_files", diagnostics.MissingTileCount);
+                scope.SetExtra("open_failures", diagnostics.OpenFailureCount);
+                scope.SetExtra("read_failures", diagnostics.ReadFailureCount);
+                scope.SetExtra("missing_tile_keys", string.Join(",", diagnostics.MissingTiles.Take(30).Select(tile => $"{tile.Zoom}-{tile.X}-{tile.Y}")));
+                scope.SetExtra("failure_details", string.Join(" | ", diagnostics.FailureDetails));
+            });
+        }
+
+        private const int DetailMapZoom = 14;
+        private const int DetailAtlasColumns = 4;
+        private const int DetailTilesPerAtlas = DetailAtlasColumns * DetailAtlasColumns;
+        private const double DetailMapCorridorRadiusMeters = 3000;
+
+        /// <summary>
+        /// Loads only cached zoom-14 tiles whose tile rectangles are within 3 km of a
+        /// continuous GPX segment. The resulting tile set forms a narrow corridor rather
+        /// than a rectangular area around the GPX bounds.
+        /// </summary>
+        private static object? LoadCorridorMapTiles(
+            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments)
         {
             string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder,
                 TileCache.GetBrowseSourceName() + TileCache.MbTilesFileExtension);
-            if (!File.Exists(databasePath))
+            if (!File.Exists(databasePath) || routeSegments.Count == 0)
             {
                 return null;
             }
@@ -698,86 +886,225 @@ namespace hajk.Fragments
             {
                 connection = new SQLiteConnection(databasePath, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
                 const double worldSize = 40075016.68557849;
-                int desiredZoom = Math.Max(0, Fragment_Preferences.MaxZoom - 3);
-                const int MaxMapTilesInTextureAtlas = 64;
-                const int MaxMapTilesPerAtlasSide = 16;
+                var availableTiles = new List<(int Zoom, int X, int Y, byte[] Data)>();
+                const int QueryBatchSize = 350;
 
-                List<MapTile> rows = new();
-                int selectedZoom = -1;
-                int minTileX = 0, maxTileX = 0, minTileY = 0, maxTileY = 0;
-                for (int zoom = desiredZoom; zoom >= 0; zoom--)
+                // All rendered map tiles use one zoom level and one ground-distance corridor.
+                foreach (var level in new[]
                 {
-                    int count = 1 << zoom;
-                    minTileX = Math.Clamp((int)Math.Floor((minX / worldSize + 0.5) * count), 0, count - 1);
-                    maxTileX = Math.Clamp((int)Math.Floor((maxX / worldSize + 0.5) * count), 0, count - 1);
-                    minTileY = Math.Clamp((int)Math.Floor((0.5 - maxY / worldSize) * count), 0, count - 1);
-                    maxTileY = Math.Clamp((int)Math.Floor((0.5 - minY / worldSize) * count), 0, count - 1);
-                    int minTmsRow = count - maxTileY - 1;
-                    int maxTmsRow = count - minTileY - 1;
+                    (Zoom: DetailMapZoom, RadiusMeters: DetailMapCorridorRadiusMeters)
+                })
+                {
+                    int tileCount = 1 << level.Zoom;
+                    double tileSize = worldSize / tileCount;
+                    double halfWorld = worldSize / 2;
+                    var selectedTiles = new HashSet<(int X, int Y)>();
 
-                    int tileWidth = maxTileX - minTileX + 1;
-                    int tileHeight = maxTileY - minTileY + 1;
-                    long tileCountInBounds = (long)tileWidth * tileHeight;
-                    if (tileCountInBounds > MaxMapTilesInTextureAtlas ||
-                        tileWidth > MaxMapTilesPerAtlasSide || tileHeight > MaxMapTilesPerAtlasSide)
+                    foreach (var segment in routeSegments)
                     {
-                        continue;
+                        for (int i = 1; i < segment.Count; i++)
+                        {
+                            var start = segment[i - 1];
+                            var end = segment[i];
+                            var (startX, startY) = SphericalMercator.FromLonLat(start.Longitude, start.Latitude);
+                            var (endX, endY) = SphericalMercator.FromLonLat(end.Longitude, end.Latitude);
+
+                            // Web Mercator distances are enlarged by sec(latitude). Use the
+                            // more conservative endpoint latitude for this GPX segment.
+                            double maximumLatitude = Math.Max(Math.Abs(start.Latitude), Math.Abs(end.Latitude));
+                            double cosine = Math.Cos(maximumLatitude * Math.PI / 180);
+                            if (!double.IsFinite(cosine) || cosine <= 0) continue;
+                            double projectedRadius = level.RadiusMeters / cosine;
+
+                            int minTileX = Math.Clamp((int)Math.Floor((Math.Min(startX, endX) - projectedRadius + halfWorld) / tileSize), 0, tileCount - 1);
+                            int maxTileX = Math.Clamp((int)Math.Floor((Math.Max(startX, endX) + projectedRadius + halfWorld) / tileSize), 0, tileCount - 1);
+                            int minTileY = Math.Clamp((int)Math.Floor((halfWorld - Math.Max(startY, endY) - projectedRadius) / tileSize), 0, tileCount - 1);
+                            int maxTileY = Math.Clamp((int)Math.Floor((halfWorld - Math.Min(startY, endY) + projectedRadius) / tileSize), 0, tileCount - 1);
+
+                            for (int tileY = minTileY; tileY <= maxTileY; tileY++)
+                            {
+                                double tileMaxY = halfWorld - tileY * tileSize;
+                                double tileMinY = tileMaxY - tileSize;
+                                for (int tileX = minTileX; tileX <= maxTileX; tileX++)
+                                {
+                                    var key = (X: tileX, Y: tileY);
+                                    if (selectedTiles.Contains(key)) continue;
+
+                                    double tileMinX = tileX * tileSize - halfWorld;
+                                    double tileMaxX = tileMinX + tileSize;
+                                    if (SegmentWithinDistanceOfRectangle(
+                                        startX, startY, endX, endY,
+                                        tileMinX, tileMinY, tileMaxX, tileMaxY,
+                                        projectedRadius))
+                                    {
+                                        selectedTiles.Add(key);
+                                    }
+                                }
+                            }
+                        }
                     }
 
-                    lock (connection)
+                    if (selectedTiles.Count == 0) continue;
+
+                    // Bounded SQL batches stay below SQLite's variable limit, including
+                    // long GPX files whose corridor crosses many tiles.
+                    var candidates = selectedTiles.OrderBy(tile => tile.Y).ThenBy(tile => tile.X).ToList();
+                    var rows = new List<MapTile>();
+                    for (int offset = 0; offset < candidates.Count; offset += QueryBatchSize)
                     {
-                        rows = connection.Query<MapTile>(
-                            "SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles WHERE zoom_level = ? AND tile_column BETWEEN ? AND ? AND tile_row BETWEEN ? AND ?",
-                            zoom, minTileX, maxTileX, minTmsRow, maxTmsRow);
+                        var batch = candidates.Skip(offset).Take(QueryBatchSize).ToList();
+                        var conditions = string.Join(" OR ", batch.Select(_ => "(tile_column = ? AND tile_row = ?)"));
+                        var arguments = new object[1 + batch.Count * 2];
+                        arguments[0] = level.Zoom;
+                        for (int i = 0; i < batch.Count; i++)
+                        {
+                            arguments[1 + i * 2] = batch[i].X;
+                            arguments[2 + i * 2] = tileCount - batch[i].Y - 1; // MBTiles stores TMS rows.
+                        }
+
+                        string sql = "SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles WHERE zoom_level = ? AND (" + conditions + ")";
+                        lock (connection)
+                        {
+                            rows.AddRange(connection.Query<MapTile>(sql, arguments));
+                        }
                     }
 
-                    if (rows.Count > 0)
-                    {
-                        selectedZoom = zoom;
-                        break;
-                    }
+                    var levelTiles = rows
+                        .Where(tile => tile.TileData is { Length: > 0 })
+                        .GroupBy(tile => (X: tile.TileColumn, Y: tileCount - tile.TileRow - 1))
+                        .Select(group => group.First())
+                        .ToList();
+
+                    availableTiles.AddRange(levelTiles.Select(tile =>
+                        (Zoom: level.Zoom,
+                         X: tile.TileColumn,
+                         Y: tileCount - tile.TileRow - 1,
+                         Data: tile.TileData!)));
+
+                    Serilog.Log.Information(
+                        "Fragment_gpx_3d - Selected {AvailableTileCount} cached zoom-{Zoom} tiles ({CandidateTileCount} candidates) within {Radius} m GPX corridor",
+                        levelTiles.Count, level.Zoom, selectedTiles.Count, level.RadiusMeters);
                 }
 
-                if (selectedZoom < 0)
+                if (availableTiles.Count == 0)
                 {
                     return null;
                 }
 
-                int tileCount = 1 << selectedZoom;
-                var tiles = rows
-                    .Where(tile => tile.TileData is { Length: > 0 })
-                    .Select(tile => new
-                    {
-                        x = tile.TileColumn,
-                        y = tileCount - tile.TileRow - 1,
-                        src = "data:image/png;base64," + Convert.ToBase64String(tile.TileData!)
-                    })
+                // Atlas slots are assigned across the corridor tile set. Each atlas is
+                // bounded to 4x4 tiles to limit texture size on mobile devices.
+                var orderedTiles = availableTiles
+                    .OrderByDescending(tile => tile.Zoom)
+                    .ThenBy(tile => tile.Y)
+                    .ThenBy(tile => tile.X)
                     .ToList();
 
-                if (tiles.Count == 0)
+                var tiles = orderedTiles.Select((tile, index) => new
                 {
-                    return null;
-                }
+                    x = tile.X,
+                    y = tile.Y,
+                    zoom = tile.Zoom,
+                    atlasIndex = index / DetailTilesPerAtlas,
+                    atlasColumn = index % DetailAtlasColumns,
+                    atlasRow = (index % DetailTilesPerAtlas) / DetailAtlasColumns,
+                    src = "data:image/png;base64," + Convert.ToBase64String(tile.Data)
+                }).ToList();
+
+                long tileDataBytes = orderedTiles.Sum(tile => (long)tile.Data.Length);
+                Serilog.Log.Information(
+                    "Fragment_gpx_3d - Prepared {TileCount} cached zoom-{Zoom} corridor tiles within {Radius} m across {AtlasCount} atlases ({TileDataBytes} compressed bytes)",
+                    tiles.Count, DetailMapZoom, DetailMapCorridorRadiusMeters,
+                    (tiles.Count + DetailTilesPerAtlas - 1) / DetailTilesPerAtlas, tileDataBytes);
 
                 return new
                 {
-                    zoom = selectedZoom,
-                    minTileX,
-                    minTileY,
-                    width = maxTileX - minTileX + 1,
-                    height = maxTileY - minTileY + 1,
+                    atlasColumns = DetailAtlasColumns,
                     tiles
                 };
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "Fragment_gpx_3d - Unable to read cached MBTiles imagery");
+                Serilog.Log.Warning(ex, "Fragment_gpx_3d - Unable to read high-resolution GPX corridor tiles");
                 return null;
             }
             finally
             {
                 connection?.Dispose();
             }
+        }
+
+        private static bool SegmentWithinDistanceOfRectangle(
+            double x0, double y0, double x1, double y1,
+            double minX, double minY, double maxX, double maxY,
+            double radius)
+        {
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            double tMin = 0;
+            double tMax = 1;
+
+            // Liang-Barsky line/rectangle intersection.
+            bool Clip(double p, double q)
+            {
+                if (Math.Abs(p) < 1e-12) return q >= 0;
+                double ratio = q / p;
+                if (p < 0)
+                {
+                    if (ratio > tMax) return false;
+                    if (ratio > tMin) tMin = ratio;
+                }
+                else
+                {
+                    if (ratio < tMin) return false;
+                    if (ratio < tMax) tMax = ratio;
+                }
+
+                return true;
+            }
+
+            if (Clip(-dx, x0 - minX) &&
+                Clip(dx, maxX - x0) &&
+                Clip(-dy, y0 - minY) &&
+                Clip(dy, maxY - y0))
+            {
+                return true;
+            }
+
+            double radiusSquared = radius * radius;
+            if (PointRectangleDistanceSquared(x0, y0, minX, minY, maxX, maxY) <= radiusSquared ||
+                PointRectangleDistanceSquared(x1, y1, minX, minY, maxX, maxY) <= radiusSquared)
+            {
+                return true;
+            }
+
+            return PointSegmentDistanceSquared(minX, minY, x0, y0, x1, y1) <= radiusSquared ||
+                   PointSegmentDistanceSquared(minX, maxY, x0, y0, x1, y1) <= radiusSquared ||
+                   PointSegmentDistanceSquared(maxX, minY, x0, y0, x1, y1) <= radiusSquared ||
+                   PointSegmentDistanceSquared(maxX, maxY, x0, y0, x1, y1) <= radiusSquared;
+        }
+
+        private static double PointRectangleDistanceSquared(
+            double x, double y, double minX, double minY, double maxX, double maxY)
+        {
+            double dx = x < minX ? minX - x : x > maxX ? x - maxX : 0;
+            double dy = y < minY ? minY - y : y > maxY ? y - maxY : 0;
+            return dx * dx + dy * dy;
+        }
+
+        private static double PointSegmentDistanceSquared(
+            double x, double y, double x0, double y0, double x1, double y1)
+        {
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            double lengthSquared = dx * dx + dy * dy;
+            double t = lengthSquared > 0
+                ? Math.Clamp(((x - x0) * dx + (y - y0) * dy) / lengthSquared, 0, 1)
+                : 0;
+            double nearestX = x0 + t * dx;
+            double nearestY = y0 + t * dy;
+            double offsetX = x - nearestX;
+            double offsetY = y - nearestY;
+            return offsetX * offsetX + offsetY * offsetY;
         }
 
         private sealed class WebViewClientWithProgress : WebViewClient
@@ -859,6 +1186,7 @@ if(!gl){
  try{initializeViewer();}catch(error){console.error(error);showFatal('Unable to initialise the 3D renderer: '+(error&&error.message?error.message:'unknown error'));}
 }
 function initializeViewer(){
+ const jsInitStart=performance.now();
  let yaw=-0.35,pitch=0.82,zoom=1,panX=0,panY=0;
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
  const worldSize=40075016.68557849;
@@ -874,7 +1202,7 @@ function initializeViewer(){
  const minHeight=validHeights.length?Math.min.apply(null,validHeights):0;
  const maxHeight=validHeights.length?Math.max.apply(null,validHeights):1;
  const baseHeight=Number.isFinite(data.baseElevation)?data.baseElevation:(minHeight+maxHeight)/2;
- const extent=Math.max(data.maxX-data.minX,data.maxY-data.minY,1);
+ const extent=Math.max(data.viewExtent||Math.max(data.maxX-data.minX,data.maxY-data.minY),1);
  let viewScale=1,depthRange=Math.max(extent*2,Math.abs(maxHeight-minHeight)*3,1000);
  statusElement.textContent=(data.name?data.name+' · ':'')+data.routePointCount+' GPX points · '+data.routeSegments.length+' segments';
 
@@ -921,20 +1249,16 @@ function initializeViewer(){
   'uniform vec2 uViewport;uniform vec2 uPan;uniform float uYaw;uniform float uPitch;'+
   'uniform float uScale;uniform float uZoom;uniform float uBaseHeight;'+
   'uniform float uVerticalScale;uniform float uDepthRange;';
- const terrainProgram=createProgram(
+ const detailProgram=createProgram(
   'attribute vec3 aPosition;attribute vec2 aUv;attribute vec3 aNormal;'+commonUniformDeclarations+
-  'varying vec2 vUv;varying float vElevation;varying float vLight;'+projectionFunction+
-  'void main(){gl_Position=projectPoint(aPosition);vUv=aUv;vElevation=aPosition.y;'+
+  'varying vec2 vUv;varying float vLight;'+projectionFunction+
+  'void main(){gl_Position=projectPoint(aPosition);vUv=aUv;'+
   'vec3 n=normalize(aNormal);vLight=0.72+0.28*max(dot(n,normalize(vec3(-0.35,0.85,0.4))),0.0);}',
-  'precision mediump float;uniform sampler2D uMap;uniform float uMapReady;'+
-  'uniform float uMinHeight;uniform float uMaxHeight;varying vec2 vUv;varying float vElevation;varying float vLight;'+
-  'void main(){float t=clamp((vElevation-uMinHeight)/max(1.0,uMaxHeight-uMinHeight),0.0,1.0);'+
-  'vec3 low=vec3(0.27,0.43,0.25);vec3 middle=vec3(0.54,0.62,0.35);vec3 high=vec3(0.69,0.66,0.55);'+
-  'vec3 heightColor=t<0.58?mix(low,middle,t/0.58):mix(middle,high,(t-0.58)/0.42);'+
-  'vec4 mapColor=texture2D(uMap,vUv);vec3 color=mix(heightColor,mapColor.rgb,uMapReady*mapColor.a*0.84);'+
-  'gl_FragColor=vec4(color*vLight,1.0);}',
+  'precision mediump float;uniform sampler2D uDetailMap;varying vec2 vUv;varying float vLight;'+
+  'void main(){vec4 mapColor=texture2D(uDetailMap,vUv);if(mapColor.a<0.5)discard;'+
+  'gl_FragColor=vec4(mapColor.rgb*vLight,1.0);}',
   ['aPosition','aUv','aNormal'],
-  cameraUniforms.concat(['uMap','uMapReady','uMinHeight','uMaxHeight'])
+  cameraUniforms.concat(['uDetailMap'])
  );
  const routeProgram=createProgram(
   'attribute vec3 aPosition;attribute vec3 aPrevious;attribute vec3 aNext;attribute float aSide;'+
@@ -1001,9 +1325,7 @@ function initializeViewer(){
  function buildTerrain(){
   const count=gridWidth*gridHeight;
   const positions=new Float32Array(count*3);
-  const uvs=new Float32Array(count*2);
-  const indices=[];
-  const map=data.map;
+  const normals=new Float32Array(count*3);
   for(let row=0;row<gridHeight;row++){
    for(let column=0;column<gridWidth;column++){
     const index=row*gridWidth+column;
@@ -1011,52 +1333,261 @@ function initializeViewer(){
     positions[index*3]=data.xCoordinates[column];
     positions[index*3+1]=Number.isFinite(height)?height:baseHeight;
     positions[index*3+2]=data.zCoordinates[row];
-    if(map){
-     const absoluteX=data.xCoordinates[column]+data.originX;
-     const absoluteY=data.zCoordinates[row]+data.originY;
-     const tileCount=1<<map.zoom;
-     const tileX=(absoluteX/worldSize+0.5)*tileCount-map.minTileX;
-     const tileY=(0.5-absoluteY/worldSize)*tileCount-map.minTileY;
-     uvs[index*2]=tileX/Math.max(1,map.width);
-     uvs[index*2+1]=tileY/Math.max(1,map.height);
-    }
    }
   }
-  for(let row=0;row<gridHeight-1;row++){
-   for(let column=0;column<gridWidth-1;column++){
-    const a=row*gridWidth+column,b=a+1,d=(row+1)*gridWidth+column+1,e=d-1;
-    if(Number.isFinite(data.heights[a])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[b]))indices.push(a,e,b);
-    if(Number.isFinite(data.heights[b])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[d]))indices.push(b,e,d);
-   }
-  }
-  const normals=new Float32Array(count*3);
-  for(let i=0;i<indices.length;i+=3){
-   const ia=indices[i],ib=indices[i+1],ic=indices[i+2];
+  const addFaceNormal=(ia,ib,ic)=>{
    const ax=positions[ia*3],ay=positions[ia*3+1],az=positions[ia*3+2];
    const bx=positions[ib*3],by=positions[ib*3+1],bz=positions[ib*3+2];
    const cx=positions[ic*3],cy=positions[ic*3+1],cz=positions[ic*3+2];
    const ux=bx-ax,uy=by-ay,uz=bz-az,vx=cx-ax,vy=cy-ay,vz=cz-az;
    let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
    if(ny<0){nx=-nx;ny=-ny;nz=-nz;}
-   for(const index of [ia,ib,ic]){normals[index*3]+=nx;normals[index*3+1]+=ny;normals[index*3+2]+=nz;}
+   for(const index of [ia,ib,ic]){
+    normals[index*3]+=nx;
+    normals[index*3+1]+=ny;
+    normals[index*3+2]+=nz;
+   }
+  };
+  for(let row=0;row<gridHeight-1;row++){
+   for(let column=0;column<gridWidth-1;column++){
+    const a=row*gridWidth+column,b=a+1,d=(row+1)*gridWidth+column+1,e=d-1;
+    if(Number.isFinite(data.heights[a])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[b]))
+     addFaceNormal(a,e,b);
+    if(Number.isFinite(data.heights[b])&&Number.isFinite(data.heights[e])&&Number.isFinite(data.heights[d]))
+     addFaceNormal(b,e,d);
+   }
   }
   for(let i=0;i<count;i++){
    const length=Math.hypot(normals[i*3],normals[i*3+1],normals[i*3+2]);
-   if(length>0){normals[i*3]/=length;normals[i*3+1]/=length;normals[i*3+2]/=length;}
-   else{normals[i*3]=0;normals[i*3+1]=1;normals[i*3+2]=0;}
+   if(length>0){
+    normals[i*3]/=length;normals[i*3+1]/=length;normals[i*3+2]/=length;
+   }else{
+    normals[i*3]=0;normals[i*3+1]=1;normals[i*3+2]=0;
+   }
   }
-  const indexBuffer=gl.createBuffer();
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(indices),gl.STATIC_DRAW);
-  return {
-   positionBuffer:createArrayBuffer(positions),
-   uvBuffer:createArrayBuffer(uvs),
-   normalBuffer:createArrayBuffer(normals),
-   indexBuffer,
-   indexCount:indices.length
-  };
+  return {positions,normals};
  }
  const terrain=buildTerrain();
+ const terrainBuildMs=performance.now()-jsInitStart;
+
+ function terrainTileBounds(tile){
+  const halfWorld=worldSize/2;
+  const tileSize=worldSize/(1<<tile.zoom);
+  const minX=tile.x*tileSize-halfWorld;
+  const maxZ=halfWorld-tile.y*tileSize;
+  return {
+   minX:minX-data.originX,maxX:minX+tileSize-data.originX,
+   minZ:maxZ-tileSize-data.originY,maxZ:maxZ-data.originY,
+   size:tileSize
+  };
+ }
+ function findTerrainInterval(values,value,descending){
+  if(values.length<2)return -1;
+  if(descending
+    ?(value>values[0]||value<values[values.length-1])
+    :(value<values[0]||value>values[values.length-1]))return -1;
+  let low=0,high=values.length-1;
+  while(high-low>1){
+   const middle=(low+high)>>1;
+   const afterMiddle=descending?value<=values[middle]:value>=values[middle];
+   if(afterMiddle)low=middle;else high=middle;
+  }
+  return low;
+ }
+ function getTileAxisCoordinates(values,min,max,descending){
+  // Keep original terrain sample coordinates inside the tile, adding exact
+  // tile edges. A small tolerance prevents duplicate nearly-identical edges.
+  const innerMin=min+0.001,innerMax=max-0.001;
+  let low=0,high=values.length;
+  while(low<high){
+   const middle=(low+high)>>1;
+   const beforeRange=descending
+    ?values[middle]>=innerMax
+    :values[middle]<=innerMin;
+   if(beforeRange)low=middle+1;else high=middle;
+  }
+  const result=[descending?max:min];
+  for(let i=low;i<values.length;i++){
+   const value=values[i];
+   if(descending){
+    if(value<=innerMin)break;
+    if(value<innerMax)result.push(value);
+   }else{
+    if(value>=innerMax)break;
+    if(value>innerMin)result.push(value);
+   }
+  }
+  result.push(descending?min:max);
+  return result;
+ }
+ function sampleTerrainVertex(x,z){
+  const column=findTerrainInterval(data.xCoordinates,x,false);
+  const row=findTerrainInterval(data.zCoordinates,z,true);
+  if(column<0||row<0)return null;
+  const tx=(x-data.xCoordinates[column])/
+      (data.xCoordinates[column+1]-data.xCoordinates[column]);
+  const tz=(z-data.zCoordinates[row])/
+      (data.zCoordinates[row+1]-data.zCoordinates[row]);
+  const a=row*gridWidth+column,b=a+1,e=(row+1)*gridWidth+column,d=e+1;
+  const weights=tx+tz<=1
+   ?[[a,1-tx-tz],[e,tz],[b,tx]]
+   :[[b,1-tz],[e,1-tx],[d,tx+tz-1]];
+  // Do not interpolate across a missing elevation sample. Returning null
+  // prevents map-textured terrain from being drawn over unknown ground.
+  for(const [index] of weights){
+   if(!Number.isFinite(data.heights[index]))return null;
+  }
+  const positions=terrain.positions,normals=terrain.normals;
+  let height=0,nx=0,ny=0,nz=0;
+  for(const [index,weight] of weights){
+   const p=index*3;
+   height+=positions[p+1]*weight;
+   nx+=normals[p]*weight;
+   ny+=normals[p+1]*weight;
+   nz+=normals[p+2]*weight;
+  }
+  const normalLength=Math.hypot(nx,ny,nz)||1;
+  return [height,nx/normalLength,ny/normalLength,nz/normalLength];
+ }
+ function buildDetailTerrainMeshes(){
+  const tiles=data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[];
+  if(!tiles.length){
+   statusElement.textContent+=' · no cached zoom-14 tiles in 3 km corridor';
+   return [];
+  }
+  const atlasGroups=new Map();
+  for(const tile of tiles){
+   if(!atlasGroups.has(tile.atlasIndex))atlasGroups.set(tile.atlasIndex,[]);
+   atlasGroups.get(tile.atlasIndex).push(tile);
+  }
+
+  const batches=[];
+  let atlasLoadQueue=Promise.resolve();
+  const atlasLoadStart=performance.now();
+  for(const [atlasIndex,atlasTiles] of atlasGroups){
+   const tileGrids=atlasTiles.map(tile=>{
+    const bounds=terrainTileBounds(tile);
+    const xCoordinates=getTileAxisCoordinates(data.xCoordinates,bounds.minX,bounds.maxX,false);
+    const zCoordinates=getTileAxisCoordinates(data.zCoordinates,bounds.minZ,bounds.maxZ,true);
+    return {tile,bounds,xCoordinates,zCoordinates};
+   });
+   const totalVertexCount=tileGrids.reduce((total,grid)=>
+    total+(grid.xCoordinates.length-1)*(grid.zCoordinates.length-1)*6,0);
+   if(!totalVertexCount)continue;
+
+   // Each tile mesh uses its exact geographic edges. Neighbouring tiles
+   // therefore share the same positions and terrain heights at their seam.
+   const vertices=new Float32Array(totalVertexCount*8);
+   let vertexOffset=0;
+   const tilePixels=256,atlasColumns=data.detailMap.atlasColumns||4;
+   const atlasSize=tilePixels*atlasColumns,gutter=1.5,usablePixels=tilePixels-2*gutter;
+   for(const grid of tileGrids){
+    const {tile,bounds,xCoordinates,zCoordinates}=grid;
+    const columns=xCoordinates.length,rows=zCoordinates.length;
+    const tileGrid=new Float32Array(columns*rows*8);
+    const tileGridValid=new Uint8Array(columns*rows);
+    for(let row=0;row<rows;row++){
+     const z=zCoordinates[row];
+     for(let column=0;column<columns;column++){
+      const vertex=row*columns+column,index=vertex*8;
+      const x=xCoordinates[column],sampled=sampleTerrainVertex(x,z);
+      if(!sampled)continue;
+      tileGridValid[vertex]=1;
+      tileGrid[index]=x;
+      tileGrid[index+1]=sampled[0];
+      tileGrid[index+2]=z;
+      tileGrid[index+3]=(tile.atlasColumn*tilePixels+gutter+
+          (x-bounds.minX)/bounds.size*usablePixels)/atlasSize;
+      tileGrid[index+4]=(tile.atlasRow*tilePixels+gutter+
+          (bounds.maxZ-z)/bounds.size*usablePixels)/atlasSize;
+      tileGrid[index+5]=sampled[1];
+      tileGrid[index+6]=sampled[2];
+      tileGrid[index+7]=sampled[3];
+     }
+    }
+    const copyVertex=index=>{
+     const source=index*8;
+     for(let component=0;component<8;component++)
+      vertices[vertexOffset++]=tileGrid[source+component];
+    };
+    for(let row=0;row<rows-1;row++){
+     for(let column=0;column<columns-1;column++){
+      const a=row*columns+column,b=a+1,e=(row+1)*columns+column,d=e+1;
+      // Omit each triangle independently if any vertex needs missing elevation.
+      if(tileGridValid[a]&&tileGridValid[e]&&tileGridValid[b]){
+       copyVertex(a);copyVertex(e);copyVertex(b);
+      }
+      if(tileGridValid[b]&&tileGridValid[e]&&tileGridValid[d]){
+       copyVertex(b);copyVertex(e);copyVertex(d);
+      }
+     }
+    }
+   }
+
+   const texture=gl.createTexture();
+   gl.bindTexture(gl.TEXTURE_2D,texture);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   const batch={
+    index:atlasIndex,texture,buffer:createArrayBuffer(vertices.subarray(0,vertexOffset)),
+    vertexCount:vertexOffset/8,ready:false
+   };
+   batches.push(batch);
+
+   // Decode one atlas at a time and one tile at a time to limit peak image memory.
+   atlasLoadQueue=atlasLoadQueue.then(()=>new Promise(resolve=>{
+    const atlas=document.createElement('canvas');
+    atlas.width=atlasSize;atlas.height=atlasSize;
+    const context=atlas.getContext('2d');
+    let tileIndex=0;
+    const loadNextTile=()=>{
+     if(tileIndex>=atlasTiles.length){
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      batch.ready=true;
+      atlas.width=1;atlas.height=1;
+      scheduleDraw();
+      resolve();
+      return;
+     }
+     const tile=atlasTiles[tileIndex++];
+     const image=new Image();
+     const releaseImage=()=>{
+      tile.src=null;
+      image.onload=null;image.onerror=null;image.src='';
+     };
+     image.onload=()=>{
+      // Some raster sources store 512px retina tiles in MBTiles. Always scale
+      // the complete source image into the 256px atlas slot; never crop its corner.
+      const sourceWidth=image.naturalWidth||image.width;
+      const sourceHeight=image.naturalHeight||image.height;
+      context.drawImage(image,0,0,sourceWidth,sourceHeight,
+       tile.atlasColumn*tilePixels+1,tile.atlasRow*tilePixels+1,254,254);
+      releaseImage();loadNextTile();
+     };
+     image.onerror=()=>{
+      tile.failed=true;releaseImage();loadNextTile();
+     };
+     image.src=tile.src;
+    };
+    loadNextTile();
+   }));
+  }
+
+  atlasLoadQueue.then(()=>{
+   statusElement.textContent+=' · atlas decode/upload '+Math.round(performance.now()-atlasLoadStart)+'ms';
+  });
+  statusElement.textContent+=' · zoom-14: '+tiles.length+' corridor tiles';
+  return batches;
+ }
+ const detailTerrainMeshes=buildDetailTerrainMeshes();
+ const terrainMeshBuildMs=performance.now()-jsInitStart-terrainBuildMs;
 
  function buildRouteBuffers(){
   const totalPoints=data.routeSegments.reduce((total,segment)=>total+segment.coordinates.length/3,0);
@@ -1103,6 +1634,7 @@ function initializeViewer(){
   };
  }
  const route=buildRouteBuffers();
+ const routeBufferBuildMs=performance.now()-jsInitStart-terrainBuildMs-terrainMeshBuildMs;
 
  const poiPositions=[];
  for(const poi of (data.pois||[]))poiPositions.push(poi.x,poi.h+5,poi.z);
@@ -1187,47 +1719,9 @@ function initializeViewer(){
   return pages;
  }
  const poiLabelPages=buildPoiLabelPages();
+ const overlayBuildMs=performance.now()-jsInitStart-terrainBuildMs-terrainMeshBuildMs-routeBufferBuildMs;
+ statusElement.textContent+=' · JS terrain '+Math.round(terrainBuildMs)+'ms, tile meshes '+Math.round(terrainMeshBuildMs)+'ms, route/overlays '+Math.round(routeBufferBuildMs+overlayBuildMs)+'ms';
 
- let mapTexture=gl.createTexture(),mapReady=false;
- gl.bindTexture(gl.TEXTURE_2D,mapTexture);
- gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
- function loadMapTexture(){
-  if(!data.map||!data.map.tiles||!data.map.tiles.length)return;
-  const width=data.map.width*256,height=data.map.height*256;
-  const maxTextureSize=gl.getParameter(gl.MAX_TEXTURE_SIZE);
-  const maxTexturePixels=16*1024*1024;
-  if(width>maxTextureSize||height>maxTextureSize||width*height>maxTexturePixels){
-   statusElement.textContent+=' · map texture too large for this device';
-   return;
-  }
-  const atlas=document.createElement('canvas');atlas.width=width;atlas.height=height;
-  const atlasContext=atlas.getContext('2d');
-  let pending=data.map.tiles.length;
-  const complete=()=>{
-   pending--;
-   if(pending===0){
-    gl.bindTexture(gl.TEXTURE_2D,mapTexture);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    mapReady=true;
-    scheduleDraw();
-   }
-  };
-  for(const tile of data.map.tiles){
-   const image=new Image();
-   image.onload=()=>{atlasContext.drawImage(image,(tile.x-data.map.minTileX)*256,(tile.y-data.map.minTileY)*256,256,256);complete();};
-   image.onerror=complete;
-   image.src=tile.src;
-  }
- }
  function draw(){
   framePending=false;
   const w=canvas.width,h=canvas.height;
@@ -1238,17 +1732,21 @@ function initializeViewer(){
   viewScale=Math.min(w,h*0.95)/extent*0.92;
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
 
-  gl.useProgram(terrainProgram.program);setCamera(terrainProgram);
-  const ta=terrainProgram.attributes,tu=terrainProgram.uniforms;
-  bindAttribute(terrain.positionBuffer,ta.aPosition,3,0,0);
-  bindAttribute(terrain.uvBuffer,ta.aUv,2,0,0);
-  bindAttribute(terrain.normalBuffer,ta.aNormal,3,0,0);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,terrain.indexBuffer);
-  gl.uniform1f(tu.uMinHeight,minHeight);gl.uniform1f(tu.uMaxHeight,maxHeight);
-  gl.activeTexture(gl.TEXTURE0);
-  if(mapTexture)gl.bindTexture(gl.TEXTURE_2D,mapTexture);
-  gl.uniform1i(tu.uMap,0);gl.uniform1f(tu.uMapReady,mapReady?1:0);
-  if(terrain.indexCount>0)gl.drawElements(gl.TRIANGLES,terrain.indexCount,gl.UNSIGNED_SHORT,0);
+  // Only cached zoom-14 corridor tiles are rendered. No square background
+  // texture or separate zoom level is drawn beneath them.
+  gl.useProgram(detailProgram.program);setCamera(detailProgram);
+  const da=detailProgram.attributes,du=detailProgram.uniforms;
+  const stride=8*4;
+  gl.uniform1i(du.uDetailMap,0);
+  for(const batch of detailTerrainMeshes){
+   if(!batch.ready)continue;
+   bindAttribute(batch.buffer,da.aPosition,3,stride,0);
+   bindAttribute(batch.buffer,da.aUv,2,stride,3*4);
+   bindAttribute(batch.buffer,da.aNormal,3,stride,5*4);
+   gl.activeTexture(gl.TEXTURE0);
+   gl.bindTexture(gl.TEXTURE_2D,batch.texture);
+   gl.drawArrays(gl.TRIANGLES,0,batch.vertexCount);
+  }
 
   if(poiPositions.length){
    // POIs must depth-test against terrain but must not write depth and punch holes
@@ -1360,7 +1858,7 @@ function initializeViewer(){
  canvas.addEventListener('dblclick',()=>{yaw=-0.35;pitch=0.82;zoom=1;panX=0;panY=0;scheduleDraw();});
  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();showFatal('The WebGL graphics context was lost. Close and reopen the 3D view.');});
  if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas);else window.addEventListener('resize',resize);
- loadMapTexture();
+ 
  resize();
  requestAnimationFrame(()=>{loadingElement.classList.add('hidden');scheduleDraw();});
 }
