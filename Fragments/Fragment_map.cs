@@ -515,10 +515,10 @@ namespace hajk.Fragments
 
         private static async Task CreatePoiAsync(double latitude, double longitude)
         {
-            string text = "Location:\n" + UTMHelpers.FormatPosition(latitude, longitude);
+            string text = string.Format(Platform.AppContext.GetString(Resource.String.map_position_text), UTMHelpers.FormatPosition(latitude, longitude));
 
             PoiDialog dialog = new(Platform.CurrentActivity);
-            PoiDialogResult? result = await dialog.ShowAsync("Create POI?", text, positiveText: "YES", negativeText: "NO", initialName: "POI", initialDescription: string.Empty);
+            PoiDialogResult? result = await dialog.ShowAsync(Platform.AppContext.GetString(Resource.String.poi_create_title), text, positiveText: Platform.AppContext.GetString(Resource.String.confirm_yes), negativeText: Platform.AppContext.GetString(Resource.String.confirm_no), initialName: Platform.AppContext.GetString(Resource.String.poi_default_name), initialDescription: string.Empty);
             if (result?.Confirmed != true)
             {
                 return;
@@ -545,10 +545,10 @@ namespace hajk.Fragments
                 return;
             }
 
-            string text = $"Name:\n{poi.Name}\n\nDescription:\n{poi.Description}\n\nLocation:\n{UTMHelpers.FormatPosition((double)poi.Lat, (double)poi.Lon)}";
+            string text = string.Format(Platform.AppContext.GetString(Resource.String.delete_poi_message), poi.Name, poi.Description, UTMHelpers.FormatPosition((double)poi.Lat, (double)poi.Lon));
 
             MessageDialog dialog = new(Platform.CurrentActivity);
-            MessageDialog.MessageResult result = await dialog.ShowAsync("Delete POI?", text, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
+            MessageDialog.MessageResult result = await dialog.ShowAsync(Platform.AppContext.GetString(Resource.String.poi_delete_title), text, Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Yes, MessageDialog.MessageResult.No);
             if (result != MessageDialog.MessageResult.Yes)
             {
                 return;
@@ -573,10 +573,10 @@ namespace hajk.Fragments
                 return;
             }
 
-            string text = "Location:\n" + UTMHelpers.FormatPosition((double)poi.Lat, (double)poi.Lon);
+            string text = string.Format(Platform.AppContext.GetString(Resource.String.map_position_text), UTMHelpers.FormatPosition((double)poi.Lat, (double)poi.Lon));
 
             PoiDialog dialog = new(Platform.CurrentActivity);
-            PoiDialogResult? result = await dialog.ShowAsync("Move / Edit POI?", text, poi.Symbol, editing: true, positiveText: "MOVE", negativeText: "CANCEL", neutralText: "SAVE", initialName: poi.Name, initialDescription: poi.Description);
+            PoiDialogResult? result = await dialog.ShowAsync(Platform.AppContext.GetString(Resource.String.poi_move_edit_title), text, poi.Symbol, editing: true, positiveText: Platform.AppContext.GetString(Resource.String.move), negativeText: Platform.AppContext.GetString(Resource.String.cancel_upper), neutralText: Platform.AppContext.GetString(Resource.String.save_upper), initialName: poi.Name, initialDescription: poi.Description);
 
             if (result?.Confirmed == true)
             {

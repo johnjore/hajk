@@ -141,7 +141,7 @@
                 android:id="@+id/TrackRouteMap"
                 android:scaleType="fitCenter"
                 android:layout_marginTop="0dp" 
-                android:contentDescription="Map" />
+                android:contentDescription="@string/map_content_description" />
 
             <OxyPlot.Xamarin.Android.PlotView
                 android:layout_width="match_parent"

@@ -18,7 +18,7 @@ namespace hajk
         //Steps that are not a selection: create the archive, and remove old backups
         private const int FinishingSteps = 2;
 
-        private const string DefaultFailureMessage = "Could not create backup";
+        private static readonly string DefaultFailureMessage = Platform.AppContext.GetString(Resource.String.backup_error_message);
 
         //The keys of the backup selection. The restore sets the same keys when it restores the preferences
         private const string PreferencesKey = "BackupPreferences";
@@ -34,11 +34,11 @@ namespace hajk
 
         private static readonly BackupItem[] Items =
         [
-            new(PreferencesKey, () => "Preferences", "Preferences...", "Done with Preferences", "Could not backup Preferences", BackupPreferences),
-            new(RouteTrackDataKey, () => $"Route/Track Data ({FileSizeBytes(LiveDataPath(Fragment_Preferences.RouteDB)) / BytesPerMB} MB)", "Route & track data...", "Done with route & track data", "Could not backup Route & Track data", BackupRouteTrackData),
-            new(PoiDataKey, () => $"POI Data ({FileSizeBytes(LiveDataPath(Fragment_Preferences.POIDB)) / BytesPerKB} KB)", "POI Data...", "Done with POI Data", "Could not backup POI Data", BackupPoiData),
-            new(MapTilesKey, () => $"Map Tiles ({Utils.Misc.DirectorySizeBytes(new DirectoryInfo(Fragment_Preferences.MapFolder)) / BytesPerMB} MB)", "Map Tiles...", "Done with map tiles", "Could not backup map tiles", BackupMapTiles),
-            new(ElevationDataKey, () => $"Elevation Data ({Utils.Misc.DirectorySizeBytes(new DirectoryInfo(GetGeoTiffFolder())) / BytesPerMB} MB)", "Elevation data...", "Done with elevation data", "Failed to backup Elevation data", BackupElevationData),
+            new(PreferencesKey, () => Platform.AppContext.GetString(Resource.String.backup_preferences_label), Platform.AppContext.GetString(Resource.String.backup_preferences_doing), Platform.AppContext.GetString(Resource.String.backup_preferences_done), Platform.AppContext.GetString(Resource.String.backup_preferences_failed), BackupPreferences),
+            new(RouteTrackDataKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_route_track_label), FileSizeBytes(LiveDataPath(Fragment_Preferences.RouteDB)) / BytesPerMB), Platform.AppContext.GetString(Resource.String.backup_route_track_doing), Platform.AppContext.GetString(Resource.String.backup_route_track_done), Platform.AppContext.GetString(Resource.String.backup_route_track_failed), BackupRouteTrackData),
+            new(PoiDataKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_poi_label), FileSizeBytes(LiveDataPath(Fragment_Preferences.POIDB)) / BytesPerKB), Platform.AppContext.GetString(Resource.String.backup_poi_doing), Platform.AppContext.GetString(Resource.String.backup_poi_done), Platform.AppContext.GetString(Resource.String.backup_poi_failed), BackupPoiData),
+            new(MapTilesKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_map_tiles_label), Utils.Misc.DirectorySizeBytes(new DirectoryInfo(Fragment_Preferences.MapFolder)) / BytesPerMB), Platform.AppContext.GetString(Resource.String.backup_map_tiles_doing), Platform.AppContext.GetString(Resource.String.backup_map_tiles_done), Platform.AppContext.GetString(Resource.String.backup_map_tiles_failed), BackupMapTiles),
+            new(ElevationDataKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_elevation_label), Utils.Misc.DirectorySizeBytes(new DirectoryInfo(GetGeoTiffFolder())) / BytesPerMB), Platform.AppContext.GetString(Resource.String.backup_elevation_doing), Platform.AppContext.GetString(Resource.String.backup_elevation_done), Platform.AppContext.GetString(Resource.String.backup_elevation_failed), BackupElevationData),
         ];
 
         //1 while a backup is running. Two backups at the same time would share the progress dialog and the tile database
@@ -101,7 +101,7 @@ namespace hajk
                 if (!checkedItems.Any(selected => selected))
                 {
                     Serilog.Log.Warning("Backup - No backup selections");
-                    Toast.MakeText(Platform.AppContext, "Nothing to backup", ToastLength.Long)?.Show();
+                    Toast.MakeText(Platform.AppContext, Platform.AppContext.GetString(Resource.String.nothing_to_backup), ToastLength.Long)?.Show();
                     return;
                 }
 
@@ -155,15 +155,15 @@ namespace hajk
             if (Interlocked.Exchange(ref _backupRunning, 1) == 1)
             {
                 Serilog.Log.Warning("Backup - A backup is already running");
-                ShowToast("A backup is already running");
+                ShowToast(Platform.AppContext.GetString(Resource.String.backup_already_running));
                 return;
             }
 
             try
             {
                 //CreateGUIAsync resets the progress before it returns, and does not have to be awaited
-                _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Backup Progress");
-                Progressbar.UpdateProgressBar.MessageBody = "Starting backup";
+                _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.backup_progress));
+                Progressbar.UpdateProgressBar.MessageBody = Platform.AppContext.GetString(Resource.String.starting_backup);
                 int progressBarIncrement = 100 / (selection.Count(selected => selected) + FinishingSteps);
 
                 await Task.Run(() => PerformBackup(selection, progressBarIncrement));
@@ -187,7 +187,7 @@ namespace hajk
                 if (!SafServices.IsFolderSelected(Platform.AppContext))
                 {
                     Serilog.Log.Information("Backup - No backup folder selected");
-                    failureMessage = "Select a backup folder in the preferences";
+                    failureMessage = Platform.AppContext.GetString(Resource.String.select_backup_folder_preferences);
                     reportFailure = false;
                     success = false;
                 }
@@ -195,7 +195,7 @@ namespace hajk
                 else if (!SafServices.IsFolderWritable(Platform.AppContext))
                 {
                     Serilog.Log.Error("Backup - The selected backup folder is not writable");
-                    failureMessage = "The selected backup folder cannot be written to. Check the folder in the preferences";
+                    failureMessage = Platform.AppContext.GetString(Resource.String.backup_folder_not_writable);
                     success = false;
                 }
                 else
@@ -223,7 +223,7 @@ namespace hajk
             if (success)
             {
                 Serilog.Log.Information("Backup - Completed");
-                ShowToast("Backup completed");
+                ShowToast(Platform.AppContext.GetString(Resource.String.backup_completed));
                 return;
             }
 
@@ -234,7 +234,7 @@ namespace hajk
             }
 
             //Only show a dialog if the backup failed, a failed step is also shown as a toast
-            _ = new MessageDialog(Platform.CurrentActivity).ShowAsync("Failed", failureMessage, Android.Resource.Attribute.DialogIcon);
+            _ = new MessageDialog(Platform.CurrentActivity).ShowAsync(Platform.AppContext.GetString(Resource.String.failed), failureMessage, Android.Resource.Attribute.DialogIcon);
         }
 
         private static bool RunSteps(bool[] selection, string backupFolder, int progressBarIncrement)
@@ -247,7 +247,7 @@ namespace hajk
             }
 
             //Also when a step failed: what did work is worth keeping
-            success &= RunStep("Creating archive", "Done creating archive", "Failed to create backup archive", () => SafServices.CreateBackupFile(Platform.AppContext, backupFolder), progressBarIncrement);
+            success &= RunStep(Platform.AppContext.GetString(Resource.String.creating_archive), Platform.AppContext.GetString(Resource.String.done_creating_archive), Platform.AppContext.GetString(Resource.String.failed_create_backup_archive), () => SafServices.CreateBackupFile(Platform.AppContext, backupFolder), progressBarIncrement);
 
             //A backup that is not complete must not push out a good one
             if (!success)
@@ -256,7 +256,7 @@ namespace hajk
                 return false;
             }
 
-            return RunStep("Removing old backups", "Done removing old backups", "Failed to remove oldest backup(s)", KeepOnlyNBackups, progressBarIncrement);
+            return RunStep(Platform.AppContext.GetString(Resource.String.removing_old_backups), Platform.AppContext.GetString(Resource.String.done_removing_old_backups), Platform.AppContext.GetString(Resource.String.failed_remove_old_backups), KeepOnlyNBackups, progressBarIncrement);
         }
 
         private static bool RunStep(string doing, string done, string failedMessage, Func<bool> action, int progressBarIncrement)
@@ -463,7 +463,7 @@ namespace hajk
                 if (Directory.Exists(backupFolder))
                 {
                     Serilog.Log.Error("Backup - The folder already exists: '{Folder}'", backupFolder);
-                    ShowToast("Could not create backup folder");
+                    ShowToast(Platform.AppContext.GetString(Resource.String.could_not_create_backup_folder));
                     return null;
                 }
 

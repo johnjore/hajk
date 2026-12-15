@@ -78,14 +78,14 @@ namespace hajk
                 //Nothing to download?
                 if (missingTiles.Count == 0)
                 {
-                    ShowToast("Elevation tiles already downloaded", ToastLength.Short);
+                    ShowToast(Platform.AppContext.GetString(Resource.String.elevation_tiles_already_downloaded), ToastLength.Short);
                     return true;
                 }
 
                 int failedTiles = await DownloadElevationTilesAsync(missingTiles);
                 if (failedTiles > 0)
                 {
-                    ShowToast($"{failedTiles} elevation tiles failed to download", ToastLength.Long);
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.elevation_tiles_failed), failedTiles), ToastLength.Long);
                 }
 
                 return failedTiles == 0;
@@ -104,7 +104,7 @@ namespace hajk
             int failedCount = 0;
 
             //Progress bar
-            _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Downloading elevation tiles");
+            _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.downloading_elevation_tiles));
             Progressbar.UpdateProgressBar.Progress = 0;
             Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {tiles.Count}";
 
@@ -295,7 +295,7 @@ namespace hajk
             //Progressbar
             MainThread.BeginInvokeOnMainThread(() =>
             {
-                _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Looking up elevation data");
+                _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.looking_up_elevation_data));
                 Progressbar.UpdateProgressBar.Progress = 0;
                 Progressbar.UpdateProgressBar.MessageBody = $"0 of {points.Count}";
             });

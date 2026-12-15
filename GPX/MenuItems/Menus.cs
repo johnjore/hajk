@@ -18,7 +18,7 @@ namespace hajk.GPX
     /// </summary>
     internal static partial class Menus
     {
-        private const string FallbackExportFileName = "export";
+        private static readonly string FallbackExportFileName = Platform.AppContext.GetString(Resource.String.export_filename);
 
         /// <summary>
         /// Asks for a file name, and calls <paramref name="onSubmit"/> with what the user entered when the dialog is submitted.
@@ -39,7 +39,7 @@ namespace hajk.GPX
             if (view == null || input == null)
             {
                 Log.Error("Menus - The dialog to enter the file name could not be created");
-                ShowToast("Unable to ask for the file name");
+                ShowToast(Platform.AppContext.GetString(Resource.String.unable_to_ask_file_name));
                 return;
             }
 
@@ -55,7 +55,7 @@ namespace hajk.GPX
                 catch (Exception ex)
                 {
                     Log.Error(ex, "Menus - Failed to export '{Name}'", input.Text);
-                    ShowToast("Failed to export");
+                    ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export));
                 }
             }
 

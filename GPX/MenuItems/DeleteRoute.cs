@@ -19,8 +19,8 @@ namespace hajk.GPX
             Log.Information("Menus - Delete route or track '{Name}' ({Id})", name, id);
 
             MessageDialog.MessageResult answer = await new MessageDialog(Platform.CurrentActivity).ShowAsync(
-                "Delete",
-                $"Delete '{name}' ?",
+                Platform.AppContext.GetString(Resource.String.Delete),
+                string.Format(Platform.AppContext.GetString(Resource.String.delete_route_confirmation), name),
                 Android.Resource.Attribute.DialogIcon,
                 false,
                 MessageDialog.MessageResult.Yes,
@@ -53,7 +53,7 @@ namespace hajk.GPX
             catch (Exception ex)
             {
                 Log.Error(ex, "Menus - Failed to delete route or track {Id}", id);
-                ShowToast("Failed to delete");
+                ShowToast(Platform.AppContext.GetString(Resource.String.delete_failed));
             }
         }
 

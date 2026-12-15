@@ -186,31 +186,31 @@ namespace hajk.Fragments
 
                 if (plan.Settings != RestoreSelection.Skip && !RestorePreferences())
                 {
-                    failed.Add("Preferences");
+                    failed.Add(Platform.AppContext.GetString(Resource.String.restore_failed_preferences));
                 }
 
                 if (plan.RouteTrack != RestoreSelection.Skip &&
-                    !await RunStageAsync("Restoring Routes and Tracks", () => RestoreRouteTrackDataAsync(plan.RouteTrack, mergedGpxIds)))
+                    !await RunStageAsync(Platform.AppContext.GetString(Resource.String.restoring_routes_tracks), () => RestoreRouteTrackDataAsync(plan.RouteTrack, mergedGpxIds)))
                 {
-                    failed.Add("Routes and tracks");
+                    failed.Add(Platform.AppContext.GetString(Resource.String.restore_failed_routes_tracks));
                 }
 
                 if (plan.Poi != RestoreSelection.Skip &&
-                    !await RunStageAsync("Restoring POIs", () => RestorePoiDataAsync(plan.Poi)))
+                    !await RunStageAsync(Platform.AppContext.GetString(Resource.String.restoring_pois), () => RestorePoiDataAsync(plan.Poi)))
                 {
-                    failed.Add("POIs");
+                    failed.Add(Platform.AppContext.GetString(Resource.String.restore_failed_pois));
                 }
 
                 if (plan.Map != RestoreSelection.Skip &&
-                    !await RunStageAsync("Restoring Map Tiles", () => RestoreMapTilesAsync(plan.Map, mergedGpxIds)))
+                    !await RunStageAsync(Platform.AppContext.GetString(Resource.String.restoring_map_tiles), () => RestoreMapTilesAsync(plan.Map, mergedGpxIds)))
                 {
-                    failed.Add("Map tiles");
+                    failed.Add(Platform.AppContext.GetString(Resource.String.restore_failed_map_tiles));
                 }
 
                 if (plan.Elevation != RestoreSelection.Skip &&
-                    !await RunStageAsync("Restoring Elevation Tiles", () => Task.FromResult(RestoreElevationData(plan.Elevation))))
+                    !await RunStageAsync(Platform.AppContext.GetString(Resource.String.restoring_elevation_tiles), () => Task.FromResult(RestoreElevationData(plan.Elevation))))
                 {
-                    failed.Add("Elevation data");
+                    failed.Add(Platform.AppContext.GetString(Resource.String.restore_failed_elevation_data));
                 }
 
                 //The map tiles are closed when they are overwritten, and a restored preference can select another tile source
@@ -223,7 +223,7 @@ namespace hajk.Fragments
             catch (Exception ex)
             {
                 Serilog.Log.Fatal(ex, "Restore - Failed to run the restore");
-                failed.Add("Unexpected error");
+                failed.Add(Platform.AppContext.GetString(Resource.String.restore_failed_unexpected));
             }
             finally
             {
@@ -232,11 +232,11 @@ namespace hajk.Fragments
 
             if (failed.Count == 0)
             {
-                Restore.ShowMessage(Platform.AppContext.GetString(Resource.String.Done), "Restore completed", Android.Resource.Attribute.DialogIcon);
+                Restore.ShowMessage(Platform.AppContext.GetString(Resource.String.Done), Platform.AppContext.GetString(Resource.String.restore_completed_title), Android.Resource.Attribute.DialogIcon);
             }
             else
             {
-                Restore.ShowMessage("Restore finished with errors", "Failed: " + string.Join(", ", failed) + ". See the log for details.", Android.Resource.Attribute.AlertDialogIcon);
+                Restore.ShowMessage(Platform.AppContext.GetString(Resource.String.restore_finished_error_title), string.Format(Platform.AppContext.GetString(Resource.String.restore_failed_details), string.Join(", ", failed)), Android.Resource.Attribute.AlertDialogIcon);
             }
         }
 
@@ -428,7 +428,7 @@ namespace hajk.Fragments
                 return replaced;
             }
 
-            SetProgress(0, "Connecting to databases...");
+            SetProgress(0, Platform.AppContext.GetString(Resource.String.connecting_to_databases));
             using SQLiteConnection backup = OpenBackupDatabase(RouteBackupFile);
             backup.CreateTable<GPXDataRouteTrack>();
 
@@ -503,7 +503,7 @@ namespace hajk.Fragments
             }
             else
             {
-                SetProgress(0, "Connecting to databases...");
+                SetProgress(0, Platform.AppContext.GetString(Resource.String.connecting_to_databases));
                 using SQLiteConnection backup = OpenBackupDatabase(PoiBackupFile);
                 backup.CreateTable<GPXDataPOI>();
 

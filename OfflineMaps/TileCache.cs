@@ -91,6 +91,8 @@ namespace hajk
                 return new TileServerLookup(TileServerStatus.UnknownSource, sourceName, sourceName, string.Empty);
             }
 
+            string displayName = mapSource.DisplayNameResourceId != 0 ? GetString(mapSource.DisplayNameResourceId) : mapSource.Name;
+
             string urlTemplate;
             if (sourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
             {
@@ -104,7 +106,7 @@ namespace hajk
 
                 if (string.IsNullOrWhiteSpace(url))
                 {
-                    return new TileServerLookup(TileServerStatus.NotConfigured, sourceName, mapSource.Name, string.Empty);
+                    return new TileServerLookup(TileServerStatus.NotConfigured, sourceName, displayName, string.Empty);
                 }
 
                 urlTemplate = url + token;
@@ -114,13 +116,13 @@ namespace hajk
                 string token = Preferences.Get(mapSource.Token, string.Empty);
                 if (string.IsNullOrEmpty(token))
                 {
-                    return new TileServerLookup(TileServerStatus.TokenRequired, sourceName, mapSource.Name, string.Empty);
+                    return new TileServerLookup(TileServerStatus.TokenRequired, sourceName, displayName, string.Empty);
                 }
 
                 urlTemplate = mapSource.BaseUrl + token;
             }
 
-            return new TileServerLookup(TileServerStatus.Available, sourceName, mapSource.Name, urlTemplate);
+            return new TileServerLookup(TileServerStatus.Available, sourceName, displayName, urlTemplate);
         }
 
         /// <summary>Tells the user (or the log) why the tile source can't be used.</summary>
@@ -129,12 +131,12 @@ namespace hajk
             switch (lookup.Status)
             {
                 case TileServerStatus.TokenRequired:
-                    await ShowTileServerMessageAsync("Token Required", $"{lookup.SourceName} requires the token to be set");
+                    await ShowTileServerMessageAsync(Platform.AppContext.GetString(Resource.String.token_required_title), string.Format(Platform.AppContext.GetString(Resource.String.source_requires_token), lookup.DisplayName));
                     break;
 
                 case TileServerStatus.NotConfigured:
                     Log.Error("MapSource '{SourceName}' has no URL configured", lookup.SourceName);
-                    await ShowTileServerMessageAsync("Server Required", $"{lookup.SourceName} requires the server address to be set");
+                    await ShowTileServerMessageAsync(Platform.AppContext.GetString(Resource.String.server_required_title), string.Format(Platform.AppContext.GetString(Resource.String.source_requires_server), lookup.DisplayName));
                     break;
 
                 case TileServerStatus.UnknownSource:
@@ -176,7 +178,7 @@ namespace hajk
             if (server.SourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
             {
                 Log.Warning("Can't use OpenStreetMap as a bulk download server");
-                await ShowTileServerMessageAsync("Download Not Possible", "OpenStreetMap does not allow map tiles to be downloaded in bulk. Select another map source in the settings to download maps for offline use.");
+                await ShowTileServerMessageAsync(Platform.AppContext.GetString(Resource.String.download_not_possible_title), Platform.AppContext.GetString(Resource.String.openstreetmap_bulk_download_message));
                 return null;
             }
 

@@ -33,7 +33,7 @@ namespace hajk
                 shareIntent.PutExtra(Intent.ExtraStream, fileUri);
                 shareIntent.AddFlags(ActivityFlags.GrantReadUriPermission);
 
-                Intent? chooser = Intent.CreateChooser(shareIntent, "Share using...");
+                Intent? chooser = Intent.CreateChooser(shareIntent, Platform.AppContext.GetString(Resource.String.share_using));
                 if (chooser == null)
                 {
                     Serilog.Log.Error("Share - Failed to create the share sheet for '{File}'", filePath);

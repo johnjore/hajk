@@ -59,7 +59,7 @@ namespace hajk
             {
                 Progressbar.UpdateProgressBar.Progress = 0.0;
                 Progressbar.UpdateProgressBar.MessageBody = string.Empty;
-                _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Unpacking archive");
+                _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.unpacking_archive));
 
                 bool unpacked;
                 try
@@ -74,14 +74,14 @@ namespace hajk
                 if (!unpacked)
                 {
                     Utils.Misc.EmptyFolder(TempFolder);
-                    ShowMessage("Restore failed", "The backup file could not be unpacked. See the log for details.", Android.Resource.Attribute.AlertDialogIcon);
+                    ShowMessage(Platform.AppContext.GetString(Resource.String.restore_failed), Platform.AppContext.GetString(Resource.String.backup_file_unpack_failed), Android.Resource.Attribute.AlertDialogIcon);
                     return;
                 }
 
                 if (!Fragment_restore.HasRestorableData())
                 {
                     Utils.Misc.EmptyFolder(TempFolder);
-                    ShowMessage("Nothing to restore", "The file does not contain any backup data.", Android.Resource.Attribute.AlertDialogIcon);
+                    ShowMessage(Platform.AppContext.GetString(Resource.String.nothing_to_restore), Platform.AppContext.GetString(Resource.String.backup_file_no_data), Android.Resource.Attribute.AlertDialogIcon);
                     return;
                 }
 
@@ -198,7 +198,7 @@ namespace hajk
             }
 
             Serilog.Log.Information("Restore - Copying the file before unpacking it");
-            Progressbar.UpdateProgressBar.MessageBody = "Copying the backup file";
+            Progressbar.UpdateProgressBar.MessageBody = Platform.AppContext.GetString(Resource.String.copying_backup_file);
 
             string copyFile = TempFolder + ".zip";
             using (FileStream output = File.Create(copyFile))

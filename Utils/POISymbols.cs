@@ -3,7 +3,7 @@
 namespace hajk
 {
     /// <summary>A POI symbol, as stored in the GPX file, and the embedded resource name of its icon.</summary>
-    public sealed record POISymbol(string Symbol, string Icon);
+    public sealed record POISymbol(string Symbol, string Icon, int DisplayNameResourceId = 0);
 
     /// <summary>
     /// The single source of truth for the POI symbol to icon mapping. To add a symbol, add ONE line to <see cref="Entries"/>.
@@ -17,20 +17,20 @@ namespace hajk
         //The order is the order of the symbol dropdown
         private static readonly IReadOnlyList<POISymbol> Entries =
         [
-            new("Drinking Water", "hajk.Images.Drinking-water.png"),
-            new("Drinking Water - Tank", "hajk.Images.Water-rain-tank.png"),
-            new("Drinking Water - Stream", "hajk.Images.Water-stream.png"),
-            new("Campground", "hajk.Images.Tent.png"),
-            new("Rogaining", "hajk.Images.RoundFlag.png"),
-            new("Man Overboard", "hajk.Images.RoundFlag.png"),
-            new("Lodge", "hajk.Images.Cabin.png"),
-            new("Flag, Blue", "hajk.Images.FlagBlue.png"),
-            new("Waypoint", "hajk.Images.FlagCheck.png"),
-            new("Flag", "hajk.Images.Flag.png"),
-            new("Dog", "hajk.Images.Dog.png"),
-            new("Parking Area", "hajk.Images.Parking.png"),
-            new("Picnic Area", "hajk.Images.PicnicArea.png"),
-            new("Car", "hajk.Images.Car.png"),
+            new("Drinking Water", "hajk.Images.Drinking-water.png", Resource.String.poi_symbol_drinking_water),
+            new("Drinking Water - Tank", "hajk.Images.Water-rain-tank.png", Resource.String.poi_symbol_drinking_water_tank),
+            new("Drinking Water - Stream", "hajk.Images.Water-stream.png", Resource.String.poi_symbol_drinking_water_stream),
+            new("Campground", "hajk.Images.Tent.png", Resource.String.poi_symbol_campground),
+            new("Rogaining", "hajk.Images.RoundFlag.png", Resource.String.poi_symbol_rogaining),
+            new("Man Overboard", "hajk.Images.RoundFlag.png", Resource.String.poi_symbol_man_overboard),
+            new("Lodge", "hajk.Images.Cabin.png", Resource.String.poi_symbol_lodge),
+            new("Flag, Blue", "hajk.Images.FlagBlue.png", Resource.String.poi_symbol_flag_blue),
+            new("Waypoint", "hajk.Images.FlagCheck.png", Resource.String.poi_symbol_waypoint),
+            new("Flag", "hajk.Images.Flag.png", Resource.String.poi_symbol_flag),
+            new("Dog", "hajk.Images.Dog.png", Resource.String.poi_symbol_dog),
+            new("Parking Area", "hajk.Images.Parking.png", Resource.String.poi_symbol_parking_area),
+            new("Picnic Area", "hajk.Images.PicnicArea.png", Resource.String.poi_symbol_picnic_area),
+            new("Car", "hajk.Images.Car.png", Resource.String.poi_symbol_car),
         ];
 
         //Declared after Entries, which it is built from

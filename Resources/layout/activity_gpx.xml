@@ -108,7 +108,7 @@
                     android:layout_height="wrap_content"
                     android:textAppearance="?android:attr/textAppearanceSmall"
                     android:textColor="#333333"
-                    android:text="Naismith's rule"
+                    android:text="@string/naismith_rule"
                     android:layout_gravity="center_vertical"
                     android:maxLines="1"
                     android:layout_marginLeft="@dimen/layout_marginLeft" />
@@ -120,7 +120,7 @@
                     android:layout_weight="1"
                     android:textAppearance="?android:attr/textAppearanceSmall"
                     android:textColor="#333333"
-                    android:text="Shenandoah's Hiking Difficulty"
+                    android:text="@string/shenandoah_hiking_difficulty"
                     android:layout_gravity="center_vertical"
                     android:maxLines="1"
                     android:layout_marginLeft="16dp" />
@@ -145,7 +145,7 @@
                 android:id="@+id/TrackRouteMap"
                 android:scaleType="fitCenter"
                 android:layout_marginTop="0dp" 
-                android:contentDescription="Map" />
+                android:contentDescription="@string/map_content_description" />
 
             <OxyPlot.Xamarin.Android.PlotView
                 android:layout_width="match_parent"

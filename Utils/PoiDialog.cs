@@ -63,8 +63,8 @@ namespace hajk
             string message,
             string? selectedSymbol = null,
             bool editing = false,
-            string positiveText = "OK",
-            string negativeText = "Cancel",
+            string? positiveText = null,
+            string? negativeText = null,
             string? neutralText = null,
             bool cancelable = false,
             string? initialName = null,
@@ -84,7 +84,7 @@ namespace hajk
             if (hasPlaceholder)
             {
                 //Editing a POI without a symbol, or with one that is not in the list: add an entry for it, so it can be kept as it is
-                symbols.Insert(0, new POISymbol(selectedSymbol ?? "(no symbol)", POISymbols.DefaultIcon));
+                symbols.Insert(0, new POISymbol(selectedSymbol ?? Android.App.Application.Context.GetString(Resource.String.poi_symbol_none), POISymbols.DefaultIcon));
                 selectedIndex = 0;
             }
             else if (selectedIndex < 0)
@@ -98,6 +98,9 @@ namespace hajk
                 Serilog.Log.Error("PoiDialog - No usable activity to show '{Title}'", title);
                 return null;
             }
+
+            positiveText ??= target.GetString(Resource.String.Ok);
+            negativeText ??= target.GetString(Resource.String.Cancel);
 
             //The awaiting code must not resume on the UI thread from inside a button click
             TaskCompletionSource<PoiDialogResult?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -170,7 +173,7 @@ namespace hajk
         {
             EditText nameEdit = new(context)
             {
-                Hint = "Name",
+                Hint = Android.App.Application.Context.GetString(Resource.String.poi_name_hint),
                 Text = initialName ?? string.Empty,
                 InputType = Android.Text.InputTypes.ClassText | Android.Text.InputTypes.TextFlagCapSentences,
             };
@@ -186,7 +189,7 @@ namespace hajk
         {
             EditText descriptionEdit = new(context)
             {
-                Hint = "Description",
+                Hint = Android.App.Application.Context.GetString(Resource.String.poi_description_hint),
                 Text = initialDescription ?? string.Empty,
                 InputType = Android.Text.InputTypes.ClassText | Android.Text.InputTypes.TextFlagMultiLine | Android.Text.InputTypes.TextFlagCapSentences,
                 Gravity = GravityFlags.Top | GravityFlags.Start,
@@ -242,13 +245,13 @@ namespace hajk
             };
             layout.AddView(messageView, CreateLayoutParams(context, bottomMarginDp: 8));
 
-            layout.AddView(CreateLabel(context, "Name"), CreateLayoutParams(context, topMarginDp: 8));
+            layout.AddView(CreateLabel(context, context.GetString(Resource.String.Name)), CreateLayoutParams(context, topMarginDp: 8));
             layout.AddView(nameEdit, CreateLayoutParams(context));
 
-            layout.AddView(CreateLabel(context, "Description"), CreateLayoutParams(context, topMarginDp: 12));
+            layout.AddView(CreateLabel(context, context.GetString(Resource.String.poi_description_hint)), CreateLayoutParams(context, topMarginDp: 12));
             layout.AddView(descriptionEdit, CreateLayoutParams(context));
 
-            layout.AddView(CreateLabel(context, "Symbol"), CreateLayoutParams(context, topMarginDp: 12));
+            layout.AddView(CreateLabel(context, context.GetString(Resource.String.poi_symbol_label)), CreateLayoutParams(context, topMarginDp: 12));
             layout.AddView(spinner, CreateLayoutParams(context));
 
             Android.Widget.ScrollView scrollView = new(context);
@@ -326,7 +329,7 @@ namespace hajk
                 }
 
                 icon.SetImageBitmap(GetBitmap(item.Icon));
-                label.Text = item.Symbol;
+                label.Text = item.DisplayNameResourceId == 0 ? item.Symbol : context.GetString(item.DisplayNameResourceId);
 
                 return row;
             }

@@ -27,8 +27,10 @@ namespace hajk
         /// </summary>
         /// <param name="input">The name to sanitize</param>
         /// <param name="fallback">Returned if nothing is left of the name</param>
-        public static string Sanitize(string? input, string fallback = "filename")
+        public static string Sanitize(string? input, string? fallback = null)
         {
+            fallback ??= Platform.AppContext.GetString(Resource.String.default_file_name);
+
             if (string.IsNullOrWhiteSpace(input))
             {
                 return fallback;

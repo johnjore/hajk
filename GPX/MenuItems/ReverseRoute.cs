@@ -10,7 +10,7 @@ namespace hajk.GPX
 {
     internal static partial class Menus
     {
-        private const string ReversedSuffix = " - reversed";
+        private static readonly string ReversedSuffix = Platform.AppContext.GetString(Resource.String.reversed_suffix);
 
         /// <summary>
         /// Saves a reversed copy of the route or track as a new route or track, and downloads the map tiles for it.
@@ -26,7 +26,7 @@ namespace hajk.GPX
                 if (record?.GPX == null)
                 {
                     Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                    ShowToast("Unable to reverse, the route or track was not found");
+                    ShowToast(Platform.AppContext.GetString(Resource.String.unable_to_reverse));
                     return;
                 }
 
@@ -73,7 +73,7 @@ namespace hajk.GPX
             catch (Exception ex)
             {
                 Log.Error(ex, "Menus - Failed to reverse route or track {Id}", id);
-                ShowToast("Failed to reverse");
+                ShowToast(Platform.AppContext.GetString(Resource.String.reverse_failed));
             }
         }
 

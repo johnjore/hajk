@@ -57,12 +57,12 @@ namespace hajk.GPX
         /// </summary>
         public static string FormatPosition(double latitude, double longitude)
         {
-            string text = string.Create(CultureInfo.InvariantCulture, $"GPS: {latitude:0.000000}, {longitude:0.000000}");
+            string text = string.Format(CultureInfo.InvariantCulture, Platform.AppContext.GetString(Resource.String.gps_coordinate_format), latitude, longitude);
 
             UniversalTransverseMercator? utm = LatLonToUTM(latitude, longitude);
             if (utm != null)
             {
-                text += string.Create(CultureInfo.InvariantCulture, $"\nUTM: {utm.LongZone}{utm.LatZone} {utm.Easting:0} E {utm.Northing:0} N");
+                text += string.Format(CultureInfo.InvariantCulture, Platform.AppContext.GetString(Resource.String.utm_coordinate_format), utm.LongZone, utm.LatZone, utm.Easting, utm.Northing);
             }
 
             return text;

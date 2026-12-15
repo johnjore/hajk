@@ -55,17 +55,17 @@ namespace hajk
         //GPX Routes / Tracks Sorting Values
         public static readonly SortOrder GPXSortingOrder = SortOrder.Ascending; //Sort list in ascending or descending order
         public static readonly string[] SortByOrder = [                //GPX Sorting Options - Do NOT change the order
-            "Ascending",
-            "Descending"];
+            Android.App.Application.Context.GetString(Resource.String.sort_ascending),
+            Android.App.Application.Context.GetString(Resource.String.sort_descending)];
         public static readonly int GPXSortingChoice = 0;                //Default sorting option for GPX routes/tracks
         public static readonly string[] SortByOptions = [               //GPX Sorting Options - Do NOT change the order
-            "Distance from here",
-            "Date Added",
-            "Name",
-            "Length of Route/Track",
-            "Shenandoah's Rating",
-            "Ascent",
-            "Naismith's Travel Time"];
+            Android.App.Application.Context.GetString(Resource.String.sort_distance_from_here),
+            Android.App.Application.Context.GetString(Resource.String.sort_date_added),
+            Android.App.Application.Context.GetString(Resource.String.sort_name),
+            Android.App.Application.Context.GetString(Resource.String.sort_route_track_length),
+            Android.App.Application.Context.GetString(Resource.String.sort_shenandoah_rating),
+            Android.App.Application.Context.GetString(Resource.String.sort_ascent),
+            Android.App.Application.Context.GetString(Resource.String.sort_naismith_travel_time)];
 
         //Runtime only
         public const string POIDB = "POI.db3";                          //Database to store all POI (WayPoints)
@@ -98,7 +98,7 @@ namespace hajk
         //Location Service
         public const int SERVICE_RUNNING_NOTIFICATION_ID = 11000;
         public const string NOTIFICATION_CHANNEL_ID = "no.jore.walkabout";
-        public const string channelName = "walkabout app service";
+        public static readonly string channelName = Android.App.Application.Context.GetString(Resource.String.location_service_channel_name);
         public const string SERVICE_STARTED_KEY = "has_service_been_started";
         public const string ACTION_START_SERVICE = "walkabout.action.START_SERVICE";
         public const string ACTION_STOP_SERVICE = "walkabout.action.STOP_SERVICE";
@@ -108,11 +108,11 @@ namespace hajk
         public const string TileBrowseSource = "OpenStreetMap";         //Default Tile Server
 
         public static readonly List<MapSource> MapSources = [
-            new MapSource("OpenStreetMap", @"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", ""),
-            new MapSource("Mapbox", @"https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}?access_token=", "MapboxToken"),
-            new MapSource("Thunderforest", @"https://tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=", "ThunderforestToken"),
-            new MapSource("Stadia Maps", @"https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}.png?api_key=" , "StadiaToken"),
-            new MapSource("Custom", "CustomServerURL", "CustomToken"),
+            new MapSource("OpenStreetMap", @"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "", Resource.String.map_source_openstreetmap),
+            new MapSource("Mapbox", @"https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}?access_token=", "MapboxToken", Resource.String.map_source_mapbox),
+            new MapSource("Thunderforest", @"https://tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=", "ThunderforestToken", Resource.String.map_source_thunderforest),
+            new MapSource("Stadia Maps", @"https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}.png?api_key=" , "StadiaToken", Resource.String.map_source_stadia_maps),
+            new MapSource("Custom", "CustomServerURL", "CustomToken", Resource.String.map_source_custom),
         ];
 
         //Rogaining
@@ -194,9 +194,10 @@ namespace hajk
                 return;
             }
 
-            string[] entries = MapSources.Select(x => x.Name).ToArray();
+            string[] entries = MapSources.Select(x => Android.App.Application.Context.GetString(x.DisplayNameResourceId)).ToArray();
+            string[] entryValues = MapSources.Select(x => x.Name).ToArray();
             lp.SetEntries(entries);
-            lp.SetEntryValues(entries);
+            lp.SetEntryValues(entryValues);
             lp.SetDefaultValue(MapSources[0].Name);
         }
 
@@ -227,7 +228,7 @@ namespace hajk
             }
 
             DocumentFile? folder = DocumentFile.FromTreeUri(Platform.AppContext, Android.Net.Uri.Parse(uri));
-            pref.Summary = $"Backup Folder: {folder?.Name}";
+            pref.Summary = string.Format(Android.App.Application.Context.GetString(Resource.String.backup_folder_summary), folder?.Name);
         }
 
         public void OnSharedPreferenceChanged(ISharedPreferences? prefs, string? key)
