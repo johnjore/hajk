@@ -178,7 +178,7 @@
 <string name="one_poi">1 POI</string>
 <string name="many_pois">{0} POIs</string>
 <string name="all_items">All {0}</string>
-<string name="import">Import</string>
+<string name="import_gpx">Import</string>
 <string name="yes">Yes</string>
 <string name="no">No</string>
 <string name="unnamed">(unnamed)</string>
