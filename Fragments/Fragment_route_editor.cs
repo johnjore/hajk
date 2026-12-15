@@ -6,6 +6,7 @@ using hajk.GPX;
 using hajk.Models;
 using Mapsui;
 using Mapsui.Extensions;
+using Mapsui.Layers;
 using Mapsui.Projections;
 using Mapsui.Tiling.Layers;
 using Mapsui.UI.Android;
@@ -27,10 +28,11 @@ namespace hajk.Fragments
 
         public static Fragment_route_editor Create(int routeId)
         {
-            return new Fragment_route_editor
-            {
-                Arguments = new Bundle { [RouteIdArgument] = routeId }
-            };
+            var fragment = new Fragment_route_editor();
+            var arguments = new Bundle();
+            arguments.PutInt(RouteIdArgument, routeId);
+            fragment.Arguments = arguments;
+            return fragment;
         }
 
         public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
