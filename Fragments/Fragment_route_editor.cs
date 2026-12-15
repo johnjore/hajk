@@ -126,15 +126,12 @@ namespace hajk.Fragments
                         };
                         elevationModel.Series.Add(_selectionLine);
                         elevationPlot.Model = elevationModel;
-                        elevationPlot.Touch += (_, args) =>
-                        {
-                            MotionEventActions action = args.Event?.Action ?? MotionEventActions.Cancel;
-                            elevationPlot.Parent?.RequestDisallowInterceptTouchEvent(action is MotionEventActions.Down or MotionEventActions.Move);
-                            if ((action is MotionEventActions.Move or MotionEventActions.Up) && args.Event != null)
-                            {
-                                SelectFromElevationPlot(elevationPlot, args.Event.GetX());
-                            }
-                        };
+                        elevationModel.TouchStarted += (_, _) =>
+                            elevationPlot.Parent?.RequestDisallowInterceptTouchEvent(true);
+                        elevationModel.TouchDelta += (_, args) =>
+                            SelectFromElevationPlot(elevationPlot, (float)args.Position.X);
+                        elevationModel.TouchCompleted += (_, _) =>
+                            elevationPlot.Parent?.RequestDisallowInterceptTouchEvent(false);
                     }
                     else
                     {
@@ -283,16 +280,13 @@ namespace hajk.Fragments
                 return;
             }
 
-            // OxyPlot lays out its plot area in density-independent units, while Android
-            // MotionEvent coordinates are physical pixels.
-            float density = plotView.Context?.Resources?.DisplayMetrics?.Density ?? 1f;
-            double plotX = touchX / density;
-            if (plotX < area.Left || plotX > area.Right)
+            // OxyPlot touch events already use the same screen-coordinate space as PlotArea.
+            if (touchX < area.Left || touchX > area.Right)
             {
                 return;
             }
 
-            double distanceKm = distanceAxis.InverseTransform(plotX);
+            double distanceKm = distanceAxis.InverseTransform(touchX);
             SetSelectedDistance(distanceKm);
         }
 
