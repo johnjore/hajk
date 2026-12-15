@@ -228,6 +228,10 @@ namespace hajk.Fragments
 
                 bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(bounds, _routeTrack.Id);
                 bool elevationDownloaded = await Elevation.DownloadElevationData(_gpx);
+                if (_map != null)
+                {
+                    await _map.RefreshDataAsync();
+                }
                 await UpdateTileStatusAsync(view);
 
                 if (mapDownloaded && elevationDownloaded)
