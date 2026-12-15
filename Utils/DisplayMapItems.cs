@@ -431,7 +431,15 @@ namespace hajk
         internal static void RefreshRouteTrackOnMap(GPXDataRouteTrack routeTrack)
         {
             string idSuffix = "|" + routeTrack.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            foreach (ILayer layer in Fragment_map.Map.Layers.Where(layer => layer.Name?.EndsWith(idSuffix, StringComparison.Ordinal) == true).ToList())
+            List<ILayer> existingLayers = Fragment_map.Map.Layers
+                .Where(layer => layer.Name?.EndsWith(idSuffix, StringComparison.Ordinal) == true).ToList();
+
+            if (existingLayers.Count == 0)
+            {
+                return;
+            }
+
+            foreach (ILayer layer in existingLayers)
             {
                 Fragment_map.Map.Layers.Remove(layer);
             }
