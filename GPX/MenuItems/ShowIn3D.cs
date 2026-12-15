@@ -23,6 +23,9 @@ namespace hajk.GPX
                 return;
             }
 
+            activity.FindViewById<View>(Resource.Id.fabCompass)!.Visibility = ViewStates.Gone;
+            activity.FindViewById<View>(Resource.Id.fabCamera)!.Visibility = ViewStates.Gone;
+
             manager.BeginTransaction()
                 .Hide(list)
                 .Add(Resource.Id.fragment_container, Fragment_gpx_3d.Create(vh.Id), "gpx-3d")
