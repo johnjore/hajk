@@ -54,15 +54,6 @@ namespace hajk
                 data.Flags & (ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission));
 
             PreferenceManager.GetDefaultSharedPreferences(activity)?.Edit()?.PutString(PrefKeySafFolderUri, folderUri.ToString())?.Apply();
-
-            if (folderUri.Authority?.Contains("nextcloud", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                using var alert = new AndroidX.AppCompat.App.AlertDialog.Builder(activity);
-                alert.SetTitle("Warning");
-                alert.SetMessage("Nextcloud client is known to not implement SAF correctly");
-                alert.SetNeutralButton(Resource.String.Ok, (sender, args) => { });
-                alert.Create()?.Show();
-            }
         }
 
         /// <summary>
