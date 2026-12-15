@@ -51,12 +51,18 @@ namespace hajk.Fragments
         {
             try
             {
+                Android.Content.Context? context = view.Context;
+                if (context == null)
+                {
+                    return;
+                }
+
                 int routeId = Arguments?.GetInt(RouteIdArgument) ?? 0;
                 _routeTrack = await RouteDatabase.GetRouteTrackAsync(routeId);
                 if (_routeTrack?.GPX == null)
                 {
                     Toast.MakeText(view.Context, "The route or track could not be loaded", ToastLength.Long)?.Show();
-                    ParentFragmentManager.PopBackStack();
+                    ParentFragmentManager?.PopBackStack();
                     return;
                 }
 
@@ -78,7 +84,7 @@ namespace hajk.Fragments
                 view.FindViewById<TextView>(Resource.Id.routeEditorTitle)!.Text =
                     _routeTrack.GPXType == GPXType.Route ? "Edit route" : "Edit track";
                 name.Text = _routeTrack.Name;
-                var adapter = new ArrayAdapter<string>(view.Context, Android.Resource.Layout.SimpleSpinnerItem, ColorNames);
+                var adapter = new ArrayAdapter<string>(context, Android.Resource.Layout.SimpleSpinnerItem, ColorNames);
                 adapter.SetDropDownViewResource(Android.Resource.Layout.SimpleSpinnerDropDownItem);
                 color.Adapter = adapter;
 
@@ -95,7 +101,7 @@ namespace hajk.Fragments
                 var elevationPlot = view.FindViewById<OxyPlot.Xamarin.Android.PlotView>(Resource.Id.editRouteElevationPlot);
                 if (elevationPlot != null)
                 {
-                    OxyPlot.PlotModel? elevationModel = await Task.Run(() => Helpers.CreatePlotModel(_gpx));
+                    OxyPlot.PlotModel? elevationModel = await Task.Run(() => hajk.GPX.Helpers.CreatePlotModel(_gpx));
                     if (elevationModel != null)
                     {
                         elevationPlot.Model = elevationModel;
@@ -236,10 +242,10 @@ namespace hajk.Fragments
                 var mapStatus = await Task.Run(() => DownloadRasterImageMap.GetTileStatus(_gpx, _routeTrack!.Id));
                 var elevationStatus = await Task.Run(() => Elevation.GetTileStatus(_gpx));
 
-                view.FindViewById<TextView>(Resource.Id.editRouteMapTiles)!.Text =
-                    $"Map tiles: {mapStatus.Total - mapStatus.Missing}/{mapStatus.Total} downloaded";
-                view.FindViewById<TextView>(Resource.Id.editRouteElevationTiles)!.Text =
-                    $"Elevation tiles: {elevationStatus.Total - elevationStatus.Missing}/{elevationStatus.Total} downloaded";
+                view.FindViewById<TextView>(Resource.Id.editRouteMapTiles)!.TextFormatted =
+                    Android.Text.Html.FromHtml($"Map tiles: <b>{mapStatus.Total - mapStatus.Missing}/{mapStatus.Total}</b> downloaded", Android.Text.FromHtmlOptions.ModeLegacy);
+                view.FindViewById<TextView>(Resource.Id.editRouteElevationTiles)!.TextFormatted =
+                    Android.Text.Html.FromHtml($"Elevation tiles: <b>{elevationStatus.Total - elevationStatus.Missing}/{elevationStatus.Total}</b> downloaded", Android.Text.FromHtmlOptions.ModeLegacy);
             }
             catch (Exception ex)
             {
