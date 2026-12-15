@@ -90,13 +90,13 @@ namespace hajk
 
             if (shenandoahScale <= 0 || float.IsNaN(shenandoahScale))
             {
-                field.Text = compact ? NotAvailable() : $"Shenandoah: {NotAvailable()}";
+                field.Text = compact ? $"Shen {NotAvailable()}" : $"Shenandoah: {NotAvailable()}";
                 field.SetTextColor(NotAvailableColor);
                 return;
             }
 
             field.Text = compact
-                ? $"{char.ConvertFromUtf32(0x1f39a)} {shenandoahScale:0}/{shenandoahRating}"
+                ? $"Shen {char.ConvertFromUtf32(0x1f39a)} {shenandoahScale:0}/{shenandoahRating}"
                 : $"{char.ConvertFromUtf32(0x1f39a)} {shenandoahScale:0} / {shenandoahRating}";
             field.SetTextColor(FindRating(shenandoahScale).Color);
         }
