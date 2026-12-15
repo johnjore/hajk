@@ -56,15 +56,9 @@ namespace hajk.Fragments
             }
 
             _webView = view.FindViewById<Android.Webkit.WebView>(Resource.Id.gpx3dWebView);
-            Android.Widget.ProgressBar? progress = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dProgress);
             if (_webView != null)
             {
-                _webView.SetWebViewClient(new WebViewClientWithProgress(() =>
-                {
-                    LogMemoryDiagnostics("WebView document loaded; map atlases may still be uploading");
-                    if (progress != null) progress.Visibility = ViewStates.Gone;
-                }));
-                _webView.SetWebChromeClient(new WebChromeClientWithMemoryDiagnostics());
+                _webView.SetBackgroundColor(Android.Graphics.Color.Rgb(225, 235, 242));
             }
             view.FindViewById<Android.Widget.Button>(Resource.Id.buttonExitGpx3d)!.Click += (_, _) => ParentFragmentManager?.PopBackStack();
             _ = LoadRouteAsync(view);
@@ -259,8 +253,8 @@ namespace hajk.Fragments
                     Serilog.Log.Information("Fragment_gpx_3d PERF - POI query/projection/elevation: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
                     ReportElevationDiagnostics(elevationDiagnostics, xCoordinates.Length, zCoordinates.Length);
                     stageTimer.Restart();
-                    var corridorMapTiles = await Task.Run(() => LoadCorridorMapTiles(routeSegments));
-                    Serilog.Log.Information("Fragment_gpx_3d PERF - Map corridor selection/SQLite/base64: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
+                    CorridorMapTileSet? corridorMapTiles = await Task.Run(() => LoadCorridorMapTiles(routeSegments));
+                    Serilog.Log.Information("Fragment_gpx_3d PERF - Map corridor selection/SQLite: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
                     var data = new
                     {
                         gridWidth = xCoordinates.Length,
@@ -278,7 +272,7 @@ namespace hajk.Fragments
                         routeSegments = renderedRouteSegments,
                         routePointCount = renderedRoutePoints,
                         pois = poiPoints,
-                        detailMap = corridorMapTiles,
+                        detailMap = corridorMapTiles?.Data,
                         viewExtent = Math.Max(
                             routeMaxX - routeMinX + 2 * padding,
                             routeMaxY - routeMinY + 2 * padding),
@@ -298,7 +292,18 @@ namespace hajk.Fragments
 
                     _webView.Settings.JavaScriptEnabled = true;
                     _webView.Settings.DomStorageEnabled = false;
-                    _webView.SetBackgroundColor(Android.Graphics.Color.Rgb(225, 235, 242));
+                    var tileImages = corridorMapTiles?.Images;
+                    Android.Widget.ProgressBar? progress = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dProgress);
+                    _webView.SetWebViewClient(new WebViewClientWithProgress(() =>
+                    {
+                        LogMemoryDiagnostics("WebView document loaded; map atlases may still be uploading");
+                        if (progress != null) progress.Visibility = ViewStates.Gone;
+                    }, tileImages));
+                    _webView.SetWebChromeClient(new WebChromeClientWithMemoryDiagnostics(() =>
+                    {
+                        tileImages?.Release();
+                        LogMemoryDiagnostics("all map atlas textures uploaded");
+                    }));
                     _webView.LoadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
                     Serilog.Log.Information("Fragment_gpx_3d PERF - WebView load submitted; total preparation: {ElapsedMs} ms", totalTimer.ElapsedMilliseconds);
                 }
@@ -876,7 +881,7 @@ namespace hajk.Fragments
         /// continuous GPX segment. The resulting tile set forms a narrow corridor rather
         /// than a rectangular area around the GPX bounds.
         /// </summary>
-        private static object? LoadCorridorMapTiles(
+        private static CorridorMapTileSet? LoadCorridorMapTiles(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments)
         {
             string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder,
@@ -1012,27 +1017,28 @@ namespace hajk.Fragments
                     atlasIndex = index / DetailTilesPerAtlas,
                     atlasColumn = index % DetailAtlasColumns,
                     atlasRow = (index % DetailTilesPerAtlas) / DetailAtlasColumns,
-                    src = "data:image/png;base64," + Convert.ToBase64String(tile.Data)
+                    src = "/gpx3d-tiles/" + index + ".png"
                 }).ToList();
 
                 long tileDataBytes = orderedTiles.Sum(tile => (long)tile.Data.Length);
                 long atlasCount = (tiles.Count + DetailTilesPerAtlas - 1) / DetailTilesPerAtlas;
                 long atlasTextureBytes = atlasCount * 1024L * 1024 * 4;
                 long workingAtlasCanvasBytes = tiles.Count > 0 ? 1024L * 1024 * 4 : 0;
-                long base64SourceBytes = ((tileDataBytes + 2) / 3) * 4;
                 Serilog.Log.Information(
-                    "Fragment_gpx_3d - Prepared {TileCount} cached zoom-{Zoom} corridor tiles within {Radius} m across {AtlasCount} atlases ({TileDataBytes} compressed bytes); WebGL texture allocation {TextureMiB:F1} MiB, working canvas {CanvasMiB:F1} MiB, base64 tile sources {Base64MiB:F1} MiB",
+                    "Fragment_gpx_3d - Prepared {TileCount} cached zoom-{Zoom} corridor tiles within {Radius} m across {AtlasCount} atlases ({TileDataBytes} image bytes); WebGL texture allocation {TextureMiB:F1} MiB, working canvas {CanvasMiB:F1} MiB",
                     tiles.Count, DetailMapZoom, DetailMapCorridorRadiusMeters,
                     atlasCount, tileDataBytes,
                     atlasTextureBytes / (1024.0 * 1024.0),
-                    workingAtlasCanvasBytes / (1024.0 * 1024.0),
-                    base64SourceBytes / (1024.0 * 1024.0));
+                    workingAtlasCanvasBytes / (1024.0 * 1024.0));
 
-                return new
+                var imageStore = new CorridorMapTileImageStore(
+                    orderedTiles.Select(tile => tile.Data).ToArray());
+                var detailMap = new
                 {
                     atlasColumns = DetailAtlasColumns,
                     tiles
                 };
+                return new CorridorMapTileSet(detailMap, imageStore);
             }
             catch (Exception ex)
             {
@@ -1147,13 +1153,60 @@ namespace hajk.Fragments
             }
         }
 
+        private sealed class CorridorMapTileSet
+        {
+            public object Data { get; }
+            public CorridorMapTileImageStore Images { get; }
+
+            public CorridorMapTileSet(object data, CorridorMapTileImageStore images)
+            {
+                Data = data;
+                Images = images;
+            }
+        }
+
+        private sealed class CorridorMapTileImageStore
+        {
+            private byte[][]? _images;
+
+            public CorridorMapTileImageStore(byte[][] images)
+            {
+                _images = images;
+            }
+
+            public bool TryGetImage(int index, out byte[]? image)
+            {
+                byte[][]? images = Volatile.Read(ref _images);
+                if (images != null && (uint)index < (uint)images.Length)
+                {
+                    image = images[index];
+                    return true;
+                }
+
+                image = null;
+                return false;
+            }
+
+            public void Release()
+            {
+                Interlocked.Exchange(ref _images, null);
+            }
+        }
+
         private sealed class WebChromeClientWithMemoryDiagnostics : WebChromeClient
         {
+            private readonly Action _onAtlasesReady;
+
+            public WebChromeClientWithMemoryDiagnostics(Action onAtlasesReady)
+            {
+                _onAtlasesReady = onAtlasesReady;
+            }
+
             public override bool OnConsoleMessage(ConsoleMessage? consoleMessage)
             {
                 if (consoleMessage?.Message() == "HAJK_3D_ATLASES_READY")
                 {
-                    LogMemoryDiagnostics("all map atlas textures uploaded");
+                    _onAtlasesReady();
                     return true;
                 }
 
@@ -1163,11 +1216,34 @@ namespace hajk.Fragments
 
         private sealed class WebViewClientWithProgress : WebViewClient
         {
+            private const string DetailTileRequestPrefix = "https://appassets.androidplatform.net/gpx3d-tiles/";
             private readonly Action _onPageFinished;
+            private readonly CorridorMapTileImageStore? _tileImages;
 
-            public WebViewClientWithProgress(Action onPageFinished)
+            public WebViewClientWithProgress(Action onPageFinished, CorridorMapTileImageStore? tileImages)
             {
                 _onPageFinished = onPageFinished;
+                _tileImages = tileImages;
+            }
+
+            public override WebResourceResponse? ShouldInterceptRequest(WebView? view, IWebResourceRequest? request)
+            {
+                string? url = request?.Url?.ToString();
+                if (url != null && url.StartsWith(DetailTileRequestPrefix, StringComparison.Ordinal))
+                {
+                    string resourceName = url.Substring(DetailTileRequestPrefix.Length);
+                    if (resourceName.EndsWith(".png", StringComparison.Ordinal) &&
+                        int.TryParse(resourceName.AsSpan(0, resourceName.Length - 4), out int tileIndex) &&
+                        _tileImages?.TryGetImage(tileIndex, out byte[]? image) == true &&
+                        image != null)
+                    {
+                        return new WebResourceResponse("image/png", null, new MemoryStream(image, writable: false));
+                    }
+
+                    return new WebResourceResponse("text/plain", "utf-8", new MemoryStream(Array.Empty<byte>()));
+                }
+
+                return base.ShouldInterceptRequest(view, request);
             }
 
             public override void OnPageFinished(Android.Webkit.WebView? view, string? url)
@@ -1206,7 +1282,7 @@ namespace hajk.Fragments
 <html>
 <head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:;">
 <style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;font-family:sans-serif}
 #scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
