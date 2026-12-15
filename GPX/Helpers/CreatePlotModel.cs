@@ -22,8 +22,16 @@ namespace hajk.GPX
         /// Points without elevation are left out of the line, but their distance still counts.
         /// </summary>
         /// <returns>The plot, or <c>null</c> if fewer than two points have an elevation</returns>
-        public static PlotModel? CreatePlotModel(GpxClass? gpx)
+        internal readonly record struct ElevationProfilePoint(double DistanceKm, double Latitude, double Longitude, double? ElevationMeters);
+
+        /// <summary>
+        /// Creates an elevation profile and retains every GPX point's distance and position for synchronized map selection.
+        /// Points without elevation remain in the position data so distance and map selection stay aligned.
+        /// </summary>
+        public static PlotModel? CreatePlotModel(GpxClass? gpx, out IReadOnlyList<ElevationProfilePoint> profilePoints)
         {
+            var positions = new List<ElevationProfilePoint>();
+            profilePoints = positions;
             if (gpx == null)
             {
                 return null;
@@ -48,16 +56,18 @@ namespace hajk.GPX
                 distance_m += step_m;
                 previous = point;
 
-                //Without elevation, or on the same spot as the point before, there is nothing to add to the line
-                if (!point.eleSpecified || (series.Points.Count > 0 && step_m <= 0))
+                double? elevation_m = point.eleSpecified ? (double)point.ele : null;
+                positions.Add(new ElevationProfilePoint(distance_m / 1000.0, (double)point.lat, (double)point.lon, elevation_m));
+
+                //Points without elevation and duplicate positions are retained above, but are not useful in the plotted line.
+                if (!elevation_m.HasValue || (series.Points.Count > 0 && step_m <= 0))
                 {
                     continue;
                 }
 
-                double elevation_m = (double)point.ele;
-                series.Points.Add(new DataPoint(distance_m / 1000.0, elevation_m));
-                lowest_m = Math.Min(lowest_m, elevation_m);
-                highest_m = Math.Max(highest_m, elevation_m);
+                series.Points.Add(new DataPoint(distance_m / 1000.0, elevation_m.Value));
+                lowest_m = Math.Min(lowest_m, elevation_m.Value);
+                highest_m = Math.Max(highest_m, elevation_m.Value);
             }
 
             if (series.Points.Count < 2)
@@ -66,13 +76,16 @@ namespace hajk.GPX
             }
 
             double margin_m = Math.Max((highest_m - lowest_m) * ElevationMarginFraction, MinimumElevationMargin_m);
-
             var plotModel = new PlotModel();
             plotModel.Axes.Add(new LinearAxis { Position = AxisPosition.Bottom, FormatAsFractions = false, Unit = "km" });
             plotModel.Axes.Add(new LinearAxis { Position = AxisPosition.Left, Minimum = lowest_m - margin_m, Maximum = highest_m + margin_m, Unit = "m" });
             plotModel.Series.Add(series);
-
             return plotModel;
+        }
+
+        public static PlotModel? CreatePlotModel(GpxClass? gpx)
+        {
+            return CreatePlotModel(gpx, out _);
         }
 
         private static IEnumerable<wptType> GetPoints(GpxClass gpx)
