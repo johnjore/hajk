@@ -783,7 +783,7 @@ namespace hajk
                 await RouteDatabase.SaveRouteTrackAsync(record);
 
                 ShowToast("Creating new overview image");
-                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, gpx);
+                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, gpx, record.LineColor);
                 if (thumbnail != null)
                 {
                     record.ImageBase64String = thumbnail;
