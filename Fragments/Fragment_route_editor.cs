@@ -21,7 +21,7 @@ namespace hajk.Fragments
     {
         private const string RouteIdArgument = "route_id";
         private static readonly string[] ColorNames = ["Blue", "Red", "Green", "Orange", "Purple", "Black", "Magenta", "Cyan"];
-        private static readonly string[] ColorValues = ["#0000FF", "#FF0000", "#008000", "#FFA500", "#800080", "#000000", "#FF00FF", "#00FFFF"];
+        private static readonly string[] ColorValues = ["Blue", "Red", "Green", "Orange", "Purple", "Black", "Magenta", "Cyan"];
 
         private GPXDataRouteTrack? _routeTrack;
         private GpxClass? _gpx;
@@ -75,7 +75,7 @@ namespace hajk.Fragments
                 adapter.SetDropDownViewResource(Android.Resource.Layout.SimpleSpinnerDropDownItem);
                 color.Adapter = adapter;
 
-                string defaultColor = _routeTrack.LineColor ?? (_routeTrack.GPXType == GPXType.Route ? "#0000FF" : "#FF0000");
+                string defaultColor = _routeTrack.LineColor ?? (_routeTrack.GPXType == GPXType.Route ? "Blue" : "Red");
                 int selectedColor = Array.IndexOf(ColorValues, defaultColor);
                 color.SetSelection(selectedColor >= 0 ? selectedColor : (_routeTrack.GPXType == GPXType.Route ? 0 : 1));
 
