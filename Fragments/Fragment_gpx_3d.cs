@@ -1304,7 +1304,6 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 #rendering.hidden{display:none}
 #rendering .spinner{width:42px;height:42px;border:4px solid #9aabb5;border-top-color:#1565c0;border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-#status{position:fixed;left:12px;right:12px;bottom:8px;text-align:center;color:#263238;font-size:11px;text-shadow:0 1px 2px #fff;pointer-events:none}
 #fatal{display:none;position:fixed;inset:16px;align-items:center;justify-content:center;text-align:center;padding:18px;background:#fff;color:#263238;border:1px solid #90a4ae;border-radius:8px;z-index:10}
 #fatal.visible{display:flex}
 </style>
@@ -1312,13 +1311,11 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <body>
 <canvas id="scene"></canvas>
 <div id="rendering"><div class="spinner"></div></div>
-<div id="status"></div>
 <div id="fatal"></div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
 const canvas=document.getElementById('scene');
-const statusElement=document.getElementById('status');
 const fatalElement=document.getElementById('fatal');
 const loadingElement=document.getElementById('rendering');
 const gl=canvas.getContext('webgl',{alpha:false,antialias:true,depth:true,stencil:false,preserveDrawingBuffer:false,powerPreference:'high-performance'})||
@@ -1348,7 +1345,6 @@ function initializeViewer(){
  const baseHeight=Number.isFinite(data.baseElevation)?data.baseElevation:(minHeight+maxHeight)/2;
  const extent=Math.max(data.viewExtent||Math.max(data.maxX-data.minX,data.maxY-data.minY),1);
  let viewScale=1,depthRange=Math.max(extent*2,Math.abs(maxHeight-minHeight)*3,1000);
- statusElement.textContent=(data.name?data.name+' · ':'')+data.routePointCount+' GPX points · '+data.routeSegments.length+' segments';
 
  function compileShader(type,source){
   const shader=gl.createShader(type);
@@ -1596,7 +1592,6 @@ function initializeViewer(){
  function buildDetailTerrainMeshes(){
   const tiles=data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[];
   if(!tiles.length){
-   statusElement.textContent+=' · no cached zoom-15 tiles in 3 km corridor';
    return [];
   }
   const atlasGroups=new Map();
@@ -1725,10 +1720,8 @@ function initializeViewer(){
   }
 
   atlasLoadQueue.then(()=>{
-   statusElement.textContent+=' · atlas decode/upload '+Math.round(performance.now()-atlasLoadStart)+'ms';
    console.log('HAJK_3D_ATLASES_READY');
   });
-  statusElement.textContent+=' · zoom-15: '+tiles.length+' corridor tiles';
   return batches;
  }
  const detailTerrainMeshes=buildDetailTerrainMeshes();
@@ -1865,7 +1858,6 @@ function initializeViewer(){
  }
  const poiLabelPages=buildPoiLabelPages();
  const overlayBuildMs=performance.now()-jsInitStart-terrainBuildMs-terrainMeshBuildMs-routeBufferBuildMs;
- statusElement.textContent+=' · JS terrain '+Math.round(terrainBuildMs)+'ms, tile meshes '+Math.round(terrainMeshBuildMs)+'ms, route/overlays '+Math.round(routeBufferBuildMs+overlayBuildMs)+'ms';
 
  function draw(){
   framePending=false;
