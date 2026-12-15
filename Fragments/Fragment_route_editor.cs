@@ -57,10 +57,10 @@ namespace hajk.Fragments
                 {
                     Toast.MakeText(view.Context, "The route or track could not be loaded", ToastLength.Long)?.Show();
                     ParentFragmentManager.PopBackStack();
-                    return view;
+                    return;
                 }
 
-                _gpx = GpxClass.FromXml(_routeTrack.GPX);
+                _gpx = await Task.Run(() => GpxClass.FromXml(_routeTrack.GPX));
 
                 EditText? name = view.FindViewById<EditText>(Resource.Id.editRouteName);
                 Spinner? color = view.FindViewById<Spinner>(Resource.Id.spinnerRouteColor);
@@ -72,7 +72,7 @@ namespace hajk.Fragments
                 if (name == null || color == null)
                 {
                     Serilog.Log.Error("Fragment_route_editor - The editor layout is missing required fields");
-                    return view;
+                    return;
                 }
 
                 view.FindViewById<TextView>(Resource.Id.routeEditorTitle)!.Text =
