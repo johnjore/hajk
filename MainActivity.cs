@@ -396,6 +396,14 @@ namespace hajk
                 return;
             }
 
+            //The route editor is shown over the route/track list. Pop it before handling the list or map.
+            AndroidX.Fragment.App.FragmentManager? fragmentManager = SupportFragmentManager;
+            if (fragmentManager?.FindFragmentByTag("route-editor") != null)
+            {
+                fragmentManager.PopBackStack();
+                return;
+            }
+
             //Then leave the settings
             AndroidX.Fragment.App.FragmentManager? fragmentManager = SupportFragmentManager;
             if (fragmentManager != null)
