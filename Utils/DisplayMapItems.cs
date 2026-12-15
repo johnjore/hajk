@@ -26,9 +26,10 @@ namespace hajk
         //Workaround for https://github.com/Mapsui/Mapsui/issues/3048: the extent must be at least this big
         private const double MinimumExtentMeters = 1500;
         /// <summary>
-        /// The height in pixels of a thumbnail. The route and track lists reserve this height, so a row does not change size when its thumbnail has loaded.
+        /// The height in pixels of a thumbnail. It follows the shorter screen dimension so the thumbnail fits in both orientations.
+        /// The route and track lists reserve this height, so a row does not change size when its thumbnail has loaded.
         /// </summary>
-        internal const int ThumbnailViewportHeight = 1000;
+        internal static int ThumbnailViewportHeight => GetThumbnailHeightPixels();
         private const int LayerBusyPollMilliseconds = 10;
         private static readonly TimeSpan LayerBusyTimeout = TimeSpan.FromSeconds(10);
 
@@ -312,6 +313,17 @@ namespace hajk
             Android.Content.Res.Resources? resources = Platform.CurrentActivity?.Resources ?? Android.App.Application.Context.Resources;
 
             return resources?.DisplayMetrics?.WidthPixels ?? DefaultThumbnailWidthPixels;
+        }
+
+        /// <summary>
+        /// Uses the shorter screen dimension as the thumbnail height, keeping the image within the available screen height in landscape.
+        /// </summary>
+        private static int GetThumbnailHeightPixels()
+        {
+            Android.Content.Res.Resources? resources = Platform.CurrentActivity?.Resources ?? Android.App.Application.Context.Resources;
+            Android.Util.DisplayMetrics? metrics = resources?.DisplayMetrics;
+
+            return metrics == null ? DefaultThumbnailWidthPixels : Math.Min(metrics.WidthPixels, metrics.HeightPixels);
         }
 
         private static (double Min, double Max) ExpandToMinimumExtent(double min, double max)
