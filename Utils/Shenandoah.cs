@@ -80,7 +80,7 @@ namespace hajk
         /// <summary>
         /// Shows the scale and the rating in a text field, in the color of the rating.
         /// </summary>
-        public static void UpdateTextField(TextView? field, float shenandoahScale, string shenandoahRating)
+        public static void UpdateTextField(TextView? field, float shenandoahScale, string shenandoahRating, bool compact = false)
         {
             if (field == null)
             {
@@ -90,12 +90,14 @@ namespace hajk
 
             if (shenandoahScale <= 0 || float.IsNaN(shenandoahScale))
             {
-                field.Text = $"Shenandoah: {NotAvailable()}";
+                field.Text = compact ? $"Shen {NotAvailable()}" : $"Shenandoah: {NotAvailable()}";
                 field.SetTextColor(NotAvailableColor);
                 return;
             }
 
-            field.Text = $"{char.ConvertFromUtf32(0x1f39a)} {shenandoahScale:0} / {shenandoahRating}";
+            field.Text = compact
+                ? $"Shen {char.ConvertFromUtf32(0x1f39a)} {shenandoahScale:0}/{shenandoahRating}"
+                : $"{char.ConvertFromUtf32(0x1f39a)} {shenandoahScale:0} / {shenandoahRating}";
             field.SetTextColor(FindRating(shenandoahScale).Color);
         }
 

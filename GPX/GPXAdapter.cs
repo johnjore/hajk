@@ -45,18 +45,19 @@ namespace hajk.Adapter
                 vh.Id = item.Id;
                 vh.GPXType = item.GPXType;
                 vh.Name.Text = item.Name;
-                vh.Distance.Text = $"Length: {item.Distance:N1}km";
+                bool landscape = vh.ItemView.Resources?.Configuration?.Orientation == Android.Content.Res.Orientation.Landscape;
+                vh.Distance.Text = landscape ? $"Length {item.Distance:N1}km" : $"Length: {item.Distance:N1}km";
 
                 //Ascent / Descent fields
                 if (item.Ascent == 0 && item.Descent == 0)
                 {
-                    vh.Ascent.Text = $"Ascent: {notAvailable}";
-                    vh.Descent.Text = $"Descent: {notAvailable}";
+                    vh.Ascent.Text = landscape ? $"Asc {notAvailable}" : $"Ascent: {notAvailable}";
+                    vh.Descent.Text = landscape ? $"Desc {notAvailable}" : $"Descent: {notAvailable}";
                 }
                 else
                 {
-                    vh.Ascent.Text = $"Ascent: {item.Ascent}m";
-                    vh.Descent.Text = $"Descent: {item.Descent}m";
+                    vh.Ascent.Text = landscape ? $"Asc {item.Ascent}m" : $"Ascent: {item.Ascent}m";
+                    vh.Descent.Text = landscape ? $"Desc {item.Descent}m" : $"Descent: {item.Descent}m";
                 }
 
                 if (item.GPXType == GPXType.Route)
@@ -73,11 +74,13 @@ namespace hajk.Adapter
                 }
 
                 //Naismith Travel Time
-                vh.NaismithTravelTime.Text = $"{TravelTimeSymbol} {item.NaismithTravelTime ?? notAvailable}";
+                vh.NaismithTravelTime.Text = landscape
+                    ? $"Naismith {item.NaismithTravelTime ?? notAvailable}"
+                    : $"{TravelTimeSymbol} {item.NaismithTravelTime ?? notAvailable}";
 
                 //Shenandoah's Hiking Difficulty
                 string rating = ShenandoahsHikingDifficulty.CalculateRating(item.ShenandoahsScale);
-                ShenandoahsHikingDifficulty.UpdateTextField(vh.ShenandoahsHikingDifficulty, item.ShenandoahsScale, rating);
+                ShenandoahsHikingDifficulty.UpdateTextField(vh.ShenandoahsHikingDifficulty, item.ShenandoahsScale, rating, compact: landscape);
 
                 //Show the map or the elevation plot, whichever this item was showing. The views are reused, so clear what the previous item left in them
                 bool showElevation = _showingElevation.Contains(item.Id);
@@ -91,10 +94,7 @@ namespace hajk.Adapter
                     vh.HasElevationPlot = false;
                 }
 
-                if (showElevation)
-                {
-                    vh.TrackRouteElevation.SetMinimumHeight(MapHeight(vh));
-                }
+                SetMapAndElevationHeight(vh);
 
                 //Stop loading for the route or track this holder showed before. Then load what is shown for this one:
                 //the other one is loaded when it is first shown
@@ -139,6 +139,7 @@ namespace hajk.Adapter
                 }
 
                 vh.TrackRouteMap?.SetImageBitmap(thumbnail);
+                ScheduleMapAndElevationHeight(vh);
             }
             catch (OperationCanceledException)
             {
@@ -202,8 +203,12 @@ namespace hajk.Adapter
                     //Toggle between map and elevation profile
                     if (vh.TrackRouteMap != null && vh.TrackRouteElevation != null)
                     {
-                        //Reserve the height of the thumbnail, so the row does not grow and push the rows below it down when the thumbnail has loaded
-                        vh.TrackRouteMap.SetMinimumHeight(DisplayMapItems.ThumbnailViewportHeight);
+                        //Keep the map and elevation plot at the same aspect-preserving dimensions as the available row width.
+                        SetMapAndElevationHeight(vh);
+                        ScheduleMapAndElevationHeight(vh);
+                        vh.ItemView.LayoutChange += (_, _) => ScheduleMapAndElevationHeight(vh);
+                        vh.TrackRouteMap.LayoutChange += (_, _) => ScheduleMapAndElevationHeight(vh);
+                        vh.TrackRouteElevation.LayoutChange += (_, _) => ScheduleMapAndElevationHeight(vh);
 
                         vh.TrackRouteMap.Click += (_, _) => ToggleMapElevationProfile(vh);
                         vh.TrackRouteElevation.Click += (_, _) => ToggleMapElevationProfile(vh);
@@ -296,10 +301,61 @@ namespace hajk.Adapter
             }
         }
 
-        //The height of the map, so the elevation plot takes the same space. A row that never showed the map has not measured it yet
+        //Run after the current layout pass so Width reflects the new orientation, not the previous layout.
+        private static void ScheduleMapAndElevationHeight(GPXViewHolder vh)
+        {
+            vh.ItemView.Post(() => SetMapAndElevationHeight(vh));
+        }
+
+        //The map and elevation plot occupy identical bounds. The thumbnail aspect ratio determines their shared height.
+        private static void SetMapAndElevationHeight(GPXViewHolder vh)
+        {
+            if (vh.TrackRouteMap == null || vh.TrackRouteElevation == null)
+            {
+                return;
+            }
+
+            // A GONE view can retain its previous orientation's measured width.
+            // Use the currently visible view so rotation recalculates from the new available width.
+            int width = vh.TrackRouteMap.Visibility == ViewStates.Visible
+                ? vh.TrackRouteMap.Width
+                : vh.TrackRouteElevation.Width;
+            if (width <= 0)
+            {
+                width = vh.TrackRouteMap.Width > 0 ? vh.TrackRouteMap.Width : vh.TrackRouteElevation.Width;
+            }
+
+            int imageWidth = vh.TrackRouteMap.Drawable?.IntrinsicWidth ?? 0;
+            int imageHeight = vh.TrackRouteMap.Drawable?.IntrinsicHeight ?? 0;
+            int height = width > 0 && imageWidth > 0 && imageHeight > 0
+                ? Math.Max(1, (int)Math.Round(width * (double)imageHeight / imageWidth))
+                : DisplayMapItems.ThumbnailHeightForWidth(width);
+
+            SetViewHeight(vh.TrackRouteMap, height);
+            SetViewHeight(vh.TrackRouteElevation, height);
+        }
+
+        private static void SetViewHeight(Android.Views.View view, int height)
+        {
+            ViewGroup.LayoutParams? layoutParams = view.LayoutParameters;
+            if (layoutParams != null && layoutParams.Height != height)
+            {
+                layoutParams.Height = height;
+                view.LayoutParameters = layoutParams;
+            }
+        }
+
         private static int MapHeight(GPXViewHolder vh)
         {
-            return vh.TrackRouteMap != null && vh.TrackRouteMap.Height > 0 ? vh.TrackRouteMap.Height : DisplayMapItems.ThumbnailViewportHeight;
+            if (vh.TrackRouteMap != null && vh.TrackRouteMap.Height > 0)
+            {
+                return vh.TrackRouteMap.Height;
+            }
+
+            int width = vh.TrackRouteMap != null && vh.TrackRouteMap.Width > 0
+                ? vh.TrackRouteMap.Width
+                : vh.TrackRouteElevation?.Width ?? 0;
+            return DisplayMapItems.ThumbnailHeightForWidth(width);
         }
 
         private void ToggleMapElevationProfile(GPXViewHolder vh)
@@ -313,7 +369,7 @@ namespace hajk.Adapter
 
             if (vh.TrackRouteMap.Visibility == ViewStates.Visible)
             {
-                vh.TrackRouteElevation.SetMinimumHeight(MapHeight(vh));
+                SetViewHeight(vh.TrackRouteElevation, MapHeight(vh));
                 vh.TrackRouteMap.Visibility = ViewStates.Gone;
                 vh.TrackRouteElevation.Visibility = ViewStates.Visible;
                 _showingElevation.Add(vh.Id);
@@ -326,6 +382,7 @@ namespace hajk.Adapter
             }
             else
             {
+                SetViewHeight(vh.TrackRouteMap, vh.TrackRouteElevation.Height > 0 ? vh.TrackRouteElevation.Height : MapHeight(vh));
                 vh.TrackRouteMap.Visibility = ViewStates.Visible;
                 vh.TrackRouteElevation.Visibility = ViewStates.Gone;
                 _showingElevation.Remove(vh.Id);

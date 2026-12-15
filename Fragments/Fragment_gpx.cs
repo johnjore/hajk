@@ -22,6 +22,28 @@ namespace hajk.Fragments
             _scrollStates[GPXDisplay] = mLayoutManager?.OnSaveInstanceState();
         }
 
+        public override void OnConfigurationChanged(Android.Content.Res.Configuration? newConfig)
+        {
+            base.OnConfigurationChanged(newConfig);
+
+            // MainActivity handles orientation changes without being recreated, so existing
+            // RecyclerView rows keep the layout resource from the previous orientation.
+            // Reattach the same adapter to recreate its view holders from the current layout-land/layout resource.
+            RecyclerView? recyclerView = View?.FindViewById<RecyclerView>(Resource.Id.recyclerView);
+            if (recyclerView != null && mAdapter != null)
+            {
+                IParcelable? scrollState = mLayoutManager?.OnSaveInstanceState();
+
+                recyclerView.SetAdapter(null);
+                recyclerView.SetAdapter(mAdapter);
+
+                if (scrollState != null)
+                {
+                    mLayoutManager?.OnRestoreInstanceState(scrollState);
+                }
+            }
+        }
+
         public override void OnResume()
         {
             base.OnResume();
