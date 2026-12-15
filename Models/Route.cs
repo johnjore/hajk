@@ -2,6 +2,12 @@
 
 namespace hajk.Models
 {
+    /// <summary>Colours supported by the route and track editor and GPX import.</summary>
+    public static class RouteTrackColors
+    {
+        public static readonly string[] Values = ["Black", "DarkRed", "DarkGreen", "DarkYellow", "DarkBlue", "DarkMagenta", "DarkCyan", "LightGray", "DarkGray", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Transparent"];
+    }
+
     /// <summary>
     /// A route or a track, as stored in the route database. The column names are the property names.
     /// </summary>
