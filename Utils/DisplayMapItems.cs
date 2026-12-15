@@ -455,10 +455,12 @@ namespace hajk
                     //All segments are drawn as one line
                     Coordinate[]? trackCoordinates = gpx?.Tracks.FirstOrDefault()?.trkseg.SelectMany(segment => segment.trkpt).Select(ToMercator).ToArray();
                     string trackColor = lineColor ?? "Red";
+                    trackColor = trackColor == "DarkYellow" ? "DarkGoldenRod" : trackColor;
                     return CreateRouteTrackLayer(trackCoordinates, Mapsui.Styles.Color.FromString(trackColor), CreateStyle(trackColor));
                 case GPXType.Route:
                     Coordinate[]? routeCoordinates = gpx?.Routes.FirstOrDefault()?.rtept.Select(ToMercator).ToArray();
                     string routeColor = lineColor ?? "Blue";
+                    routeColor = routeColor == "DarkYellow" ? "DarkGoldenRod" : routeColor;
                     return CreateRouteTrackLayer(routeCoordinates, Mapsui.Styles.Color.FromString(routeColor), CreateStyle(routeColor));
                 default:
                     Serilog.Log.Error("DisplayMapItems - GPXType not supported: {GpxType}", gpxType);
