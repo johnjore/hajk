@@ -139,7 +139,7 @@ namespace hajk.Adapter
                 }
 
                 vh.TrackRouteMap?.SetImageBitmap(thumbnail);
-                SetMapAndElevationHeight(vh);
+                ScheduleMapAndElevationHeight(vh);
             }
             catch (OperationCanceledException)
             {
@@ -205,9 +205,10 @@ namespace hajk.Adapter
                     {
                         //Keep the map and elevation plot at the same aspect-preserving dimensions as the available row width.
                         SetMapAndElevationHeight(vh);
-                        vh.ItemView.LayoutChange += (_, _) => SetMapAndElevationHeight(vh);
-                        vh.TrackRouteMap.LayoutChange += (_, _) => SetMapAndElevationHeight(vh);
-                        vh.TrackRouteElevation.LayoutChange += (_, _) => SetMapAndElevationHeight(vh);
+                        ScheduleMapAndElevationHeight(vh);
+                        vh.ItemView.LayoutChange += (_, _) => ScheduleMapAndElevationHeight(vh);
+                        vh.TrackRouteMap.LayoutChange += (_, _) => ScheduleMapAndElevationHeight(vh);
+                        vh.TrackRouteElevation.LayoutChange += (_, _) => ScheduleMapAndElevationHeight(vh);
 
                         vh.TrackRouteMap.Click += (_, _) => ToggleMapElevationProfile(vh);
                         vh.TrackRouteElevation.Click += (_, _) => ToggleMapElevationProfile(vh);
@@ -298,6 +299,12 @@ namespace hajk.Adapter
                 //This is an event handler: an exception here would crash the app
                 Serilog.Log.Error(ex, "GpxAdapter - HandleMenuItemAsync() for item {ItemId}", itemId);
             }
+        }
+
+        //Run after the current layout pass so Width reflects the new orientation, not the previous layout.
+        private static void ScheduleMapAndElevationHeight(GPXViewHolder vh)
+        {
+            vh.ItemView.Post(() => SetMapAndElevationHeight(vh));
         }
 
         //The map and elevation plot occupy identical bounds. The thumbnail aspect ratio determines their shared height.
