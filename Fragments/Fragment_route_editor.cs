@@ -130,7 +130,7 @@ namespace hajk.Fragments
                         {
                             MotionEventActions action = args.Event?.Action ?? MotionEventActions.Cancel;
                             elevationPlot.Parent?.RequestDisallowInterceptTouchEvent(action is MotionEventActions.Down or MotionEventActions.Move);
-                            if (action is MotionEventActions.Move or MotionEventActions.Up && args.Event != null)
+                            if ((action is MotionEventActions.Move or MotionEventActions.Up) && args.Event != null)
                             {
                                 SelectFromElevationPlot(elevationPlot, args.Event.GetX());
                             }
