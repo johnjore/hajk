@@ -16,6 +16,8 @@ namespace hajk.GPX
         private const double MinimumElevationMargin_m = 1.0;
         private const double ElevationMarginFraction = 0.1;
 
+        internal readonly record struct ElevationProfilePoint(double DistanceKm, double Latitude, double Longitude);
+
         /// <summary>
         /// Creates the elevation profile of a route or track: the elevation against the distance from the start.
         /// All the points of the GPX are in one profile, with the segments of a track one after the other.
@@ -24,6 +26,15 @@ namespace hajk.GPX
         /// <returns>The plot, or <c>null</c> if fewer than two points have an elevation</returns>
         public static PlotModel? CreatePlotModel(GpxClass? gpx)
         {
+            return CreatePlotModel(gpx, out _);
+        }
+
+        /// <summary>Creates the elevation profile and returns its geographic points for map/profile synchronisation.</summary>
+        public static PlotModel? CreatePlotModel(GpxClass? gpx, out IReadOnlyList<ElevationProfilePoint> profilePoints)
+        {
+            var points = new List<ElevationProfilePoint>();
+            profilePoints = points;
+
             if (gpx == null)
             {
                 return null;
@@ -55,7 +66,9 @@ namespace hajk.GPX
                 }
 
                 double elevation_m = (double)point.ele;
-                series.Points.Add(new DataPoint(distance_m / 1000.0, elevation_m));
+                double distanceKm = distance_m / 1000.0;
+                series.Points.Add(new DataPoint(distanceKm, elevation_m));
+                points.Add(new ElevationProfilePoint(distanceKm, (double)point.lat, (double)point.lon));
                 lowest_m = Math.Min(lowest_m, elevation_m);
                 highest_m = Math.Max(highest_m, elevation_m);
             }
