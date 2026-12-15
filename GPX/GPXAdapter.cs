@@ -45,18 +45,19 @@ namespace hajk.Adapter
                 vh.Id = item.Id;
                 vh.GPXType = item.GPXType;
                 vh.Name.Text = item.Name;
-                vh.Distance.Text = $"Length: {item.Distance:N1}km";
+                bool landscape = vh.ItemView.Resources?.Configuration?.Orientation == Android.Content.Res.Orientation.Landscape;
+                vh.Distance.Text = landscape ? $"Length {item.Distance:N1}km" : $"Length: {item.Distance:N1}km";
 
                 //Ascent / Descent fields
                 if (item.Ascent == 0 && item.Descent == 0)
                 {
-                    vh.Ascent.Text = $"Ascent: {notAvailable}";
-                    vh.Descent.Text = $"Descent: {notAvailable}";
+                    vh.Ascent.Text = landscape ? $"↑ {notAvailable}" : $"Ascent: {notAvailable}";
+                    vh.Descent.Text = landscape ? $"↓ {notAvailable}" : $"Descent: {notAvailable}";
                 }
                 else
                 {
-                    vh.Ascent.Text = $"Ascent: {item.Ascent}m";
-                    vh.Descent.Text = $"Descent: {item.Descent}m";
+                    vh.Ascent.Text = landscape ? $"↑ {item.Ascent}m" : $"Ascent: {item.Ascent}m";
+                    vh.Descent.Text = landscape ? $"↓ {item.Descent}m" : $"Descent: {item.Descent}m";
                 }
 
                 if (item.GPXType == GPXType.Route)
@@ -73,11 +74,13 @@ namespace hajk.Adapter
                 }
 
                 //Naismith Travel Time
-                vh.NaismithTravelTime.Text = $"{TravelTimeSymbol} {item.NaismithTravelTime ?? notAvailable}";
+                vh.NaismithTravelTime.Text = landscape
+                    ? $"Naismith {item.NaismithTravelTime ?? notAvailable}"
+                    : $"{TravelTimeSymbol} {item.NaismithTravelTime ?? notAvailable}";
 
                 //Shenandoah's Hiking Difficulty
                 string rating = ShenandoahsHikingDifficulty.CalculateRating(item.ShenandoahsScale);
-                ShenandoahsHikingDifficulty.UpdateTextField(vh.ShenandoahsHikingDifficulty, item.ShenandoahsScale, rating);
+                ShenandoahsHikingDifficulty.UpdateTextField(vh.ShenandoahsHikingDifficulty, item.ShenandoahsScale, rating, compact: landscape);
 
                 //Show the map or the elevation plot, whichever this item was showing. The views are reused, so clear what the previous item left in them
                 bool showElevation = _showingElevation.Contains(item.Id);
