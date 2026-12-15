@@ -20,6 +20,7 @@ namespace hajk.Models
         public string? NaismithTravelTime { get; set; }         //Travel time as HH:mm. Needed for sorting option
         public float ShenandoahsScale { get; set; }             //Needed for sorting option
         public string? GPXStartLocation { get; set; }           //Route or Track's start location as "latitude,longitude" (invariant culture) - Calculated from GPX
+        public string? LineColor { get; set; }                 //User-selected route or track line colour; null uses the default
     }
 
     /// <summary>Stored as a number in the route database, so do not change the values</summary>
