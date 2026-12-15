@@ -82,8 +82,6 @@ namespace hajk.Fragments
                     return;
                 }
 
-                view.FindViewById<TextView>(Resource.Id.routeEditorTitle)!.Text =
-                    _routeTrack.GPXType == GPXType.Route ? "Edit route" : "Edit track";
                 name.Text = _routeTrack.Name;
                 var adapter = new ArrayAdapter<string>(context, Android.Resource.Layout.SimpleSpinnerItem, ColorNames);
                 adapter.SetDropDownViewResource(Android.Resource.Layout.SimpleSpinnerDropDownItem);
@@ -184,7 +182,12 @@ namespace hajk.Fragments
             _map.Navigator.UnSnapRotation = 0;
             _map.Navigator.ReSnapRotation = 0;
             _map.Navigator.RotationLock = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b);
-            _map.Widgets.Clear();
+            // Match the main map: keep normal map widgets but disable the performance diagnostics.
+            Mapsui.Widgets.PerformanceWidget? performanceWidget = _map.Widgets.OfType<Mapsui.Widgets.PerformanceWidget>().FirstOrDefault();
+            if (performanceWidget != null)
+            {
+                performanceWidget.Performance.IsActive = Mapsui.Widgets.ActiveMode.No;
+            }
 
             SetupNorthIndicator(view, _map);
             Fragment_map.SetMainNorthIndicatorVisible(false);
