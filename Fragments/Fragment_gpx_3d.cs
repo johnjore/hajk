@@ -118,7 +118,7 @@ namespace hajk.Fragments
 
                     _webView.Settings.JavaScriptEnabled = true;
                     _webView.Settings.DomStorageEnabled = false;
-                    _webView.SetBackgroundColor(Color.Rgb(225, 235, 242));
+                    _webView.SetBackgroundColor(Android.Graphics.Color.Rgb(225, 235, 242));
                     _webView.SetWebViewClient(new WebViewClient());
                     _webView.LoadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
                 }
@@ -190,7 +190,7 @@ namespace hajk.Fragments
                 return null;
             }
 
-            string file = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder,
+            string file = System.IO.Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder,
                 $"{tile.Zoom}-{tile.X}-{tile.Y}.tif");
             if (!File.Exists(file))
             {
@@ -216,7 +216,7 @@ namespace hajk.Fragments
             }
         }
 
-        private static void ShowError(Android.Views.View view, string message)
+        private void ShowError(Android.Views.View view, string message)
         {
             if (!IsAdded)
             {
