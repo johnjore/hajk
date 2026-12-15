@@ -230,7 +230,7 @@ namespace hajk
             //A missing destination is an informational configuration issue, not an operational backup failure.
             if (reportFailure)
             {
-                Serilog.Log.Error("Backup - Failed");
+                Serilog.Log.Information("Backup - Failed");
             }
 
             //Only show a dialog if the backup failed, a failed step is also shown as a toast
@@ -252,7 +252,7 @@ namespace hajk
             //A backup that is not complete must not push out a good one
             if (!success)
             {
-                Serilog.Log.Warning("Backup - The old backups are kept, as this backup is not complete");
+                Serilog.Log.Information("Backup - The old backups are kept, as this backup is not complete");
                 return false;
             }
 
