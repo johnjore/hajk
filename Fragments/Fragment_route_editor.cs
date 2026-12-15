@@ -89,7 +89,7 @@ namespace hajk.Fragments
                 distance!.Text = $"Length: {_routeTrack.Distance:N1}km    Ascent: {_routeTrack.Ascent}m    Descent: {_routeTrack.Descent}m";
                 ascentDescent!.Visibility = ViewStates.Gone;
                 string naismithTime = FormatNaismithTime(_routeTrack.NaismithTravelTime);
-                travelTime!.Text = $"Naismith estimate (walking time): {naismithTime}";
+                travelTime!.Text = $"Naismith (5 km/h + 1h per 600m ascent): {naismithTime}";
                 difficulty!.Text = $"Shenandoah's Hiking Difficulty: {ShenandoahsHikingDifficulty.CalculateRating(_routeTrack.ShenandoahsScale)}";
 
                 SetupMap(view, ColorValues[color.SelectedItemPosition]);
