@@ -301,7 +301,15 @@ namespace hajk.Fragments
                     }, tileImages));
                     _webView.SetWebChromeClient(new WebChromeClientWithMemoryDiagnostics(() =>
                     {
-                        tileImages?.Release();
+                        if (tileImages != null)
+                        {
+                            int servedImageCount = tileImages.ServedImageCount;
+                            tileImages.Release();
+                            Serilog.Log.Information(
+                                "Fragment_gpx_3d - Served {ServedImageCount}/{AvailableImageCount} local map tile image resources; released cached image data",
+                                servedImageCount, tileImages.ImageCount);
+                        }
+
                         LogMemoryDiagnostics("all map atlas textures uploaded");
                     }));
                     _webView.LoadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
@@ -1168,10 +1176,15 @@ namespace hajk.Fragments
         private sealed class CorridorMapTileImageStore
         {
             private byte[][]? _images;
+            private int _servedImageCount;
+
+            public int ImageCount { get; }
+            public int ServedImageCount => Volatile.Read(ref _servedImageCount);
 
             public CorridorMapTileImageStore(byte[][] images)
             {
                 _images = images;
+                ImageCount = images.Length;
             }
 
             public bool TryGetImage(int index, out byte[]? image)
@@ -1180,6 +1193,7 @@ namespace hajk.Fragments
                 if (images != null && (uint)index < (uint)images.Length)
                 {
                     image = images[index];
+                    Interlocked.Increment(ref _servedImageCount);
                     return true;
                 }
 
