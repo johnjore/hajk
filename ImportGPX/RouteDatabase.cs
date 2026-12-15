@@ -16,7 +16,7 @@ namespace hajk.Data
             $"SELECT {nameof(GPXDataRouteTrack.Id)}, {nameof(GPXDataRouteTrack.GPXType)}, {nameof(GPXDataRouteTrack.Name)}, " +
             $"{nameof(GPXDataRouteTrack.Distance)}, {nameof(GPXDataRouteTrack.Ascent)}, {nameof(GPXDataRouteTrack.Descent)}, " +
             $"{nameof(GPXDataRouteTrack.Description)}, {nameof(GPXDataRouteTrack.NaismithTravelTime)}, " +
-            $"{nameof(GPXDataRouteTrack.ShenandoahsScale)}, {nameof(GPXDataRouteTrack.GPXStartLocation)} " +
+            $"{nameof(GPXDataRouteTrack.ShenandoahsScale)}, {nameof(GPXDataRouteTrack.GPXStartLocation)}, {nameof(GPXDataRouteTrack.LineColor)} " +
             $"FROM {nameof(GPXDataRouteTrack)} WHERE {nameof(GPXDataRouteTrack.GPXType)} = ?";
 
         private static readonly string _databasePath;
