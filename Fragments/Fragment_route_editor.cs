@@ -126,12 +126,9 @@ namespace hajk.Fragments
                         };
                         elevationModel.Series.Add(_selectionLine);
                         elevationPlot.Model = elevationModel;
-                        elevationModel.TouchStarted += (_, _) =>
-                            elevationPlot.Parent?.RequestDisallowInterceptTouchEvent(true);
-                        elevationModel.TouchDelta += (_, args) =>
-                            SelectFromElevationPlot(elevationPlot, (float)args.Position.X);
-                        elevationModel.TouchCompleted += (_, _) =>
-                            elevationPlot.Parent?.RequestDisallowInterceptTouchEvent(false);
+                        elevationPlot.Controller = new ElevationPlotController(
+                            elevationPlot,
+                            touchX => SelectFromElevationPlot(elevationPlot, touchX));
                     }
                     else
                     {
@@ -280,14 +277,41 @@ namespace hajk.Fragments
                 return;
             }
 
-            // OxyPlot touch events already use the same screen-coordinate space as PlotArea.
-            if (touchX < area.Left || touchX > area.Right)
-            {
-                return;
-            }
-
             double distanceKm = distanceAxis.InverseTransform(touchX);
             SetSelectedDistance(distanceKm);
+        }
+
+        private sealed class ElevationPlotController : OxyPlot.PlotController
+        {
+            private readonly OxyPlot.Xamarin.Android.PlotView _plotView;
+            private readonly Action<float> _onTouch;
+
+            public ElevationPlotController(
+                OxyPlot.Xamarin.Android.PlotView plotView,
+                Action<float> onTouch)
+            {
+                _plotView = plotView;
+                _onTouch = onTouch;
+            }
+
+            public override bool HandleTouchStarted(OxyPlot.IView view, OxyPlot.OxyTouchEventArgs args)
+            {
+                _plotView.Parent?.RequestDisallowInterceptTouchEvent(true);
+                _onTouch((float)args.Position.X);
+                return true;
+            }
+
+            public override bool HandleTouchDelta(OxyPlot.IView view, OxyPlot.OxyTouchEventArgs args)
+            {
+                _onTouch((float)args.Position.X);
+                return true;
+            }
+
+            public override bool HandleTouchCompleted(OxyPlot.IView view, OxyPlot.OxyTouchEventArgs args)
+            {
+                _plotView.Parent?.RequestDisallowInterceptTouchEvent(false);
+                return true;
+            }
         }
 
         private void SetSelectedDistance(double distanceKm)
