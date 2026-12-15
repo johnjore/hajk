@@ -744,11 +744,13 @@ namespace hajk
                 //Download a 10 km buffer around the route/track for the 3D terrain view.
                 boundsType tileBounds = ExpandTileBounds(routeBounds);
 
-                //Get tiles (elevation and map) using identical expanded bounds.
+                //Terrain elevation is required by the 3D viewer even when the GPX already
+                //contains recorded elevations. Download DEM coverage independently from
+                //the optional lookup used to fill missing GPX point elevations.
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
-                if (lookupElevation && !await Elevation.DownloadElevationData(gpx, tileBounds))
+                if (!await Elevation.DownloadElevationData(gpx, tileBounds))
                 {
-                    Log.Warning("GpxImporter - Not all elevation data was downloaded for route or track {Id}", id);
+                    Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
                 bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
@@ -805,12 +807,16 @@ namespace hajk
         }
 
         /// <summary>
-        /// Expands route/track bounds by 10 km in every cardinal direction for offline 3D terrain coverage.
-        /// Uses the same bounds for map and elevation tile downloads.
+        /// Expands route/track bounds to cover the 3 km 3D map corridor and the
+        /// surrounding zoom-15 map-tile footprints used by the terrain sampler.
+        /// The same conservative bounds are used for all normal map zoom levels
+        /// and the DEM download; map zoom-level behaviour is otherwise unchanged.
         /// </summary>
         private static boundsType ExpandTileBounds(boundsType bounds)
         {
-            const double bufferMeters = 10_000;
+            const double terrainCorridorRadiusMeters = 3_000;
+            const double zoom15TileFootprintPaddingMeters = 1_730;
+            const double bufferMeters = terrainCorridorRadiusMeters + zoom15TileFootprintPaddingMeters;
             const double metersPerDegreeLatitude = 111_320;
             const double maxMercatorLatitude = 85.05112878;
 
