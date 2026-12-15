@@ -21,7 +21,7 @@ namespace hajk.Fragments
         private const double FineTerrainSpacing = 30;
         private const double CoarseTerrainSpacing = 1_000;
         private const double FineTerrainPadding = 500;
-        private const double TerrainPaddingMeters = 3_500;
+        private const double TerrainPaddingMeters = 6_000;
         private const int MaxFineTerrainIntervals = 200;
         private const int MaxCoarseTerrainIntervals = 12;
         private Android.Webkit.WebView? _webView;
@@ -238,8 +238,8 @@ namespace hajk.Fragments
                         pois = poiPoints,
                         detailMap = corridorMapTiles,
                         viewExtent = Math.Max(
-                            routeMaxX - routeMinX + 2 * DetailMapCorridorRadiusMeters,
-                            routeMaxY - routeMinY + 2 * DetailMapCorridorRadiusMeters),
+                            routeMaxX - routeMinX + 2 * TerrainPaddingMeters,
+                            routeMaxY - routeMinY + 2 * TerrainPaddingMeters),
                         color = record.LineColor ?? (record.GPXType == GPXType.Route ? "Blue" : "Red"),
                         name = record.Name ?? string.Empty
                     };
@@ -820,8 +820,8 @@ namespace hajk.Fragments
                     return null;
                 }
 
-                // Atlas slots are assigned across both zoom levels. This keeps each atlas
-                // bounded to 4x4 tiles without requiring separate atlas handling per zoom.
+                // Atlas slots are assigned across the corridor tile set. Each atlas is
+                // bounded to 4x4 tiles to limit texture size on mobile devices.
                 var orderedTiles = availableTiles
                     .OrderByDescending(tile => tile.Zoom)
                     .ThenBy(tile => tile.Y)
@@ -1294,9 +1294,6 @@ function initializeViewer(){
    if(!vertices.length)continue;
 
    const atlasSize=256*(data.detailMap.atlasColumns||4);
-   const atlas=document.createElement('canvas');
-   atlas.width=atlasSize;atlas.height=atlasSize;
-   const context=atlas.getContext('2d');
    const texture=gl.createTexture();
    gl.bindTexture(gl.TEXTURE_2D,texture);
    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));
@@ -1312,6 +1309,10 @@ function initializeViewer(){
 
    // Decode one atlas at a time and one tile at a time to limit peak image memory.
    atlasLoadQueue=atlasLoadQueue.then(()=>new Promise(resolve=>{
+    // Allocate the canvas only when this atlas reaches the front of the queue.
+    const atlas=document.createElement('canvas');
+    atlas.width=atlasSize;atlas.height=atlasSize;
+    const context=atlas.getContext('2d');
     let tileIndex=0;
     const loadNextTile=()=>{
      if(tileIndex>=atlasTiles.length){
