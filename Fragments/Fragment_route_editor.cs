@@ -183,7 +183,7 @@ namespace hajk.Fragments
             _map.Navigator.ReSnapRotation = 0;
             _map.Navigator.RotationLock = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b);
             // Match the main map: keep normal map widgets but disable the performance diagnostics.
-            Mapsui.Widgets.PerformanceWidget? performanceWidget = _map.Widgets.OfType<Mapsui.Widgets.PerformanceWidget>().FirstOrDefault();
+            Mapsui.Widgets.InfoWidgets.PerformanceWidget? performanceWidget = _map.Widgets.OfType<Mapsui.Widgets.InfoWidgets.PerformanceWidget>().FirstOrDefault();
             if (performanceWidget != null)
             {
                 performanceWidget.Performance.IsActive = Mapsui.Widgets.ActiveMode.No;
