@@ -19,7 +19,6 @@ namespace hajk.Fragments
     public class Fragment_route_editor : AndroidX.Fragment.App.Fragment
     {
         private const string RouteIdArgument = "route_id";
-        private static readonly string[] ColorValues = ["Black", "DarkRed", "DarkGreen", "DarkYellow", "DarkBlue", "DarkMagenta", "DarkCyan", "LightGray", "DarkGray", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Transparent"];
 
         private static string GetColorName(string value)
         {
@@ -90,12 +89,12 @@ namespace hajk.Fragments
                 }
 
                 name.Text = _routeTrack.Name;
-                var adapter = new ArrayAdapter<string>(context, Android.Resource.Layout.SimpleSpinnerItem, ColorValues.Select(GetColorName).ToArray());
+                var adapter = new ArrayAdapter<string>(context, Android.Resource.Layout.SimpleSpinnerItem, RouteTrackColors.Values.Select(GetColorName).ToArray());
                 adapter.SetDropDownViewResource(Android.Resource.Layout.SimpleSpinnerDropDownItem);
                 color.Adapter = adapter;
 
                 string defaultColor = _routeTrack.LineColor ?? (_routeTrack.GPXType == GPXType.Route ? "Blue" : "Red");
-                int selectedColor = Array.IndexOf(ColorValues, defaultColor);
+                int selectedColor = Array.IndexOf(RouteTrackColors.Values, defaultColor);
                 color.SetSelection(selectedColor >= 0 ? selectedColor : (_routeTrack.GPXType == GPXType.Route ? 0 : 1));
 
                 distance!.TextFormatted = Android.Text.Html.FromHtml($"Length: <b>{_routeTrack.Distance:N1}km</b>    Ascent: <b>{_routeTrack.Ascent}m</b>    Descent: <b>{_routeTrack.Descent}m</b>", Android.Text.FromHtmlOptions.ModeLegacy);
@@ -118,12 +117,12 @@ namespace hajk.Fragments
                     }
                 }
 
-                SetupMap(view, ColorValues[color.SelectedItemPosition]);
+                SetupMap(view, RouteTrackColors.Values[color.SelectedItemPosition]);
                 color.ItemSelected += (_, args) =>
                 {
-                    if (args.Position >= 0 && args.Position < ColorValues.Length)
+                    if (args.Position >= 0 && args.Position < RouteTrackColors.Values.Length)
                     {
-                        SetupRouteLayer(ColorValues[args.Position]);
+                        SetupRouteLayer(RouteTrackColors.Values[args.Position]);
                     }
                 };
 
@@ -133,7 +132,7 @@ namespace hajk.Fragments
                     try
                     {
                         _routeTrack.Name = name.Text?.Trim();
-                        _routeTrack.LineColor = ColorValues[color.SelectedItemPosition];
+                        _routeTrack.LineColor = RouteTrackColors.Values[color.SelectedItemPosition];
                         string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(_routeTrack.GPXType, _gpx, _routeTrack.LineColor);
                         if (thumbnail != null)
                         {
