@@ -733,22 +733,25 @@ namespace hajk
 
                 GpxClass gpx = GpxClass.FromXml(record.GPX);
 
-                boundsType? bounds = gpx.GetBounds();
-                if (bounds == null)
+                boundsType? routeBounds = gpx.GetBounds();
+                if (routeBounds == null)
                 {
                     Log.Error("GpxImporter - Unable to get the bounds of route or track {Id}", id);
                     ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.unable_to_update_item), record.Name));
                     return false;
                 }
 
-                //Get tiles (elevation and map)
+                //Download a 50 km buffer around the route/track for the 3D terrain view.
+                boundsType tileBounds = ExpandTileBounds(routeBounds);
+
+                //Get tiles (elevation and map) using identical expanded bounds.
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
-                if (lookupElevation && !await Elevation.DownloadElevationData(gpx))
+                if (lookupElevation && !await Elevation.DownloadElevationData(gpx, tileBounds))
                 {
                     Log.Warning("GpxImporter - Not all elevation data was downloaded for route or track {Id}", id);
                 }
 
-                bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(bounds, id);
+                bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
 
                 //Update with elevation data
                 GPXDataRouteTrack current = record;
@@ -799,6 +802,37 @@ namespace hajk
                 ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_update_item), record?.Name));
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Expands route/track bounds by 50 km in every cardinal direction for offline 3D terrain coverage.
+        /// Uses the same bounds for map and elevation tile downloads.
+        /// </summary>
+        private static boundsType ExpandTileBounds(boundsType bounds)
+        {
+            const double bufferMeters = 50_000;
+            const double metersPerDegreeLatitude = 111_320;
+            const double maxMercatorLatitude = 85.05112878;
+
+            double minLatitude = (double)bounds.minlat;
+            double maxLatitude = (double)bounds.maxlat;
+            double latitudeBuffer = bufferMeters / metersPerDegreeLatitude;
+
+            minLatitude = Math.Max(-maxMercatorLatitude, minLatitude - latitudeBuffer);
+            maxLatitude = Math.Min(maxMercatorLatitude, maxLatitude + latitudeBuffer);
+
+            //Use the latitude nearest the pole for a conservative longitude buffer.
+            double limitingLatitude = Math.Max(Math.Abs(minLatitude), Math.Abs(maxLatitude));
+            double longitudeScale = Math.Max(0.01, Math.Cos(limitingLatitude * Math.PI / 180));
+            double longitudeBuffer = latitudeBuffer / longitudeScale;
+
+            return new boundsType
+            {
+                minlat = (decimal)minLatitude,
+                maxlat = (decimal)maxLatitude,
+                minlon = (decimal)Math.Max(-180, (double)bounds.minlon - longitudeBuffer),
+                maxlon = (decimal)Math.Min(180, (double)bounds.maxlon + longitudeBuffer)
+            };
         }
 
         /// <summary>
