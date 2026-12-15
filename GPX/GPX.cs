@@ -50,7 +50,17 @@ namespace hajk
             //Reverse order?
             if ((SortOrder)Preferences.Get(SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder) == SortOrder.Descending)
             {
-                items.Reverse();
+                if (option == SortOption.DistanceFromHere)
+                {
+                    //Reverse the known distances, but keep records without a start location at the end.
+                    items = items.Where(item => item.DistanceToStart.HasValue).Reverse()
+                        .Concat(items.Where(item => !item.DistanceToStart.HasValue))
+                        .ToList();
+                }
+                else
+                {
+                    items.Reverse();
+                }
             }
 
             _items = items;
@@ -146,9 +156,15 @@ namespace hajk
 
             var positionHandler = new PositionHandler();
 
-            return records
+            //Records without a start location cannot be compared by distance. Keep them at the end,
+            //in their existing order, without passing null coordinates to PositionHandler.
+            var withLocation = records.Where(item => !string.IsNullOrWhiteSpace(item.GPXStartLocation));
+            var withoutLocation = records.Where(item => string.IsNullOrWhiteSpace(item.GPXStartLocation));
+
+            return withLocation
                 .Select(item => ToExtended(item, positionHandler.CalculateDistance(item.GPXStartLocation, currentLocation, DistanceType.Meters)))
                 .OrderBy(item => item.DistanceToStart)
+                .Concat(withoutLocation.Select(item => ToExtended(item)))
                 .ToList();
         }
 
