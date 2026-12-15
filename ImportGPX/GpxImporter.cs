@@ -741,7 +741,7 @@ namespace hajk
                     return false;
                 }
 
-                //Download a 50 km buffer around the route/track for the 3D terrain view.
+                //Download a 10 km buffer around the route/track for the 3D terrain view.
                 boundsType tileBounds = ExpandTileBounds(routeBounds);
 
                 //Get tiles (elevation and map) using identical expanded bounds.
@@ -805,12 +805,12 @@ namespace hajk
         }
 
         /// <summary>
-        /// Expands route/track bounds by 50 km in every cardinal direction for offline 3D terrain coverage.
+        /// Expands route/track bounds by 10 km in every cardinal direction for offline 3D terrain coverage.
         /// Uses the same bounds for map and elevation tile downloads.
         /// </summary>
         private static boundsType ExpandTileBounds(boundsType bounds)
         {
-            const double bufferMeters = 50_000;
+            const double bufferMeters = 10_000;
             const double metersPerDegreeLatitude = 111_320;
             const double maxMercatorLatitude = 85.05112878;
 
