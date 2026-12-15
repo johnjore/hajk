@@ -616,6 +616,22 @@ namespace hajk
                 }
             }
 
+            /// <summary>Checks whether a fresh cached tile is referenced by a particular route or track.</summary>
+            public static bool HasFreshTileReference(int zoomLevel, int tileColumn, int tmsRow, DateTime freshAfterUtc, int id)
+            {
+                SQLiteConnection? connection = SqlConn;
+                if (connection == null)
+                {
+                    return false;
+                }
+
+                lock (connection)
+                {
+                    MapTile? tile = LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);
+                    return tile != null && tile.CreateDate > freshAfterUtc && TileReferences.Parse(tile.Reference).Contains(id);
+                }
+            }
+
             /// <summary>
             /// Adds the id to the references of a tile that is already in the active database. The tile data is not touched.
             /// </summary>
