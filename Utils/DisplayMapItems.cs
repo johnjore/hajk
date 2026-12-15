@@ -398,7 +398,7 @@ namespace hajk
                 {
                     if (DateTime.UtcNow > deadline)
                     {
-                        Serilog.Log.Warning("DisplayMapItems - Layer '{Layer}' is still busy, continuing anyway", layer.Name);
+                        Serilog.Log.Information("DisplayMapItems - Layer '{Layer}' is still busy after {Timeout}, continuing anyway", layer.Name, LayerBusyTimeout);
                         return;
                     }
 
