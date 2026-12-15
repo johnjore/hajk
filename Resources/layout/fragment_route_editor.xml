@@ -118,16 +118,17 @@
                 android:id="@+id/editRouteMap"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
-        </FrameLayout>
 
-        <TextView
-            android:id="@+id/editRouteElevationTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Elevation profile"
-            android:textAppearance="?android:attr/textAppearanceMedium"
-            android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/editRouteMapNorth"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="8dp"
+                android:padding="4dp"
+                android:src="@drawable/ic_map_north"
+                android:contentDescription="@string/map_north_description" />
+        </FrameLayout>
 
         <OxyPlot.Xamarin.Android.PlotView
             android:id="@+id/editRouteElevationPlot"
