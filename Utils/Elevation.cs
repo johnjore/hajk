@@ -59,14 +59,16 @@ namespace hajk
         /// Download Elevation data files (GeoTiff) from AWS S3 bucket
         /// </summary>
         /// <returns><c>true</c> if all the tiles are available. <c>false</c> if the tiles could not be determined, or some failed to download.</returns>
-        public static async Task<bool> DownloadElevationData(GpxClass gpx)
+        public static async Task<bool> DownloadElevationData(GpxClass gpx, boundsType? bounds = null)
         {
             try
             {
                 Directory.CreateDirectory(GeoTiffFolder);
 
-                //Range of tiles
-                AwesomeTiles.TileRange? tiles = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, gpx);
+                //Use explicit expanded bounds when supplied by GPX import; otherwise retain the GPX's own bounds.
+                AwesomeTiles.TileRange? tiles = bounds == null
+                    ? GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, gpx)
+                    : GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, bounds);
                 if (tiles == null)
                 {
                     return false;
