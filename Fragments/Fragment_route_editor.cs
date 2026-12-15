@@ -25,7 +25,6 @@ namespace hajk.Fragments
         private GPXDataRouteTrack? _routeTrack;
         private GpxClass? _gpx;
         private Mapsui.Map? _map;
-        private Android.Widget.ImageView? _northIndicator;
         private float _northRotation;
 
         public static Fragment_route_editor Create(int routeId)
@@ -111,7 +110,6 @@ namespace hajk.Fragments
                     else
                     {
                         elevationPlot.Visibility = ViewStates.Gone;
-                        view.FindViewById<TextView>(Resource.Id.editRouteElevationTitle)!.Visibility = ViewStates.Gone;
                     }
                 }
 
@@ -328,7 +326,6 @@ namespace hajk.Fragments
         {
             _map?.Dispose();
             _map = null;
-            _northIndicator = null;
             Fragment_map.SetMainNorthIndicatorVisible(true);
             base.OnDestroyView();
         }
