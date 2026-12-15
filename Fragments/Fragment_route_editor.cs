@@ -128,7 +128,9 @@ namespace hajk.Fragments
                         elevationPlot.Model = elevationModel;
                         elevationPlot.Touch += (_, args) =>
                         {
-                            if (args.Event?.Action == MotionEventActions.Up)
+                            MotionEventActions action = args.Event?.Action ?? MotionEventActions.Cancel;
+                            elevationPlot.Parent?.RequestDisallowInterceptTouchEvent(action is MotionEventActions.Down or MotionEventActions.Move);
+                            if (action is MotionEventActions.Move or MotionEventActions.Up && args.Event != null)
                             {
                                 SelectFromElevationPlot(elevationPlot, args.Event.GetX());
                             }
@@ -141,6 +143,10 @@ namespace hajk.Fragments
                 }
 
                 SetupMap(view, RouteTrackColors.Values[color.SelectedItemPosition]);
+                if (_profilePoints.Count > 0)
+                {
+                    SetSelectedDistance(_profilePoints[0].DistanceKm);
+                }
                 color.ItemSelected += (_, args) =>
                 {
                     if (args.Position >= 0 && args.Position < RouteTrackColors.Values.Length)
