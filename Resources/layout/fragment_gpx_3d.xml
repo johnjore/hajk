@@ -31,6 +31,18 @@
         android:visibility="gone"
         android:elevation="10dp" />
 
+    <TextView
+        android:id="@+id/textSatelliteAttribution3d"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="8dp"
+        android:padding="4dp"
+        android:text="© Mapbox"
+        android:textColor="#FFFFFF"
+        android:background="#99000000"
+        android:visibility="gone" />
+
     <Button
         android:id="@+id/buttonToggleSatellite3d"
         android:layout_width="wrap_content"
