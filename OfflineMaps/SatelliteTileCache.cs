@@ -17,6 +17,9 @@ namespace hajk
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(45) };
         private static readonly SemaphoreSlim DownloadLimit = new(6);
 
+        internal static bool IsValidJpeg(byte[]? data) =>
+            data is { Length: >= 3 } && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF;
+
         internal static async Task<bool> EnsureTilesAsync(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
             int zoom)
@@ -55,6 +58,8 @@ namespace hajk
                 database.InsertOrReplace(metadata);
 
             var coordinates = GetCorridorBounds(routeSegments, zoom);
+            int cached = 0;
+            int downloaded = 0;
             int failed = 0;
             var tasks = coordinates.Select(async coordinate =>
             {
@@ -70,9 +75,12 @@ namespace hajk
                             zoom, coordinate.X, tmsY).FirstOrDefault();
                     }
 
-                    if (existing?.TileData is { Length: > 0 } &&
+                    if (existing?.TileData is { } cachedData && IsValidJpeg(cachedData) &&
                         (DateTime.UtcNow - existing.CreateDate).TotalDays < CacheMaxAgeDays)
+                    {
+                        Interlocked.Increment(ref cached);
                         return;
+                    }
 
                     string url = string.Format(CultureInfo.InvariantCulture,
                         "https://api.mapbox.com/v4/mapbox.satellite/{0}/{1}/{2}.jpg90?access_token={3}",
@@ -98,7 +106,7 @@ namespace hajk
                             else
                             {
                                 bytes = await response.Content.ReadAsByteArrayAsync();
-                                if (bytes.Length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[2] != 0xFF)
+                                if (!IsValidJpeg(bytes))
                                     throw new InvalidDataException(
                                         $"Mapbox returned {response.Content.Headers.ContentType} with {bytes.Length} bytes, not a JPEG tile");
                                 downloadFailure = null;
@@ -141,6 +149,7 @@ namespace hajk
                     {
                         database.InsertOrReplace(tile);
                     }
+                    Interlocked.Increment(ref downloaded);
                 }
                 catch (Exception ex)
                 {
@@ -154,8 +163,9 @@ namespace hajk
             });
 
             await Task.WhenAll(tasks);
-            Log.Information("Satellite cache zoom {Zoom}: {TileCount} tiles, {Failed} failed; database {Database}",
-                zoom, coordinates.Count, failed, databasePath);
+            Log.Information(
+                "Satellite cache zoom {Zoom}: {TileCount} required; {Cached} fresh JPEGs reused, {Downloaded} downloaded, {Failed} failed; database {Database}",
+                zoom, coordinates.Count, cached, downloaded, failed, databasePath);
             return failed == 0;
         }
 
