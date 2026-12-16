@@ -107,9 +107,6 @@ namespace hajk.Fragments
                 bool satelliteCacheExists = File.Exists(System.IO.Path.Combine(Fragment_Preferences.MapFolder, SatelliteTileCache.DatabaseFileName));
                 if (satelliteButton != null)
                     satelliteButton.Text = satelliteEnabled ? "OpenStreetMap" : (satelliteCacheExists ? "Satellite" : "Download Satellite tiles");
-                Android.Widget.TextView? attribution = view.FindViewById<Android.Widget.TextView>(Resource.Id.textSatelliteAttribution3d);
-                if (attribution != null)
-                    attribution.Visibility = satelliteEnabled ? ViewStates.Visible : ViewStates.Gone;
             }
             UpdateSatelliteButton();
             if (satelliteButton != null)
@@ -296,8 +293,6 @@ namespace hajk.Fragments
                         }
                         Android.Widget.Button? satelliteButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonToggleSatellite3d);
                         if (satelliteButton != null) satelliteButton.Text = "Download Satellite tiles";
-                        Android.Widget.TextView? attribution = view.FindViewById<Android.Widget.TextView>(Resource.Id.textSatelliteAttribution3d);
-                        if (attribution != null) attribution.Visibility = ViewStates.Gone;
                     }
                 }
                 HashSet<(int X, int Y)>? selectedMapTiles = null;

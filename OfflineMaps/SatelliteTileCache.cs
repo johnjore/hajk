@@ -42,7 +42,7 @@ namespace hajk
             foreach (var metadata in new[]
             {
                 new MbTilesMetadata { Name = "name", Value = appName + " Mapbox Satellite" },
-                new MbTilesMetadata { Name = "format", Value = "png" },
+                new MbTilesMetadata { Name = "format", Value = "jpg" },
                 new MbTilesMetadata { Name = "bounds", Value = "-180.0,-90.0,180.0,90.0" },
                 new MbTilesMetadata { Name = "center", Value = "0,0,15" },
                 new MbTilesMetadata { Name = "minzoom", Value = MinZoom.ToString(CultureInfo.InvariantCulture) },
@@ -75,12 +75,11 @@ namespace hajk
                         return;
 
                     string url = string.Format(CultureInfo.InvariantCulture,
-                        "https://api.mapbox.com/v4/mapbox.satellite/{0}/{1}/{2}.pngraw?access_token={3}",
+                        "https://api.mapbox.com/v4/mapbox.satellite/{0}/{1}/{2}.jpg90?access_token={3}",
                         zoom, coordinate.X, coordinate.Y, Uri.EscapeDataString(token));
                     byte[] bytes = await Http.GetByteArrayAsync(url);
-                    if (bytes.Length < 8 || bytes[0] != 0x89 || bytes[1] != 0x50 ||
-                        bytes[2] != 0x4E || bytes[3] != 0x47)
-                        throw new InvalidDataException("The satellite response was not a PNG tile");
+                    if (bytes.Length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[2] != 0xFF)
+                        throw new InvalidDataException("The satellite response was not a JPEG tile");
 
                     var tile = existing ?? new MapTile
                     {
