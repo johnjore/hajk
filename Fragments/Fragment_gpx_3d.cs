@@ -32,6 +32,8 @@ namespace hajk.Fragments
             public double MinimumElevation = double.PositiveInfinity;
             public double MaximumElevation = double.NegativeInfinity;
             public int MissingTileCount, OpenFailureCount, ReadFailureCount;
+            public long TileIndexTicks, TileCacheLookupTicks, FileCheckTicks, TileOpenTicks, ElevationReadTicks;
+            public long TileCacheHits, TileCacheMisses, FileExistenceChecks, ElevationReadCount;
             public readonly HashSet<(int Zoom, int X, int Y)> MissingTiles = new();
             public readonly HashSet<(int Zoom, int X, int Y)> CorruptTiles = new();
             public readonly HashSet<(int Zoom, int X, int Y)> OpenedTiles = new();
@@ -90,8 +92,32 @@ namespace hajk.Fragments
             return view;
         }
 
+        private static void SetPreflightProgress(Android.Views.View view, int progress)
+        {
+            Android.Widget.ProgressBar? bar = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dPreflightProgress);
+            if (bar != null)
+            {
+                bar.Progress = Math.Clamp(progress, 0, 100);
+            }
+        }
+
+        private static void ShowRenderingSpinner(Android.Views.View view)
+        {
+            Android.Widget.ProgressBar? preflight = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dPreflightProgress);
+            Android.Widget.ProgressBar? spinner = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dProgress);
+            if (preflight != null) preflight.Visibility = ViewStates.Gone;
+            if (spinner != null) spinner.Visibility = ViewStates.Visible;
+        }
+
+        private static void HidePreflightProgress(Android.Views.View view)
+        {
+            Android.Widget.ProgressBar? preflight = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dPreflightProgress);
+            if (preflight != null) preflight.Visibility = ViewStates.Gone;
+        }
+
         private async Task RunPreflightAsync(Android.Views.View view)
         {
+            SetPreflightProgress(view, 0);
             var preflightTimer = Stopwatch.StartNew();
             try
             {
@@ -99,6 +125,7 @@ namespace hajk.Fragments
                 var stageTimer = Stopwatch.StartNew();
                 GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(routeId);
                 Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Route database read: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
+                SetPreflightProgress(view, 4);
                 if (record?.GPX == null)
                 {
                     ShowError(view, "The route or track could not be loaded");
@@ -111,6 +138,7 @@ namespace hajk.Fragments
                 Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - GPX streaming parse and extraction: {ElapsedMs} ms ({XmlChars} chars, {PointCount} points, {SegmentCount} segments)",
                     stageTimer.ElapsedMilliseconds, record.GPX.Length,
                     parsed.PointCount, parsed.Segments.Count);
+                SetPreflightProgress(view, 5);
 
                 if (parsed.PointCount < 2)
                 {
@@ -136,6 +164,7 @@ namespace hajk.Fragments
                 Array.Reverse(zCoordinates);
                 Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Terrain bounds and grid axes: {ElapsedMs} ms ({GridWidth}x{GridHeight})",
                     stageTimer.ElapsedMilliseconds, xCoordinates.Length, zCoordinates.Length);
+                SetPreflightProgress(view, 5);
 
                 var elevationFiles = new Dictionary<(int Zoom, int X, int Y), GeoTiff?>();
                 var elevationDiagnostics = new ElevationDiagnostics();
@@ -145,11 +174,23 @@ namespace hajk.Fragments
                 Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Elevation tile discovery and sampling: {ElapsedMs} ms ({OpenedTiles} opened, {MissingTiles} missing, {CorruptTiles} corrupt)",
                     stageTimer.ElapsedMilliseconds, elevationDiagnostics.OpenedTiles.Count,
                     elevationDiagnostics.MissingTiles.Count, elevationDiagnostics.CorruptTiles.Count);
+                SetPreflightProgress(view, 80);
+                static double ToMilliseconds(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+                Serilog.Log.Information(
+                    "Fragment_gpx_3d PERF - Elevation detail - samples {Samples}; tile index {TileIndexMs:F1} ms; cache lookup {CacheLookupMs:F1} ms ({CacheHits} hits, {CacheMisses} misses); file checks {FileCheckMs:F1} ms ({FileChecks} checks); GeoTIFF opens {TileOpenMs:F1} ms ({OpenedTiles} opened); elevation reads {ElevationReadMs:F1} ms ({ElevationReads} reads)",
+                    elevationDiagnostics.SampleCount,
+                    ToMilliseconds(elevationDiagnostics.TileIndexTicks),
+                    ToMilliseconds(elevationDiagnostics.TileCacheLookupTicks),
+                    elevationDiagnostics.TileCacheHits, elevationDiagnostics.TileCacheMisses,
+                    ToMilliseconds(elevationDiagnostics.FileCheckTicks), elevationDiagnostics.FileExistenceChecks,
+                    ToMilliseconds(elevationDiagnostics.TileOpenTicks), elevationDiagnostics.OpenedTiles.Count,
+                    ToMilliseconds(elevationDiagnostics.ElevationReadTicks), elevationDiagnostics.ElevationReadCount);
 
                 stageTimer.Restart();
-                CorridorMapTileSet? mapTiles = await Task.Run(() => LoadCorridorMapTiles(parsed.Segments));
-                Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Map corridor selection, SQLite lookup and image validation: {ElapsedMs} ms ({MissingTiles} missing, {CorruptTiles} corrupt)",
-                    stageTimer.ElapsedMilliseconds, mapTiles?.MissingTileCount ?? -1, mapTiles?.CorruptTileCount ?? 0);
+                CorridorMapTileSet? mapTiles = await Task.Run(() => LoadCorridorMapTiles(parsed.Segments, DetailMapZoom));
+                Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Map corridor selection and SQLite lookup: {ElapsedMs} ms ({MissingTiles} missing)",
+                    stageTimer.ElapsedMilliseconds, mapTiles?.MissingTileCount ?? -1);
+                SetPreflightProgress(view, 100);
                 int missingMapTiles = mapTiles?.MissingTileCount ?? -1;
                 int corruptMapTiles = mapTiles?.CorruptTileCount ?? 0;
                 _prepared = new Prepared3DData
@@ -182,7 +223,8 @@ namespace hajk.Fragments
                     preflightTimer.ElapsedMilliseconds, missingMapTiles, corruptMapTiles,
                     missingElevationTiles, corruptElevationTiles, missingSamples);
 
-                bool hasProblems = missingMapTiles != 0 || corruptMapTiles > 0 ||
+                bool hasMapProblems = mapTiles == null || missingMapTiles > 0 || corruptMapTiles > 0;
+                bool hasProblems = hasMapProblems ||
                     missingElevationTiles > 0 || corruptElevationTiles > 0 || missingSamples > 0;
                 if (!hasProblems)
                 {
@@ -190,15 +232,16 @@ namespace hajk.Fragments
                     return;
                 }
 
-                string mapStatus = missingMapTiles < 0
-                    ? "Map tiles: cache unavailable (coverage could not be checked)"
-                    : $"Map tiles: {missingMapTiles} missing, {corruptMapTiles} unreadable";
+                string mapStatus = mapTiles == null
+                    ? "Map tiles (zoom 15): cache unavailable; coverage could not be checked"
+                    : $"Map tiles (zoom 15): {missingMapTiles} missing, {corruptMapTiles} unreadable";
                 string message =
                     mapStatus + "\n" +
                     $"Elevation tiles: {missingElevationTiles} missing, {corruptElevationTiles} unreadable\n" +
                     $"Terrain samples unavailable: {missingSamples}\n\n" +
                     "Continue with incomplete map or elevation coverage?";
                 if (!IsAdded || Context == null) return;
+                HidePreflightProgress(view);
                 new AndroidX.AppCompat.App.AlertDialog.Builder(Context)
                     .SetTitle("3D pre-flight check")
                     .SetMessage(message)
@@ -227,6 +270,7 @@ namespace hajk.Fragments
 
         private async Task LoadRouteAsync(Android.Views.View view)
         {
+            ShowRenderingSpinner(view);
             var totalTimer = Stopwatch.StartNew();
             LogMemoryDiagnostics("before 3D preparation");
             try
@@ -420,23 +464,26 @@ namespace hajk.Fragments
                     _webView.Settings.DomStorageEnabled = false;
                     var tileImages = corridorMapTiles?.Images;
                     Android.Widget.ProgressBar? progress = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dProgress);
-                    _webView.SetWebViewClient(new WebViewClientWithProgress(() =>
+                    var tileClient = new WebViewClientWithProgress(() =>
                     {
                         LogMemoryDiagnostics("WebView document loaded; map atlases may still be uploading");
                         if (progress != null) progress.Visibility = ViewStates.Gone;
-                    }, tileImages));
-                    _webView.SetWebChromeClient(new WebChromeClientWithMemoryDiagnostics(() =>
+                    }, tileImages);
+                    _webView.SetWebViewClient(tileClient);
+                    Android.Webkit.WebView activeWebView = _webView!;
+                    _webView.SetWebChromeClient(new WebChromeClientWithMemoryDiagnostics(message =>
                     {
-                        if (tileImages != null)
+                        if (message == "HAJK_3D_ZOOM15_READY")
                         {
-                            int servedImageCount = tileImages.ServedImageCount;
-                            tileImages.Release();
-                            Serilog.Log.Information(
-                                "Fragment_gpx_3d - Served {ServedImageCount}/{AvailableImageCount} local map tile image resources; released cached image data",
-                                servedImageCount, tileImages.ImageCount);
+                            tileClient.ReleaseTileImages();
+                            LogMemoryDiagnostics("zoom 15 visible; zoom 16 loading started");
+                            _ = LoadHighZoomMapTilesAsync(prepared.Segments, tileClient, activeWebView);
                         }
-
-                        LogMemoryDiagnostics("all map atlas textures uploaded");
+                        else if (message == "HAJK_3D_ZOOM16_READY")
+                        {
+                            tileClient.ReleaseTileImages();
+                            LogMemoryDiagnostics("zoom 16 uploaded; zoom 15 GPU resources released");
+                        }
                     }));
                     _webView.LoadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
                     Serilog.Log.Information("Fragment_gpx_3d PERF - WebView load submitted; total preparation: {ElapsedMs} ms", totalTimer.ElapsedMilliseconds);
@@ -963,18 +1010,37 @@ namespace hajk.Fragments
                 return null;
             }
 
+            long timingStart = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
             int zoom = Fragment_Preferences.Elevation_Tile_Zoom;
             int tileCount = 1 << zoom;
             const double halfWorld = 20037508.342789244;
             int tileX = Math.Clamp((int)Math.Floor((easting + halfWorld) / (2 * halfWorld) * tileCount), 0, tileCount - 1);
             int tileY = Math.Clamp((int)Math.Floor((halfWorld - northing) / (2 * halfWorld) * tileCount), 0, tileCount - 1);
+            if (diagnostics != null)
+                diagnostics.TileIndexTicks += Stopwatch.GetTimestamp() - timingStart;
 
             var tileKey = (Zoom: zoom, X: tileX, Y: tileY);
-            if (!openTiles.TryGetValue(tileKey, out GeoTiff? geoTiff))
+            timingStart = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
+            bool tileWasCached = openTiles.TryGetValue(tileKey, out GeoTiff? geoTiff);
+            if (diagnostics != null)
+            {
+                diagnostics.TileCacheLookupTicks += Stopwatch.GetTimestamp() - timingStart;
+                if (tileWasCached) diagnostics.TileCacheHits++;
+                else diagnostics.TileCacheMisses++;
+            }
+
+            if (!tileWasCached)
             {
                 string file = System.IO.Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder,
                     $"{zoom}-{tileX}-{tileY}.tif");
-                if (!File.Exists(file))
+                timingStart = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
+                bool fileExists = File.Exists(file);
+                if (diagnostics != null)
+                {
+                    diagnostics.FileCheckTicks += Stopwatch.GetTimestamp() - timingStart;
+                    diagnostics.FileExistenceChecks++;
+                }
+                if (!fileExists)
                 {
                     // Cache missing files too; otherwise dense grids repeatedly hit the filesystem
                     // for every sample that falls inside the same unavailable elevation tile.
@@ -990,12 +1056,17 @@ namespace hajk.Fragments
 
                 try
                 {
+                    timingStart = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
                     geoTiff = new GeoTiff(file);
+                    if (diagnostics != null)
+                        diagnostics.TileOpenTicks += Stopwatch.GetTimestamp() - timingStart;
                     openTiles.Add(tileKey, geoTiff);
                     diagnostics?.OpenedTiles.Add(tileKey);
                 }
                 catch (Exception ex)
                 {
+                    if (diagnostics != null)
+                        diagnostics.TileOpenTicks += Stopwatch.GetTimestamp() - timingStart;
                     openTiles.Add(tileKey, null);
                     if (diagnostics != null)
                     {
@@ -1014,7 +1085,13 @@ namespace hajk.Fragments
 
             try
             {
+                timingStart = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
                 float elevation = geoTiff.GetElevationAtLatLon(northing, easting);
+                if (diagnostics != null)
+                {
+                    diagnostics.ElevationReadTicks += Stopwatch.GetTimestamp() - timingStart;
+                    diagnostics.ElevationReadCount++;
+                }
                 if (elevation == 0f && diagnostics != null && countZeroElevation)
                 {
                     diagnostics.ZeroElevationCount++;
@@ -1051,6 +1128,7 @@ namespace hajk.Fragments
         }
 
         private const int DetailMapZoom = 15;
+        private const int DetailMapHighZoom = 16;
         private const int DetailAtlasColumns = 4;
         private const int DetailTilesPerAtlas = DetailAtlasColumns * DetailAtlasColumns;
         private const double DetailMapCorridorRadiusMeters = 3000;
@@ -1061,7 +1139,7 @@ namespace hajk.Fragments
         /// than a rectangular area around the GPX bounds.
         /// </summary>
         private static CorridorMapTileSet? LoadCorridorMapTiles(
-            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments)
+            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments, int zoom)
         {
             string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder,
                 TileCache.GetBrowseSourceName() + TileCache.MbTilesFileExtension);
@@ -1078,12 +1156,15 @@ namespace hajk.Fragments
                 var availableTiles = new List<(int Zoom, int X, int Y, byte[] Data)>();
                 int missingTileCount = 0;
                 int corruptTileCount = 0;
+                int missingZoom15 = 0, corruptZoom15 = 0;
+                int missingZoom16 = 0, corruptZoom16 = 0;
                 const int QueryBatchSize = 350;
 
-                // All rendered map tiles use one zoom level and one ground-distance corridor.
+                // Load one zoom level at a time so the initial map can be displayed before
+                // the higher-resolution corridor is queried and uploaded.
                 foreach (var level in new[]
                 {
-                    (Zoom: DetailMapZoom, RadiusMeters: DetailMapCorridorRadiusMeters)
+                    (Zoom: zoom, RadiusMeters: DetailMapCorridorRadiusMeters)
                 })
                 {
                     int tileCount = 1 << level.Zoom;
@@ -1169,22 +1250,7 @@ namespace hajk.Fragments
                             tile.TileData is not { Length: > 0 })
                         {
                             missingTileCount++;
-                            continue;
-                        }
-
-                        try
-                        {
-                            using Bitmap? decoded = BitmapFactory.DecodeByteArray(tile.TileData, 0, tile.TileData.Length);
-                            if (decoded == null || decoded.Width <= 0 || decoded.Height <= 0)
-                            {
-                                corruptTileCount++;
-                                continue;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            corruptTileCount++;
-                            Serilog.Log.Debug(ex, "Fragment_gpx_3d - Corrupt map tile {Zoom}/{X}/{Y}", level.Zoom, coordinate.X, coordinate.Y);
+                            if (level.Zoom == DetailMapZoom) missingZoom15++; else missingZoom16++;
                             continue;
                         }
 
@@ -1200,8 +1266,9 @@ namespace hajk.Fragments
                 if (availableTiles.Count == 0)
                 {
                     var emptyStore = new CorridorMapTileImageStore(Array.Empty<byte[]>());
-                    return new CorridorMapTileSet(new { atlasColumns = DetailAtlasColumns, tiles = Array.Empty<object>() },
-                        emptyStore, missingTileCount, corruptTileCount);
+                    return new CorridorMapTileSet(new { atlasColumns = DetailAtlasColumns, tiles = Array.Empty<object>(), zoom16Complete = false },
+                        Array.Empty<object>(), false, emptyStore, missingTileCount, corruptTileCount,
+                        missingZoom15, corruptZoom15, missingZoom16, corruptZoom16);
                 }
 
                 // Atlas slots are assigned across the corridor tile set. Each atlas is
@@ -1212,16 +1279,28 @@ namespace hajk.Fragments
                     .ThenBy(tile => tile.X)
                     .ToList();
 
-                var tiles = orderedTiles.Select((tile, index) => new
+                var tiles = new List<object>();
+                int imageIndex = 0;
+                int atlasIndexOffset = 0;
+                foreach (var zoomGroup in orderedTiles.GroupBy(tile => tile.Zoom))
                 {
-                    x = tile.X,
-                    y = tile.Y,
-                    zoom = tile.Zoom,
-                    atlasIndex = index / DetailTilesPerAtlas,
-                    atlasColumn = index % DetailAtlasColumns,
-                    atlasRow = (index % DetailTilesPerAtlas) / DetailAtlasColumns,
-                    src = "/gpx3d-tiles/" + index + ".png"
-                }).ToList();
+                    var zoomTiles = zoomGroup.ToList();
+                    for (int i = 0; i < zoomTiles.Count; i++)
+                    {
+                        var tile = zoomTiles[i];
+                        tiles.Add(new
+                        {
+                            x = tile.X,
+                            y = tile.Y,
+                            zoom = tile.Zoom,
+                            atlasIndex = atlasIndexOffset + i / DetailTilesPerAtlas,
+                            atlasColumn = i % DetailAtlasColumns,
+                            atlasRow = (i % DetailTilesPerAtlas) / DetailAtlasColumns,
+                            src = "/gpx3d-tiles/" + imageIndex++ + ".png"
+                        });
+                    }
+                    atlasIndexOffset += (zoomTiles.Count + DetailTilesPerAtlas - 1) / DetailTilesPerAtlas;
+                }
 
                 long tileDataBytes = orderedTiles.Sum(tile => (long)tile.Data.Length);
                 long atlasCount = (tiles.Count + DetailTilesPerAtlas - 1) / DetailTilesPerAtlas;
@@ -1229,19 +1308,23 @@ namespace hajk.Fragments
                 long workingAtlasCanvasBytes = tiles.Count > 0 ? 1024L * 1024 * 4 : 0;
                 Serilog.Log.Information(
                     "Fragment_gpx_3d - Prepared {TileCount} cached zoom-{Zoom} corridor tiles within {Radius} m across {AtlasCount} atlases ({TileDataBytes} image bytes); WebGL texture allocation {TextureMiB:F1} MiB, working canvas {CanvasMiB:F1} MiB",
-                    tiles.Count, DetailMapZoom, DetailMapCorridorRadiusMeters,
+                    tiles.Count, zoom, DetailMapCorridorRadiusMeters,
                     atlasCount, tileDataBytes,
                     atlasTextureBytes / (1024.0 * 1024.0),
                     workingAtlasCanvasBytes / (1024.0 * 1024.0));
 
                 var imageStore = new CorridorMapTileImageStore(
                     orderedTiles.Select(tile => tile.Data).ToArray());
+                bool zoom16Complete = missingZoom16 == 0 && corruptZoom16 == 0 &&
+                    orderedTiles.Any(tile => tile.Zoom == DetailMapHighZoom);
                 var detailMap = new
                 {
                     atlasColumns = DetailAtlasColumns,
+                    zoom16Complete,
                     tiles
                 };
-                return new CorridorMapTileSet(detailMap, imageStore, missingTileCount, corruptTileCount);
+                return new CorridorMapTileSet(detailMap, tiles, zoom16Complete, imageStore, missingTileCount, corruptTileCount,
+                    missingZoom15, corruptZoom15, missingZoom16, corruptZoom16);
             }
             catch (Exception ex)
             {
@@ -1359,16 +1442,29 @@ namespace hajk.Fragments
         private sealed class CorridorMapTileSet
         {
             public object Data { get; }
+            public IReadOnlyList<object> Tiles { get; }
+            public bool IsComplete { get; }
             public CorridorMapTileImageStore Images { get; }
             public int MissingTileCount { get; }
             public int CorruptTileCount { get; }
+            public int MissingZoom15 { get; }
+            public int CorruptZoom15 { get; }
+            public int MissingZoom16 { get; }
+            public int CorruptZoom16 { get; }
 
-            public CorridorMapTileSet(object data, CorridorMapTileImageStore images, int missingTileCount, int corruptTileCount)
+            public CorridorMapTileSet(object data, IReadOnlyList<object> tiles, bool isComplete, CorridorMapTileImageStore images, int missingTileCount, int corruptTileCount,
+                int missingZoom15, int corruptZoom15, int missingZoom16, int corruptZoom16)
             {
                 Data = data;
+                Tiles = tiles;
+                IsComplete = isComplete;
                 Images = images;
                 MissingTileCount = missingTileCount;
                 CorruptTileCount = corruptTileCount;
+                MissingZoom15 = missingZoom15;
+                CorruptZoom15 = corruptZoom15;
+                MissingZoom16 = missingZoom16;
+                CorruptZoom16 = corruptZoom16;
             }
         }
 
@@ -1408,18 +1504,19 @@ namespace hajk.Fragments
 
         private sealed class WebChromeClientWithMemoryDiagnostics : WebChromeClient
         {
-            private readonly Action _onAtlasesReady;
+            private readonly Action<string> _onMessage;
 
-            public WebChromeClientWithMemoryDiagnostics(Action onAtlasesReady)
+            public WebChromeClientWithMemoryDiagnostics(Action<string> onMessage)
             {
-                _onAtlasesReady = onAtlasesReady;
+                _onMessage = onMessage;
             }
 
             public override bool OnConsoleMessage(ConsoleMessage? consoleMessage)
             {
-                if (consoleMessage?.Message() == "HAJK_3D_ATLASES_READY")
+                string? message = consoleMessage?.Message();
+                if (message is "HAJK_3D_ZOOM15_READY" or "HAJK_3D_ZOOM16_READY")
                 {
-                    _onAtlasesReady();
+                    _onMessage(message);
                     return true;
                 }
 
@@ -1431,12 +1528,28 @@ namespace hajk.Fragments
         {
             private const string DetailTileRequestPrefix = "https://appassets.androidplatform.net/gpx3d-tiles/";
             private readonly Action _onPageFinished;
-            private readonly CorridorMapTileImageStore? _tileImages;
+            private CorridorMapTileImageStore? _tileImages;
 
             public WebViewClientWithProgress(Action onPageFinished, CorridorMapTileImageStore? tileImages)
             {
                 _onPageFinished = onPageFinished;
                 _tileImages = tileImages;
+            }
+
+            public void SetTileImages(CorridorMapTileImageStore? tileImages)
+            {
+                Volatile.Write(ref _tileImages, tileImages);
+            }
+
+            public void ReleaseTileImages()
+            {
+                CorridorMapTileImageStore? images = Interlocked.Exchange(ref _tileImages, null);
+                if (images == null) return;
+                int servedImageCount = images.ServedImageCount;
+                images.Release();
+                Serilog.Log.Information(
+                    "Fragment_gpx_3d - Served {ServedImageCount}/{AvailableImageCount} local map tile image resources; released cached image data",
+                    servedImageCount, images.ImageCount);
             }
 
             public override WebResourceResponse? ShouldInterceptRequest(Android.Webkit.WebView? view, IWebResourceRequest? request)
@@ -1447,7 +1560,7 @@ namespace hajk.Fragments
                     string resourceName = url.Substring(DetailTileRequestPrefix.Length);
                     if (resourceName.EndsWith(".png", StringComparison.Ordinal) &&
                         int.TryParse(resourceName.AsSpan(0, resourceName.Length - 4), out int tileIndex) &&
-                        _tileImages?.TryGetImage(tileIndex, out byte[]? image) == true &&
+                        Volatile.Read(ref _tileImages)?.TryGetImage(tileIndex, out byte[]? image) == true &&
                         image != null)
                     {
                         return new WebResourceResponse("image/png", null, new MemoryStream(image, writable: false));
@@ -1463,6 +1576,56 @@ namespace hajk.Fragments
             {
                 base.OnPageFinished(view, url);
                 _onPageFinished();
+            }
+        }
+
+        private async Task LoadHighZoomMapTilesAsync(
+            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
+            WebViewClientWithProgress tileClient,
+            Android.Webkit.WebView webView)
+        {
+            try
+            {
+                var timer = Stopwatch.StartNew();
+                CorridorMapTileSet? highZoomTiles = await Task.Run(() =>
+                    LoadCorridorMapTiles(routeSegments, DetailMapHighZoom));
+                if (highZoomTiles == null)
+                {
+                    Serilog.Log.Warning("Fragment_gpx_3d - Zoom 16 corridor lookup failed; retaining zoom 15");
+                    return;
+                }
+
+                Serilog.Log.Information(
+                    "Fragment_gpx_3d PERF - Zoom 16 corridor lookup: {ElapsedMs} ms; {TileCount} tiles; {MissingTiles} missing; {UnreadableTiles} unreadable",
+                    timer.ElapsedMilliseconds, highZoomTiles.Tiles.Count,
+                    highZoomTiles.MissingTileCount, highZoomTiles.CorruptTileCount);
+                if (!highZoomTiles.IsComplete)
+                {
+                    highZoomTiles.Images.Release();
+                    Serilog.Log.Warning("Fragment_gpx_3d - Zoom 16 corridor is incomplete; retaining zoom 15 as the fallback layer");
+                    return;
+                }
+
+                string tilesJson = JsonSerializer.Serialize(highZoomTiles.Tiles);
+                if (!webView.Post(() =>
+                {
+                    if (!IsAdded || _webView != webView)
+                    {
+                        highZoomTiles.Images.Release();
+                        return;
+                    }
+
+                    tileClient.SetTileImages(highZoomTiles.Images);
+                    webView.EvaluateJavascript("window.addDetailMapTiles(" + tilesJson + ");", null);
+                    LogMemoryDiagnostics("zoom 16 metadata supplied; atlas construction started");
+                }))
+                {
+                    highZoomTiles.Images.Release();
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Fragment_gpx_3d - Unable to load zoom 16 corridor; retaining zoom 15");
             }
         }
 
@@ -1791,9 +1954,9 @@ function initializeViewer(){
   const normalLength=Math.hypot(nx,ny,nz)||1;
   return [height,nx/normalLength,ny/normalLength,nz/normalLength];
  }
- function buildDetailTerrainMeshes(){
-  const tiles=data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[];
+ function buildDetailTerrainMeshes(tiles,onReady){
   if(!tiles.length){
+   if(onReady)onReady();
    return [];
   }
   const atlasGroups=new Map();
@@ -1873,7 +2036,7 @@ function initializeViewer(){
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
    const batch={
-    index:atlasIndex,texture,buffer:createArrayBuffer(vertices.subarray(0,vertexOffset)),
+    index:atlasIndex,zoom:atlasTiles[0].zoom,texture,buffer:createArrayBuffer(vertices.subarray(0,vertexOffset)),
     vertexCount:vertexOffset/8,ready:false
    };
    batches.push(batch);
@@ -1922,11 +2085,33 @@ function initializeViewer(){
   }
 
   atlasLoadQueue.then(()=>{
-   console.log('HAJK_3D_ATLASES_READY');
+   if(onReady)onReady();
   });
   return batches;
  }
- const detailTerrainMeshes=buildDetailTerrainMeshes();
+ let detailMapZoom=15;
+ let detailTerrainMeshes=buildDetailTerrainMeshes(
+  data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[],
+  ()=>{
+   loadingElement.classList.add('hidden');
+   scheduleDraw();
+   requestAnimationFrame(()=>console.log('HAJK_3D_ZOOM15_READY'));
+  });
+ if(data.detailMap)data.detailMap.tiles=[];
+ window.addDetailMapTiles=function(tiles){
+  let highZoomMeshes=[];
+  highZoomMeshes=buildDetailTerrainMeshes(tiles,()=>{
+   const previousMeshes=detailTerrainMeshes;
+   detailTerrainMeshes=highZoomMeshes;
+   detailMapZoom=16;
+   for(const batch of previousMeshes){
+    gl.deleteBuffer(batch.buffer);
+    gl.deleteTexture(batch.texture);
+   }
+   console.log('HAJK_3D_ZOOM16_READY');
+   scheduleDraw();
+  });
+ };
  const terrainMeshBuildMs=performance.now()-jsInitStart-terrainBuildMs;
 
  function buildRouteBuffers(){
@@ -2071,14 +2256,14 @@ function initializeViewer(){
   viewScale=Math.min(w,h*0.95)/extent*0.92;
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
 
-  // Only cached zoom-15 corridor tiles are rendered. No square background
-  // texture or separate zoom level is drawn beneath them.
+  // Switch automatically when the complete zoom-16 corridor has uploaded.
+  const useZoom16=detailMapZoom===16;
   gl.useProgram(detailProgram.program);setCamera(detailProgram);
   const da=detailProgram.attributes,du=detailProgram.uniforms;
   const stride=8*4;
   gl.uniform1i(du.uDetailMap,0);
   for(const batch of detailTerrainMeshes){
-   if(!batch.ready)continue;
+   if(!batch.ready||(useZoom16?batch.zoom!==16:batch.zoom!==15))continue;
    bindAttribute(batch.buffer,da.aPosition,3,stride,0);
    bindAttribute(batch.buffer,da.aUv,2,stride,3*4);
    bindAttribute(batch.buffer,da.aNormal,3,stride,5*4);
@@ -2199,7 +2384,7 @@ function initializeViewer(){
  if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas);else window.addEventListener('resize',resize);
  
  resize();
- requestAnimationFrame(()=>{loadingElement.classList.add('hidden');scheduleDraw();});
+ requestAnimationFrame(()=>{scheduleDraw();});
 }
 </script>
 </body>
