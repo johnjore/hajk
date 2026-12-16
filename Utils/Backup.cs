@@ -300,6 +300,8 @@ namespace hajk
                     TileBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource),
                     CustomServerUrl = Preferences.Get("CustomServerURL", ""),
                     CustomToken = Preferences.Get("CustomToken", ""),
+                    CustomAttributionText = Preferences.Get("CustomAttributionText", ""),
+                    CustomAttributionUrl = Preferences.Get("CustomAttributionUrl", ""),
                     MapboxToken = Preferences.Get("MapboxToken", ""),
                     StadiaToken = Preferences.Get("StadiaToken", ""),
                     ThunderforestToken = Preferences.Get("ThunderforestToken", ""),

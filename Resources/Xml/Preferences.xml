@@ -45,6 +45,19 @@
 			android:inputType="textPassword"
 			android:summary="@string/Hidden"
 			app:useSimpleSummaryProvider="false" />
+    <EditTextPreference
+        android:title="@string/CustomAttributionTextTitle"
+        android:key="CustomAttributionText"
+        android:summary="@string/CustomAttributionTextHint"
+        app:useSimpleSummaryProvider="false" />
+
+    <EditTextPreference
+        android:title="@string/CustomAttributionUrlTitle"
+        android:key="CustomAttributionUrl"
+        android:inputType="textUri"
+        android:summary="@string/CustomAttributionUrlHint"
+        android:hint="@string/CustomAttributionUrlHint"
+        app:useSimpleSummaryProvider="false" />
   </PreferenceCategory>
 
   <PreferenceCategory android:title="@string/general_category">
