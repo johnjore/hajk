@@ -125,6 +125,8 @@
     <string name="satellite_category">Satellite</string>
     <string name="mapbox_satellite_title">Mapbox Satellite</string>
     <string name="mapbox_satellite_download_summary">Download satellite imagery with Save offline map. Uses the same Mapbox token as rendered Mapbox maps.</string>
+    <string name="downloading_satellite_tiles">Downloading satellite imagery</string>
+    <string name="satellite_tile_download_progress">Mapbox satellite imagery: {0}%</string>
 
     <!-- Thunderforest -->
     <string name="ThunderforestTokenTitle">Thunderforest Token</string>
