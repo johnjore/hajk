@@ -791,7 +791,24 @@ namespace hajk
                 bool satelliteDownloaded = true;
                 if (Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false))
                 {
-                    satelliteDownloaded = await SatelliteTileCache.EnsureRouteTilesAsync(gpx);
+                    _ = Progressbar.UpdateProgressBar.CreateGUIAsync(
+                        Platform.AppContext.GetString(Resource.String.downloading_satellite_tiles));
+                    Progressbar.UpdateProgressBar.MessageBody = string.Format(
+                        Platform.AppContext.GetString(Resource.String.satellite_tile_download_progress), 0);
+                    try
+                    {
+                        satelliteDownloaded = await SatelliteTileCache.EnsureRouteTilesAsync(gpx, percent =>
+                        {
+                            Progressbar.UpdateProgressBar.Progress = percent;
+                            Progressbar.UpdateProgressBar.MessageBody = string.Format(
+                                Platform.AppContext.GetString(Resource.String.satellite_tile_download_progress), percent);
+                        });
+                    }
+                    finally
+                    {
+                        Progressbar.UpdateProgressBar.Dismiss();
+                    }
+
                     if (!satelliteDownloaded)
                         Log.Warning("GpxImporter - Mapbox satellite imagery is incomplete for route or track {Id}", id);
                 }
