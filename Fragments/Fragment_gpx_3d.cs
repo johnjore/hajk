@@ -189,6 +189,8 @@ namespace hajk.Fragments
         private async Task RunPreflightAsync(Android.Views.View view)
         {
             if (Interlocked.Exchange(ref _preflightRunning, 1) != 0) return;
+            Android.Widget.ProgressBar? preflightProgress = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dPreflightProgress);
+            if (preflightProgress != null) preflightProgress.Visibility = ViewStates.Visible;
             SetPreflightProgress(view, 0);
             var preflightTimer = Stopwatch.StartNew();
             try
@@ -381,9 +383,10 @@ namespace hajk.Fragments
                     return;
                 }
 
+                string mapSourceName = Preferences.Get("ThreeDMapSatellite", false) ? "Mapbox Satellite tiles" : "Map tiles";
                 string mapStatus = mapTiles == null
-                    ? "Map tiles (zoom 15): cache unavailable; coverage could not be checked"
-                    : $"Map tiles (zoom 15): {missingMapTiles} missing, {corruptMapTiles} unreadable";
+                    ? $"{mapSourceName} (zoom 15): cache unavailable; coverage could not be checked"
+                    : $"{mapSourceName} (zoom 15): {missingMapTiles} missing, {corruptMapTiles} unreadable";
                 string message = mapStatus + "\n" +
                     $"Elevation tiles: {missingElevationTiles} missing, {corruptElevationTiles} unreadable\n" +
                     $"Terrain samples unavailable: {missingSamples}\n\n" +
