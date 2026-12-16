@@ -11,6 +11,7 @@ namespace hajk
     internal static class SatelliteTileCache
     {
         internal const string MapboxDatabaseFileName = "MapboxSatellite.mbtiles";
+        internal const string DownloadPreferenceKey = "DownloadMapboxSatellite";
         private const int MinZoom = 15;
         private const int MaxZoom = 16;
         private const int CacheMaxAgeDays = 30;
