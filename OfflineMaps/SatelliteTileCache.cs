@@ -25,7 +25,7 @@ namespace hajk
 
         internal static async Task<bool> EnsureTilesAsync(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
-            int zoom)
+            int zoom, Action<int>? progress = null)
         {
             if (zoom < MinZoom || zoom > MaxZoom || routeSegments.Count == 0)
                 return false;
@@ -67,6 +67,13 @@ namespace hajk
             int cached = 0;
             int downloaded = 0;
             int failed = 0;
+            int completed = 0;
+            if (coordinates.Count == 0)
+            {
+                progress?.Invoke(100);
+                return true;
+            }
+
             var tasks = coordinates.Select(async coordinate =>
             {
                 await DownloadLimit.WaitAsync();
@@ -172,6 +179,15 @@ namespace hajk
                 finally
                 {
                     DownloadLimit.Release();
+                    int completedCount = Interlocked.Increment(ref completed);
+                    try
+                    {
+                        progress?.Invoke(completedCount * 100 / coordinates.Count);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Debug(ex, "Unable to report Mapbox satellite download progress");
+                    }
                 }
             });
 
@@ -188,7 +204,7 @@ namespace hajk
         /// Mapbox imagery is stored only in MapboxSatellite.mbtiles, never in a rendered-style
         /// provider's MBTiles database.
         /// </summary>
-        internal static async Task<bool> EnsureRouteTilesAsync(GpxClass gpx)
+        internal static async Task<bool> EnsureRouteTilesAsync(GpxClass gpx, Action<int>? progress = null)
         {
             var segments = new List<List<(double Latitude, double Longitude, double? Elevation)>>();
 
@@ -219,8 +235,11 @@ namespace hajk
                 return false;
             }
 
-            bool zoom15Complete = await EnsureTilesAsync(segments, 15);
-            bool zoom16Complete = await EnsureTilesAsync(segments, 16);
+            bool zoom15Complete = await EnsureTilesAsync(segments, 15,
+                percent => progress?.Invoke(percent / 2));
+            bool zoom16Complete = await EnsureTilesAsync(segments, 16,
+                percent => progress?.Invoke(50 + percent / 2));
+            progress?.Invoke(100);
             return zoom15Complete && zoom16Complete;
         }
 
