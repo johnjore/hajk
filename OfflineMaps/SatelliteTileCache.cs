@@ -13,7 +13,6 @@ namespace hajk
         private const int MinZoom = 15;
         private const int MaxZoom = 16;
         private const int CacheMaxAgeDays = 30;
-        private const double WorldSize = 40075016.68557849;
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(45) };
         private static readonly SemaphoreSlim DownloadLimit = new(6);
 
