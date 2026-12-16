@@ -239,7 +239,11 @@ namespace hajk.Fragments
                     xCoordinates = cached.XCoordinates;
                     zCoordinates = cached.ZCoordinates;
                     heights = cached.Heights;
-                    cachedMapSelection = cached.MapTilesZoom15.Count > 0
+                    // The pre-flight cache stores map tile coordinates without a provider
+                    // identity. Never reuse an OSM selection for satellite imagery (or vice
+                    // versa); calculate the corridor against the currently selected source.
+                    cachedMapSelection = !Preferences.Get("ThreeDMapSatellite", false) &&
+                        cached.MapTilesZoom15.Count > 0
                         ? cached.MapTilesZoom15.Select(tile => (X: tile[0], Y: tile[1])).ToHashSet()
                         : null;
                     RestoreElevationDiagnostics(cached, heights, elevationDiagnostics);
