@@ -11,6 +11,8 @@ using SharpGPX;
 using SharpGPX.GPX1_1;
 using System.Text.Json;
 using System.Diagnostics;
+using System.Globalization;
+using System.Xml;
 using SQLite;
 
 namespace hajk.Fragments
@@ -42,10 +44,11 @@ namespace hajk.Fragments
         private sealed class Prepared3DData
         {
             public required GPXDataRouteTrack Record { get; init; }
-            public required GpxClass Gpx { get; init; }
             public required List<List<(double Latitude, double Longitude, double? Elevation)>> Segments { get; init; }
-            public required List<(double Latitude, double Longitude, double? Elevation)> Points { get; init; }
             public required (double MinX, double MinY, double MaxX, double MaxY) Bounds { get; init; }
+            public required int PointCount { get; init; }
+            public required int GpxElevationCount { get; init; }
+            public required double MaximumAbsoluteLatitude { get; init; }
             public required double MinX { get; init; }
             public required double MinY { get; init; }
             public required double MaxX { get; init; }
@@ -105,19 +108,13 @@ namespace hajk.Fragments
                 }
 
                 stageTimer.Restart();
-                var parsed = await Task.Run(() =>
-                {
-                    GpxClass gpx = GpxClass.FromXml(record.GPX);
-                    var segments = GetRouteSegments(gpx);
-                    var points = segments.SelectMany(segment => segment).ToList();
-                    var bounds = points.Count > 0 ? GetBounds(points) : (0d, 0d, 0d, 0d);
-                    return (Gpx: gpx, Segments: segments, Points: points, Bounds: bounds);
-                });
+                ParsedGpxData parsed = await Task.Run(() => ParseGpxFor3D(record.GPX));
 
-                Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - GPX parse, segment extraction and bounds: {ElapsedMs} ms ({PointCount} points, {SegmentCount} segments)",
-                    stageTimer.ElapsedMilliseconds, parsed.Points.Count, parsed.Segments.Count);
+                Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - GPX streaming parse and extraction: {ElapsedMs} ms ({XmlChars} chars, {PointCount} points, {SegmentCount} segments)",
+                    stageTimer.ElapsedMilliseconds, record.GPX.Length,
+                    parsed.PointCount, parsed.Segments.Count);
 
-                if (parsed.Points.Count < 2)
+                if (parsed.PointCount < 2)
                 {
                     ShowError(view, "The route or track has no usable points");
                     return;
@@ -127,7 +124,7 @@ namespace hajk.Fragments
                 var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsed.Bounds;
                 const double worldSize = 40075016.68557849;
                 double maximumLatitude = Math.Min(
-                    parsed.Points.Max(point => Math.Abs(point.Latitude)), 85.05112878);
+                    parsed.MaximumAbsoluteLatitude, 85.05112878);
                 double latitudeCosine = Math.Cos(maximumLatitude * Math.PI / 180);
                 double projectedCorridorRadius = DetailMapCorridorRadiusMeters / Math.Max(latitudeCosine, 0.08);
                 double mapTileSize = worldSize / (1 << DetailMapZoom);
@@ -160,10 +157,11 @@ namespace hajk.Fragments
                 _prepared = new Prepared3DData
                 {
                     Record = record,
-                    Gpx = parsed.Gpx,
                     Segments = parsed.Segments,
-                    Points = parsed.Points,
                     Bounds = parsed.Bounds,
+                    PointCount = parsed.PointCount,
+                    GpxElevationCount = parsed.GpxElevationCount,
+                    MaximumAbsoluteLatitude = parsed.MaximumAbsoluteLatitude,
                     MinX = minX,
                     MinY = minY,
                     MaxX = maxX,
@@ -237,11 +235,8 @@ namespace hajk.Fragments
             {
                 Prepared3DData prepared = _prepared ?? throw new InvalidOperationException("3D pre-flight data is unavailable");
                 GPXDataRouteTrack record = prepared.Record;
-                var parsedGpx = (Gpx: prepared.Gpx, Segments: prepared.Segments, Points: prepared.Points, Bounds: prepared.Bounds);
-                GpxClass gpx = parsedGpx.Gpx;
-                var routeSegments = parsedGpx.Segments;
-                var points = parsedGpx.Points;
-                var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsedGpx.Bounds;
+                var routeSegments = prepared.Segments;
+                var (routeMinX, routeMinY, routeMaxX, routeMaxY) = prepared.Bounds;
                 double minX = prepared.MinX;
                 double minY = prepared.MinY;
                 double maxX = prepared.MaxX;
@@ -337,7 +332,7 @@ namespace hajk.Fragments
                             TerrainElevationCount: terrainElevations,
                             InterpolatedElevationCount: interpolatedElevations,
                             TerrainSurfaceCorrectionCount: terrainSurfaceCorrections,
-                            GpxElevationCount: points.Count(point => point.Elevation.HasValue));
+                            GpxElevationCount: prepared.GpxElevationCount);
                     });
                     Serilog.Log.Information("Fragment_gpx_3d PERF - GPX elevation/conformance/geometry: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
                     var renderedRouteSegments = routeGeometry.Segments;
@@ -463,55 +458,127 @@ namespace hajk.Fragments
             }
         }
 
-        private static List<List<(double Latitude, double Longitude, double? Elevation)>> GetRouteSegments(GpxClass gpx)
+        private sealed class ParsedGpxData
         {
-            var result = new List<List<(double Latitude, double Longitude, double? Elevation)>>();
+            public required List<List<(double Latitude, double Longitude, double? Elevation)>> Segments { get; init; }
+            public required (double MinX, double MinY, double MaxX, double MaxY) Bounds { get; init; }
+            public required int PointCount { get; init; }
+            public required int GpxElevationCount { get; init; }
+            public required double MaximumAbsoluteLatitude { get; init; }
+        }
 
-            static void AddSegment(IEnumerable<wptType> source, List<List<(double Latitude, double Longitude, double? Elevation)>> destination)
+        // Forward-only GPX reader. Extracts only route/track coordinates and optional elevations;
+        // computes projected bounds and summary counts as points are accepted, without building
+        // an intermediate SharpGPX object graph, flattened point list, or projected-point list.
+        private static ParsedGpxData ParseGpxFor3D(string xml)
+        {
+            var segments = new List<List<(double Latitude, double Longitude, double? Elevation)>>();
+            List<(double Latitude, double Longitude, double? Elevation)>? current = null;
+            double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+            double maximumAbsoluteLatitude = 0;
+            int pointCount = 0, elevationCount = 0;
+
+            void IncludePoint((double Latitude, double Longitude, double? Elevation) point)
             {
-                var current = new List<(double Latitude, double Longitude, double? Elevation)>();
-                foreach (wptType point in source)
+                var projected = SphericalMercator.FromLonLat(point.Longitude, point.Latitude);
+                minX = Math.Min(minX, projected.Item1);
+                minY = Math.Min(minY, projected.Item2);
+                maxX = Math.Max(maxX, projected.x);
+                maxY = Math.Max(maxY, projected.y);
+                maximumAbsoluteLatitude = Math.Max(maximumAbsoluteLatitude, Math.Abs(point.Latitude));
+                pointCount++;
+                if (point.Elevation.HasValue) elevationCount++;
+            }
+
+            void FinishSegment()
+            {
+                if (current is { Count: >= 2 }) segments.Add(current);
+                current = null;
+            }
+
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+                IgnoreComments = true,
+                IgnoreWhitespace = true,
+                IgnoreProcessingInstructions = true,
+                CloseInput = true
+            };
+
+            using var textReader = new StringReader(xml);
+            using XmlReader reader = XmlReader.Create(textReader, settings);
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.Element)
                 {
-                    double latitude = (double)point.lat;
-                    double longitude = (double)point.lon;
-                    if (!double.IsFinite(latitude) || !double.IsFinite(longitude) ||
-                        latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180)
+                    string name = reader.LocalName;
+                    if (name is "rte" or "trkseg")
                     {
-                        if (current.Count >= 2) destination.Add(current);
+                        FinishSegment();
                         current = new List<(double Latitude, double Longitude, double? Elevation)>();
                         continue;
                     }
 
-                    double? elevation = point.eleSpecified && double.IsFinite((double)point.ele)
-                        ? (double)point.ele
-                        : null;
-                    current.Add((latitude, longitude, elevation));
-                }
+                    if (name is not ("rtept" or "trkpt")) continue;
 
-                if (current.Count >= 2) destination.Add(current);
-            }
+                    string? latitudeText = reader.GetAttribute("lat");
+                    string? longitudeText = reader.GetAttribute("lon");
+                    bool validCoordinates =
+                        double.TryParse(latitudeText, NumberStyles.Float, CultureInfo.InvariantCulture, out double latitude) &&
+                        double.TryParse(longitudeText, NumberStyles.Float, CultureInfo.InvariantCulture, out double longitude) &&
+                        double.IsFinite(latitude) && double.IsFinite(longitude) &&
+                        latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180;
 
-            if (gpx.Routes != null)
-            {
-                foreach (rteType route in gpx.Routes)
-                {
-                    if (route.rtept != null) AddSegment(route.rtept, result);
-                }
-            }
-
-            if (gpx.Tracks != null)
-            {
-                foreach (trkType track in gpx.Tracks)
-                {
-                    if (track.trkseg == null) continue;
-                    foreach (trksegType segment in track.trkseg)
+                    double? elevation = null;
+                    if (!reader.IsEmptyElement)
                     {
-                        if (segment.trkpt != null) AddSegment(segment.trkpt, result);
+                        int pointDepth = reader.Depth;
+                        while (reader.Read())
+                        {
+                            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == pointDepth) break;
+                            if (reader.NodeType == XmlNodeType.Element && reader.Depth == pointDepth + 1 && reader.LocalName == "ele")
+                            {
+                                string value = reader.ReadString();
+                                if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedElevation) &&
+                                    double.IsFinite(parsedElevation))
+                                    elevation = parsedElevation;
+                            }
+                        }
                     }
+
+                    if (!validCoordinates)
+                    {
+                        FinishSegment();
+                        current = new List<(double Latitude, double Longitude, double? Elevation)>();
+                        continue;
+                    }
+
+                    current ??= new List<(double Latitude, double Longitude, double? Elevation)>();
+                    var point = (Latitude: latitude, Longitude: longitude, Elevation: elevation);
+                    if (current.Count == 1) IncludePoint(current[0]);
+                    if (current.Count >= 1) IncludePoint(point);
+                    current.Add(point);
+                }
+                else if (reader.NodeType == XmlNodeType.EndElement && (reader.LocalName is "rte" or "trkseg"))
+                {
+                    FinishSegment();
                 }
             }
+            FinishSegment();
 
-            return result;
+            var bounds = pointCount > 0
+                ? (minX, minY, maxX, maxY)
+                : (0d, 0d, 0d, 0d);
+            return new ParsedGpxData
+            {
+                Segments = segments,
+                Bounds = bounds,
+                PointCount = pointCount,
+                GpxElevationCount = elevationCount,
+                MaximumAbsoluteLatitude = maximumAbsoluteLatitude
+            };
         }
 
         /// <summary>
@@ -804,13 +871,6 @@ namespace hajk.Fragments
                 terrainHeights[e] * (1 - tx) +
                 terrainHeights[d] * (tx + tz - 1);
             return true;
-        }
-
-        private static (double MinX, double MinY, double MaxX, double MaxY) GetBounds(List<(double Latitude, double Longitude, double? Elevation)> points)
-        {
-            var projected = points.Select(point => SphericalMercator.FromLonLat(point.Longitude, point.Latitude)).ToList();
-            return (projected.Min(point => point.Item1), projected.Min(point => point.Item2),
-                projected.Max(point => point.Item1), projected.Max(point => point.Item2));
         }
 
         private static double[] BuildTerrainAxis(double min, double max, double focusMin, double focusMax)
