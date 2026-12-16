@@ -216,7 +216,7 @@ namespace hajk
                 targetFile = baseFolder.CreateFile(ZipMimeType, targetFilename);
                 if (targetFile == null)
                 {
-                    Serilog.Log.Error("SAF - Could not create '{FileName}' in the backup folder", targetFilename);
+                    Serilog.Log.Information("SAF - Could not create '{FileName}' in the backup folder", targetFilename);
                     return false;
                 }
 
