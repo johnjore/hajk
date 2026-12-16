@@ -72,6 +72,20 @@ namespace hajk.Data
             }
         }
 
+        /// <summary>Stable-enough version token used to invalidate derived route caches after database updates.</summary>
+        public static string GetCacheVersion()
+        {
+            try
+            {
+                var info = new FileInfo(_databasePath);
+                return info.Exists ? $"{info.Length}:{info.LastWriteTimeUtc.Ticks}" : "missing";
+            }
+            catch
+            {
+                return "unavailable";
+            }
+        }
+
         /// <summary>
         /// Gets all routes, including the GPX and thumbnail columns.
         /// </summary>
