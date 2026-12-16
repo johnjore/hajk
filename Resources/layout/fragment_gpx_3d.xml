@@ -49,7 +49,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
         android:layout_margin="12dp"
-        android:text="Download Satellite tiles"
+        android:text="Download Mapbox Satellite"
         android:elevation="8dp" />
 
     <Button
