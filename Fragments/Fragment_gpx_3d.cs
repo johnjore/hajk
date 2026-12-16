@@ -309,7 +309,8 @@ namespace hajk.Fragments
                 stageTimer.Restart();
                 if (Preferences.Get("ThreeDMapSatellite", false))
                 {
-                    bool satelliteReady = await SatelliteTileCache.EnsureTilesAsync(parsed.Segments, DetailMapZoom);
+                    bool satelliteReady = await SatelliteTileCache.EnsureTilesAsync(parsed.Segments, DetailMapZoom,
+                        percent => view.Post(() => SetPreflightProgress(view, 80 + percent * 15 / 100)));
                     Serilog.Log.Information("Fragment_gpx_3d - Satellite zoom-15 cache preparation: {Ready}", satelliteReady);
                     if (!satelliteReady)
                     {
