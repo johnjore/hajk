@@ -1451,11 +1451,16 @@ namespace hajk.Fragments
                     int tileCount = 1 << level.Zoom;
                     double tileSize = worldSize / tileCount;
                     double halfWorld = worldSize / 2;
-                    var selectedTiles = cachedSelection != null
-                        ? new HashSet<(int X, int Y)>(cachedSelection)
-                        : new HashSet<(int X, int Y)>();
+                    // Satellite downloads and renderer lookups must use the same exact
+                    // corridor coordinates. Do not use the provider-agnostic pre-flight
+                    // coordinate cache for satellite imagery.
+                    var selectedTiles = satelliteSource
+                        ? SatelliteTileCache.GetCorridorTileCoordinates(routeSegments, level.Zoom, level.RadiusMeters)
+                        : cachedSelection != null
+                            ? new HashSet<(int X, int Y)>(cachedSelection)
+                            : new HashSet<(int X, int Y)>();
 
-                    if (cachedSelection == null)
+                    if (!satelliteSource && cachedSelection == null)
                     foreach (var segment in routeSegments)
                     {
                         for (int i = 1; i < segment.Count; i++)
@@ -1893,7 +1898,8 @@ namespace hajk.Fragments
                 }
                 ThreeDPreflightCachePayload? cachedPayload = await Task.Run(() =>
                     ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey));
-                HashSet<(int X, int Y)>? cachedSelection = cachedPayload != null && cachedPayload.MapTilesZoom16.Count > 0
+                HashSet<(int X, int Y)>? cachedSelection = !Preferences.Get("ThreeDMapSatellite", false) &&
+                    cachedPayload != null && cachedPayload.MapTilesZoom16.Count > 0
                     ? cachedPayload.MapTilesZoom16.Select(tile => (X: tile[0], Y: tile[1])).ToHashSet()
                     : null;
                 HashSet<(int X, int Y)>? selectedTiles = null;
