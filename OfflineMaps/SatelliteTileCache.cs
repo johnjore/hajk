@@ -148,7 +148,14 @@ namespace hajk
                     tile.CreateDate = DateTime.UtcNow;
                     lock (database)
                     {
-                        database.InsertOrReplace(tile);
+                        // InsertOrReplace includes an unset auto-increment primary key in
+                        // sqlite-net. New tiles all have Id=0, so each one can replace the
+                        // previous tile with Id=0. Insert omits the auto-increment key;
+                        // Update preserves the existing row's actual Id.
+                        if (existing == null)
+                            database.Insert(tile);
+                        else
+                            database.Update(tile);
                     }
                     Interlocked.Increment(ref downloaded);
                 }
