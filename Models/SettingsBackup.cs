@@ -32,6 +32,8 @@
         public string? TileBrowseSource { get; set; }
         public string? CustomServerUrl { get; set; }
         public string? CustomToken { get; set; }
+        public string? CustomAttributionText { get; set; }
+        public string? CustomAttributionUrl { get; set; }
         public string? MapboxToken { get; set; }
         public bool? DownloadMapboxSatellite { get; set; }
         public string? StadiaToken { get; set; }

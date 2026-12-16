@@ -367,16 +367,53 @@ namespace hajk
                     return;
                 }
 
+                Mapsui.Map map = Fragments.Fragment_map.Map;
                 var tileLayer = new TileLayer(tileSource)
                 {
                     Name = Fragment_Preferences.TileLayerName,
                 };
-                Fragments.Fragment_map.Map.Layers.Insert(0, tileLayer);
+                tileLayer.Attribution.Margin = new Mapsui.MRect(8, 8, 8, 8);
+
+                // The tile layer can be reloaded after restoring map tiles. Remove our old
+                // supplementary links first so they are not stacked repeatedly.
+                foreach (var oldWidget in map.Widgets
+                    .OfType<Mapsui.Widgets.ButtonWidgets.HyperlinkWidget>()
+                    .Where(widget => widget.Text is "Data © OpenStreetMap contributors" or "© OpenMapTiles" or "© OpenStreetMap contributors")
+                    .ToList())
+                {
+                    map.Widgets.Remove(oldWidget);
+                }
+
+                string sourceName = TileCache.GetBrowseSourceName();
+                if (sourceName.Equals("Thunderforest", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddAttributionWidget(map, "Data © OpenStreetMap contributors", "https://www.openstreetmap.org/copyright", 30);
+                }
+                else if (sourceName.Equals("Stadia Maps", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddAttributionWidget(map, "© OpenMapTiles", "https://openmaptiles.org/", 30);
+                    AddAttributionWidget(map, "© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright", 52);
+                }
+
+                map.Layers.Insert(0, tileLayer);
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "DownloadRasterImageMap - LoadTileLayer()");
             }
+        }
+
+        /// <summary>Adds an additional provider credit as a native Mapsui hyperlink widget.</summary>
+        private static void AddAttributionWidget(Mapsui.Map map, string text, string url, double bottomMargin)
+        {
+            map.Widgets.Add(new Mapsui.Widgets.ButtonWidgets.HyperlinkWidget
+            {
+                Text = text,
+                Url = url,
+                HorizontalAlignment = Mapsui.Widgets.HorizontalAlignment.Right,
+                VerticalAlignment = Mapsui.Widgets.VerticalAlignment.Bottom,
+                Margin = new Mapsui.MRect(8, bottomMargin, 8, bottomMargin),
+            });
         }
 
         /// <summary>Copies the cached tiles covering the GPX into a new MBTiles file.</summary>

@@ -356,6 +356,8 @@ namespace hajk.Fragments
                 }
 
                 SetText("CustomToken", settings.CustomToken);
+                SetText("CustomAttributionText", settings.CustomAttributionText);
+                SetText("CustomAttributionUrl", settings.CustomAttributionUrl);
                 SetText("StadiaToken", settings.StadiaToken);
                 SetText(Fragment_Preferences.MapboxTokenPreferenceKey, settings.MapboxToken);
                 if (settings.DownloadMapboxSatellite.HasValue)
