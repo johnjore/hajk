@@ -106,7 +106,7 @@ namespace hajk.Fragments
                 bool satelliteEnabled = Preferences.Get("ThreeDMapSatellite", false);
                 bool satelliteCacheExists = File.Exists(System.IO.Path.Combine(Fragment_Preferences.MapFolder, SatelliteTileCache.DatabaseFileName));
                 if (satelliteButton != null)
-                    satelliteButton.Text = satelliteEnabled ? "OpenStreetMap" : (satelliteCacheExists ? "Satellite" : "Download Satellite tiles");
+                    satelliteButton.Text = satelliteEnabled ? "Switch to OpenStreetMap" : (satelliteCacheExists ? "Use Mapbox Satellite" : "Download Mapbox Satellite");
                 Android.Widget.TextView? attribution = view.FindViewById<Android.Widget.TextView>(Resource.Id.textSatelliteAttribution3d);
                 if (attribution != null)
                     attribution.Visibility = satelliteEnabled ? ViewStates.Visible : ViewStates.Gone;
@@ -287,17 +287,10 @@ namespace hajk.Fragments
                     Serilog.Log.Information("Fragment_gpx_3d - Satellite zoom-15 cache preparation: {Ready}", satelliteReady);
                     if (!satelliteReady)
                     {
-                        var sharedPreferences = PreferenceManager.GetDefaultSharedPreferences(Platform.AppContext);
-                        if (sharedPreferences != null)
-                        {
-                            var editor = sharedPreferences.Edit();
-                            editor.PutBoolean("ThreeDMapSatellite", false);
-                            editor.Apply();
-                        }
-                        Android.Widget.Button? satelliteButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonToggleSatellite3d);
-                        if (satelliteButton != null) satelliteButton.Text = "Download Satellite tiles";
-                        Android.Widget.TextView? attribution = view.FindViewById<Android.Widget.TextView>(Resource.Id.textSatelliteAttribution3d);
-                        if (attribution != null) attribution.Visibility = ViewStates.Gone;
+                        // Keep satellite mode selected when some requests fail. The pre-flight
+                        // lookup below must inspect the satellite database, not silently fall
+                        // back to OSM and report OSM's missing tiles as satellite failures.
+                        Serilog.Log.Warning("Fragment_gpx_3d - Satellite cache is incomplete; keeping Mapbox Satellite selected so missing tiles can be retried");
                     }
                 }
                 HashSet<(int X, int Y)>? selectedMapTiles = null;
@@ -373,13 +366,26 @@ namespace hajk.Fragments
                     "Continue with incomplete map or elevation coverage?";
                 if (!IsAdded || Context == null) return;
                 HidePreflightProgress(view);
-                new AndroidX.AppCompat.App.AlertDialog.Builder(Context)
+                var dialog = new AndroidX.AppCompat.App.AlertDialog.Builder(Context)
                     .SetTitle("3D pre-flight check")
                     .SetMessage(message)
                     .SetCancelable(false)
                     .SetNegativeButton("Cancel", (_, _) => CancelPreflight())
-                    .SetPositiveButton("Continue", (_, _) => _ = LoadRouteAsync(view))
-                    .Show();
+                    .SetPositiveButton("Continue", (_, _) => _ = LoadRouteAsync(view));
+                if (Preferences.Get("ThreeDMapSatellite", false))
+                {
+                    dialog.SetNeutralButton("Retry satellite download", (_, _) =>
+                    {
+                        if (_prepared != null)
+                        {
+                            foreach (GeoTiff? tile in _prepared.ElevationFiles.Values) tile?.Dispose();
+                            _prepared.CorridorMapTiles?.Images.Release();
+                            _prepared = null;
+                        }
+                        _ = RunPreflightAsync(view);
+                    });
+                }
+                dialog.Show();
             }
             catch (Exception ex)
             {
@@ -1796,7 +1802,7 @@ namespace hajk.Fragments
                         Volatile.Read(ref _tileImages)?.TryGetImage(tileIndex, out byte[]? image) == true &&
                         image != null)
                     {
-                        return new WebResourceResponse("image/png", null, new MemoryStream(image, writable: false));
+                        return new WebResourceResponse("image/jpeg", null, new MemoryStream(image, writable: false));
                     }
 
                     return new WebResourceResponse("text/plain", "utf-8", new MemoryStream(Array.Empty<byte>()));
