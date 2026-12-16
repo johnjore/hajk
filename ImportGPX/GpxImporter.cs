@@ -773,7 +773,28 @@ namespace hajk
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
-                bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
+                // OpenStreetMap does not permit bulk downloads. When satellite
+                // downloads are enabled, allow Save offline map to continue with satellite
+                // coverage instead of failing before the Mapbox download can run.
+                bool mapDownloaded;
+                if (TileCache.GetBrowseSourceName().Equals(TileCache.OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase) &&
+                    Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false))
+                {
+                    Log.Information("GpxImporter - Skipping OpenStreetMap bulk download; Mapbox satellite imagery is enabled");
+                    mapDownloaded = true;
+                }
+                else
+                {
+                    mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
+                }
+
+                bool satelliteDownloaded = true;
+                if (Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false))
+                {
+                    satelliteDownloaded = await SatelliteTileCache.EnsureRouteTilesAsync(gpx);
+                    if (!satelliteDownloaded)
+                        Log.Warning("GpxImporter - Mapbox satellite imagery is incomplete for route or track {Id}", id);
+                }
 
                 //Update with elevation data
                 GPXDataRouteTrack current = record;
@@ -815,7 +836,12 @@ namespace hajk
                     await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                ShowToast(mapDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
+                if (!mapDownloaded)
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
+                else if (!satelliteDownloaded)
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_satellite_tiles), record.Name));
+                else
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name));
                 return true;
             }
             catch (Exception ex)
