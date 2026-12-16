@@ -3,7 +3,6 @@ using Android.OS;
 using Android.Views;
 using Android.Webkit;
 using Android.Widget;
-using AndroidX.Preference;
 using GeoTiffCOG;
 using hajk.Data;
 using hajk.Models;
@@ -102,18 +101,11 @@ namespace hajk.Fragments
             }
             view.FindViewById<Android.Widget.Button>(Resource.Id.buttonExitGpx3d)!.Click += (_, _) => ParentFragmentManager?.PopBackStack();
             Android.Widget.Button? satelliteButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonToggleSatellite3d);
-            Android.Widget.Button? retrySatelliteButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonRetrySatellite3d);
-            void UpdateSatelliteButton()
+                        void UpdateSatelliteButton()
             {
                 bool satelliteEnabled = Preferences.Get("ThreeDMapSatellite", false);
-                bool satelliteCacheExists = File.Exists(System.IO.Path.Combine(Fragment_Preferences.MapFolder, SatelliteTileCache.DatabaseFileName));
                 if (satelliteButton != null)
-                    satelliteButton.Text = satelliteEnabled ? "Switch to OpenStreetMap" : (satelliteCacheExists ? "Use Mapbox Satellite" : "Download Mapbox Satellite");
-                if (retrySatelliteButton != null)
-                {
-                    retrySatelliteButton.Visibility = satelliteEnabled ? ViewStates.Visible : ViewStates.Gone;
-                    retrySatelliteButton.Enabled = Volatile.Read(ref _preflightRunning) == 0;
-                }
+                    satelliteButton.Text = satelliteEnabled ? "Switch to OpenStreetMap" : "Use Mapbox Satellite";
                 Android.Widget.TextView? attribution = view.FindViewById<Android.Widget.TextView>(Resource.Id.textSatelliteAttribution3d);
                 if (attribution != null)
                     attribution.Visibility = satelliteEnabled ? ViewStates.Visible : ViewStates.Gone;
@@ -125,37 +117,9 @@ namespace hajk.Fragments
                 {
                     if (Volatile.Read(ref _preflightRunning) != 0) return;
                     bool enableSatellite = !Preferences.Get("ThreeDMapSatellite", false);
-                    if (enableSatellite && string.IsNullOrWhiteSpace(Preferences.Get("MapboxToken", string.Empty)))
-                    {
-                        Toast.MakeText(view.Context, "Set a Mapbox token in Settings first", ToastLength.Long)?.Show();
-                        return;
-                    }
-
-                    var sharedPreferences = PreferenceManager.GetDefaultSharedPreferences(Platform.AppContext);
-                    if (sharedPreferences != null)
-                    {
-                        var editor = sharedPreferences.Edit();
-                        editor.PutBoolean("ThreeDMapSatellite", enableSatellite);
-                        editor.Apply();
-                    }
-
+                    Preferences.Set("ThreeDMapSatellite", enableSatellite);
                     DiscardPreparedData();
                     UpdateSatelliteButton();
-                    _ = RunPreflightAsync(view);
-                };
-            }
-            if (retrySatelliteButton != null)
-            {
-                retrySatelliteButton.Click += (_, _) =>
-                {
-                    if (Volatile.Read(ref _preflightRunning) != 0 || !Preferences.Get("ThreeDMapSatellite", false)) return;
-                    if (string.IsNullOrWhiteSpace(Preferences.Get("MapboxToken", string.Empty)))
-                    {
-                        Toast.MakeText(view.Context, "Set a Mapbox token in Settings first", ToastLength.Long)?.Show();
-                        return;
-                    }
-
-                    DiscardPreparedData();
                     _ = RunPreflightAsync(view);
                 };
             }
@@ -311,19 +275,6 @@ namespace hajk.Fragments
 
                 SetPreflightProgress(view, 80);
                 stageTimer.Restart();
-                if (Preferences.Get("ThreeDMapSatellite", false))
-                {
-                    bool satelliteReady = await SatelliteTileCache.EnsureTilesAsync(parsed.Segments, DetailMapZoom,
-                        percent => view.Post(() => SetPreflightProgress(view, 80 + percent * 15 / 100)));
-                    Serilog.Log.Information("Fragment_gpx_3d - Satellite zoom-15 cache preparation: {Ready}", satelliteReady);
-                    if (!satelliteReady)
-                    {
-                        // Keep satellite mode selected when some requests fail. The pre-flight
-                        // lookup below must inspect the satellite database, not silently fall
-                        // back to OSM and report OSM's missing tiles as satellite failures.
-                        Serilog.Log.Warning("Fragment_gpx_3d - Satellite cache is incomplete; keeping Mapbox Satellite selected so missing tiles can be retried");
-                    }
-                }
                 HashSet<(int X, int Y)>? selectedMapTiles = null;
                 CorridorMapTileSet? mapTiles = await Task.Run(() =>
                     LoadCorridorMapTiles(parsed.Segments, DetailMapZoom, cachedMapSelection,
@@ -388,10 +339,15 @@ namespace hajk.Fragments
                     return;
                 }
 
-                string mapSourceName = Preferences.Get("ThreeDMapSatellite", false) ? "Mapbox Satellite tiles" : "Map tiles";
+                bool satelliteSource = Preferences.Get("ThreeDMapSatellite", false);
+                string mapSourceName = satelliteSource ? "Mapbox Satellite tiles" : "Map tiles";
                 string mapStatus = mapTiles == null
-                    ? $"{mapSourceName} (zoom 15): cache unavailable; coverage could not be checked"
+                    ? satelliteSource
+                        ? "Mapbox Satellite tiles (zoom 15): no offline cache. Use Save offline map with Mapbox Satellite enabled in Settings."
+                        : "Map tiles (zoom 15): cache unavailable; coverage could not be checked"
                     : $"{mapSourceName} (zoom 15): {missingMapTiles} missing, {corruptMapTiles} unreadable";
+                if (satelliteSource && (mapTiles == null || missingMapTiles > 0 || corruptMapTiles > 0))
+                    mapStatus += "\nUse Save offline map to download the missing Mapbox Satellite imagery.";
                 string message = mapStatus + "\n" +
                     $"Elevation tiles: {missingElevationTiles} missing, {corruptElevationTiles} unreadable\n" +
                     $"Terrain samples unavailable: {missingSamples}\n\n" +
@@ -404,14 +360,6 @@ namespace hajk.Fragments
                     .SetCancelable(false)
                     .SetNegativeButton("Cancel", (_, _) => CancelPreflight())
                     .SetPositiveButton("Continue", (_, _) => _ = LoadRouteAsync(view));
-                if (Preferences.Get("ThreeDMapSatellite", false))
-                {
-                    dialog.SetNeutralButton("Download missing satellite tiles", (_, _) =>
-                    {
-                        DiscardPreparedData();
-                        _ = RunPreflightAsync(view);
-                    });
-                }
                 dialog.Show();
             }
             catch (Exception ex)
@@ -422,9 +370,6 @@ namespace hajk.Fragments
             finally
             {
                 Volatile.Write(ref _preflightRunning, 0);
-                Android.Widget.Button? retryButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonRetrySatellite3d);
-                if (retryButton != null)
-                    retryButton.Enabled = Preferences.Get("ThreeDMapSatellite", false);
             }
         }
 
@@ -1421,7 +1366,7 @@ namespace hajk.Fragments
         {
             bool satelliteSource = Preferences.Get("ThreeDMapSatellite", false);
             string databaseName = satelliteSource
-                ? SatelliteTileCache.DatabaseFileName
+                ? SatelliteTileCache.MapboxDatabaseFileName
                 : TileCache.GetBrowseSourceName() + TileCache.MbTilesFileExtension;
             string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder, databaseName);
             if (!File.Exists(databasePath) || routeSegments.Count == 0)
@@ -1891,11 +1836,6 @@ namespace hajk.Fragments
             try
             {
                 var timer = Stopwatch.StartNew();
-                if (Preferences.Get("ThreeDMapSatellite", false))
-                {
-                    bool satelliteReady = await SatelliteTileCache.EnsureTilesAsync(routeSegments, DetailMapHighZoom);
-                    Serilog.Log.Information("Fragment_gpx_3d - Satellite zoom-16 cache preparation: {Ready}", satelliteReady);
-                }
                 ThreeDPreflightCachePayload? cachedPayload = await Task.Run(() =>
                     ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey));
                 HashSet<(int X, int Y)>? cachedSelection = !Preferences.Get("ThreeDMapSatellite", false) &&
