@@ -1528,6 +1528,9 @@ if(!gl){
 function initializeViewer(){
  const jsInitStart=performance.now();
  let yaw=-0.35,pitch=0.82,zoom=1,panX=0,panY=0;
+ // Zoom is an orthographic screen-scale change, not camera movement through the 3D world.
+ // This allows closer inspection without moving the viewpoint below the terrain surface.
+ const MIN_ZOOM=0.35,MAX_ZOOM=20;
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
  const worldSize=40075016.68557849;
  const gridWidth=data.gridWidth,gridHeight=data.gridHeight;
@@ -2180,7 +2183,7 @@ function initializeViewer(){
    pitch=Math.max(0.12,Math.min(1.48,pitch+(next.y-previous.y)*0.008));
   }else if(pointers.size>=2){
    const points=[...pointers.values()],distance=pointDistance(points[0],points[1]),center=midpoint(points[0],points[1]);
-   if(lastPinch>0)zoom=Math.max(0.35,Math.min(5,zoom*distance/lastPinch));
+   if(lastPinch>0)zoom=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,zoom*distance/lastPinch));
    if(lastCenter){
     panX+=(center.x-lastCenter.x)*canvas.width/canvas.clientWidth;
     panY+=(center.y-lastCenter.y)*canvas.height/canvas.clientHeight;
