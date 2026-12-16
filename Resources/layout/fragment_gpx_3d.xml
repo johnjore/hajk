@@ -10,25 +10,11 @@
         android:layout_height="match_parent" />
 
     <ProgressBar
-        android:id="@+id/gpx3dPreflightProgress"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:layout_marginStart="32dp"
-        android:layout_marginEnd="32dp"
-        android:max="100"
-        android:progress="0"
-        android:indeterminate="false"
-        android:elevation="10dp" />
-
-    <ProgressBar
         android:id="@+id/gpx3dProgress"
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:layout_gravity="center"
         android:indeterminate="true"
-        android:visibility="gone"
         android:elevation="10dp" />
 
     <Button
