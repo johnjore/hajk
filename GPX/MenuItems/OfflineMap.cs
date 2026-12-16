@@ -15,10 +15,18 @@ namespace hajk.GPX
 
             //OpenStreetMap does not allow bulk downloads
             string tileBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
-            if (tileBrowseSource.Equals("OpenStreetMap", StringComparison.OrdinalIgnoreCase))
+            bool satelliteOnly = SatelliteTileCache.IsSatelliteOnlyOfflineSource;
+            bool openStreetMapSelected = tileBrowseSource.Equals(TileCache.OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase);
+            if (openStreetMapSelected && !satelliteOnly)
             {
                 Log.Warning("Menus - Can't use OSM as a bulkdownload server");
                 ShowToast(Platform.AppContext.GetString(Resource.String.cannot_download_openstreetmap));
+                return;
+            }
+
+            if (satelliteOnly && !SatelliteTileCache.HasMapboxToken)
+            {
+                ShowToast(Platform.AppContext.GetString(Resource.String.mapbox_satellite_requires_token));
                 return;
             }
 

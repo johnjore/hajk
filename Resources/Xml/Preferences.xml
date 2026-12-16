@@ -47,6 +47,14 @@
 			app:useSimpleSummaryProvider="false" />
   </PreferenceCategory>
 
+  <PreferenceCategory android:title="@string/satellite_category">
+    <SwitchPreference
+        android:title="@string/mapbox_satellite_title"
+        android:summary="@string/mapbox_satellite_download_summary"
+        android:key="DownloadMapboxSatellite"
+        android:defaultValue="false" />
+  </PreferenceCategory>
+
   <PreferenceCategory android:title="@string/general_category">
 		<SwitchPreference
 			android:title="@string/TrackRecordings"

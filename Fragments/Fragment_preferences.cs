@@ -105,11 +105,12 @@ namespace hajk
         public const string ACTION_MAIN_ACTIVITY = "walkabout.action.MAIN_ACTIVITY";
 
         //Tile / MapSources
-        public const string TileBrowseSource = "OpenStreetMap";         //Default Tile Server
+        public const string TileBrowseSource = "OpenStreetMap";
+        public const string MapboxTokenPreferenceKey = "MapboxToken";         //Default Tile Server
 
         public static readonly List<MapSource> MapSources = [
             new MapSource("OpenStreetMap", @"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "", Resource.String.map_source_openstreetmap),
-            new MapSource("Mapbox", @"https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}?access_token=", "MapboxToken", Resource.String.map_source_mapbox),
+            new MapSource("Mapbox", @"https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}?access_token=", MapboxTokenPreferenceKey, Resource.String.map_source_mapbox),
             new MapSource("Thunderforest", @"https://tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=", "ThunderforestToken", Resource.String.map_source_thunderforest),
             new MapSource("Stadia Maps", @"https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}.png?api_key=" , "StadiaToken", Resource.String.map_source_stadia_maps),
             new MapSource("Custom", "CustomServerURL", "CustomToken", Resource.String.map_source_custom),

@@ -101,6 +101,7 @@ namespace hajk.Data
         public double[] XCoordinates { get; set; } = Array.Empty<double>();
         public double[] ZCoordinates { get; set; } = Array.Empty<double>();
         public float[] Heights { get; set; } = Array.Empty<float>();
+        public string MapTileSource { get; set; } = string.Empty;
         public List<int[]> MapTilesZoom15 { get; set; } = new();
         public List<int[]> MapTilesZoom16 { get; set; } = new();
         public List<int[]> MissingElevationTiles { get; set; } = new();

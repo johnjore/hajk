@@ -357,7 +357,9 @@ namespace hajk.Fragments
 
                 SetText("CustomToken", settings.CustomToken);
                 SetText("StadiaToken", settings.StadiaToken);
-                SetText("MapboxToken", settings.MapboxToken);
+                SetText(Fragment_Preferences.MapboxTokenPreferenceKey, settings.MapboxToken);
+                if (settings.DownloadMapboxSatellite.HasValue)
+                    Preferences.Set(SatelliteTileCache.DownloadPreferenceKey, settings.DownloadMapboxSatellite.Value);
                 SetText("ThunderforestToken", settings.ThunderforestToken);
 
                 Preferences.Set("mapScale", settings.MapScale);
