@@ -77,9 +77,57 @@ namespace hajk
                     string url = string.Format(CultureInfo.InvariantCulture,
                         "https://api.mapbox.com/v4/mapbox.satellite/{0}/{1}/{2}.jpg90?access_token={3}",
                         zoom, coordinate.X, coordinate.Y, Uri.EscapeDataString(token));
-                    byte[] bytes = await Http.GetByteArrayAsync(url);
-                    if (bytes.Length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[2] != 0xFF)
-                        throw new InvalidDataException("The satellite response was not a JPEG tile");
+                    byte[] bytes = Array.Empty<byte>();
+                    Exception? downloadFailure = null;
+                    for (int attempt = 1; attempt <= 3; attempt++)
+                    {
+                        try
+                        {
+                            using var response = await Http.GetAsync(url);
+                            if (!response.IsSuccessStatusCode)
+                            {
+                                string body = await response.Content.ReadAsStringAsync();
+                                if (body.Length > 300) body = body[..300];
+                                var requestFailure = new HttpRequestException(
+                                    $"Mapbox returned HTTP {(int)response.StatusCode} ({response.StatusCode}): {body}",
+                                    null, response.StatusCode);
+                                if ((int)response.StatusCode != 429 && (int)response.StatusCode < 500)
+                                    throw requestFailure;
+                                downloadFailure = requestFailure;
+                            }
+                            else
+                            {
+                                bytes = await response.Content.ReadAsByteArrayAsync();
+                                if (bytes.Length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[2] != 0xFF)
+                                    throw new InvalidDataException(
+                                        $"Mapbox returned {response.Content.Headers.ContentType} with {bytes.Length} bytes, not a JPEG tile");
+                                downloadFailure = null;
+                                break;
+                            }
+                        }
+                        catch (HttpRequestException ex) when (
+                            attempt < 3 && (ex.StatusCode == null || ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests ||
+                            (int)ex.StatusCode >= 500))
+                        {
+                            downloadFailure = ex;
+                        }
+                        catch (TaskCanceledException ex) when (attempt < 3)
+                        {
+                            downloadFailure = ex;
+                        }
+                        catch (IOException ex) when (attempt < 3)
+                        {
+                            downloadFailure = ex;
+                        }
+
+                        if (downloadFailure != null && attempt < 3)
+                            await Task.Delay(TimeSpan.FromSeconds(attempt * 2));
+                    }
+
+                    if (downloadFailure != null)
+                        throw downloadFailure;
+                    if (bytes.Length == 0)
+                        throw new InvalidDataException("Mapbox returned an empty satellite tile.");
 
                     var tile = existing ?? new MapTile
                     {
