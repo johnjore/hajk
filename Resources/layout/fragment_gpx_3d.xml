@@ -53,6 +53,17 @@
         android:elevation="8dp" />
 
     <Button
+        android:id="@+id/buttonRetrySatellite3d"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="68dp"
+        android:layout_marginEnd="12dp"
+        android:text="Download missing satellite tiles"
+        android:visibility="gone"
+        android:elevation="8dp" />
+
+    <Button
         android:id="@+id/buttonExitGpx3d"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
