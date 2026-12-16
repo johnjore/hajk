@@ -7,9 +7,10 @@ using System.Globalization;
 
 namespace hajk
 {
-    /// <summary>Experimental Mapbox satellite imagery cache used only by the 3D viewer.</summary>
+    /// <summary>Provider-isolated Mapbox satellite imagery cache for offline routes and the 3D viewer.</summary>
     internal static class SatelliteTileCache
     {
+        // Keep satellite providers in separate MBTiles files; rendered Mapbox styles use Mapbox.mbtiles.
         internal const string MapboxDatabaseFileName = "MapboxSatellite.mbtiles";
         internal const string DownloadPreferenceKey = "DownloadMapboxSatellite";
         private const int MinZoom = 15;
@@ -31,11 +32,14 @@ namespace hajk
 
             string token = Preferences.Get("MapboxToken", string.Empty);
             if (string.IsNullOrWhiteSpace(token))
+            {
+                Log.Warning("Mapbox satellite download requires the shared Mapbox token in Map Tile Sources settings");
                 return false;
+            }
 
             string folder = Fragment_Preferences.MapFolder;
             Directory.CreateDirectory(folder);
-            string databasePath = Path.Combine(folder, DatabaseFileName);
+            string databasePath = Path.Combine(folder, MapboxDatabaseFileName);
 
             using var database = new SQLiteConnection(databasePath,
                 SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex, true);
@@ -53,7 +57,7 @@ namespace hajk
                 new MbTilesMetadata { Name = "minzoom", Value = MinZoom.ToString(CultureInfo.InvariantCulture) },
                 new MbTilesMetadata { Name = "maxzoom", Value = MaxZoom.ToString(CultureInfo.InvariantCulture) },
                 new MbTilesMetadata { Name = "attribution", Value = "© Mapbox" },
-                new MbTilesMetadata { Name = "description", Value = "Experimental Mapbox satellite imagery cache" },
+                new MbTilesMetadata { Name = "description", Value = "Mapbox satellite imagery" },
                 new MbTilesMetadata { Name = "type", Value = "baselayer" },
                 new MbTilesMetadata { Name = "version", Value = "1" }
             })
