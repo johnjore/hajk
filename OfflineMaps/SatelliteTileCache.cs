@@ -162,7 +162,14 @@ namespace hajk
                 {
                     DownloadLimit.Release();
                     int completedCount = Interlocked.Increment(ref completed);
-                    progress?.Invoke(completedCount * 100 / coordinates.Count);
+                    try
+                    {
+                        progress?.Invoke(completedCount * 100 / coordinates.Count);
+                    }
+                    catch (Exception progressException)
+                    {
+                        Log.Debug(progressException, "Unable to report satellite tile download progress");
+                    }
                 }
             });
 
