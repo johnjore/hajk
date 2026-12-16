@@ -2,6 +2,7 @@ using hajk.Models;
 using Mapsui.Projections;
 using Serilog;
 using SQLite;
+using SharpGPX;
 using System.Globalization;
 
 namespace hajk
@@ -9,7 +10,7 @@ namespace hajk
     /// <summary>Experimental Mapbox satellite imagery cache used only by the 3D viewer.</summary>
     internal static class SatelliteTileCache
     {
-        internal const string DatabaseFileName = "MapboxSatellite.mbtiles";
+        internal const string MapboxDatabaseFileName = "MapboxSatellite.mbtiles";
         private const int MinZoom = 15;
         private const int MaxZoom = 16;
         private const int CacheMaxAgeDays = 30;
@@ -22,7 +23,7 @@ namespace hajk
 
         internal static async Task<bool> EnsureTilesAsync(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
-            int zoom, Action<int>? progress = null)
+            int zoom)
         {
             if (zoom < MinZoom || zoom > MaxZoom || routeSegments.Count == 0)
                 return false;
@@ -61,7 +62,6 @@ namespace hajk
             int cached = 0;
             int downloaded = 0;
             int failed = 0;
-            int completed = 0;
             var tasks = coordinates.Select(async coordinate =>
             {
                 await DownloadLimit.WaitAsync();
@@ -167,15 +167,6 @@ namespace hajk
                 finally
                 {
                     DownloadLimit.Release();
-                    int completedCount = Interlocked.Increment(ref completed);
-                    try
-                    {
-                        progress?.Invoke(completedCount * 100 / coordinates.Count);
-                    }
-                    catch (Exception progressException)
-                    {
-                        Log.Debug(progressException, "Unable to report satellite tile download progress");
-                    }
                 }
             });
 
@@ -186,6 +177,47 @@ namespace hajk
             return failed == 0;
         }
 
+
+        /// <summary>
+        /// Downloads Mapbox satellite imagery for the 3D corridor of a saved route or track.
+        /// Mapbox imagery is stored only in MapboxSatellite.mbtiles, never in a rendered-style
+        /// provider's MBTiles database.
+        /// </summary>
+        internal static async Task<bool> EnsureRouteTilesAsync(GpxClass gpx)
+        {
+            var segments = new List<List<(double Latitude, double Longitude, double? Elevation)>>();
+
+            foreach (var route in gpx.Routes)
+            {
+                var points = route.rtept.Select(point =>
+                    (Latitude: (double)point.lat, Longitude: (double)point.lon,
+                     Elevation: point.eleSpecified ? (double?)point.ele : null)).ToList();
+                if (points.Count >= 2)
+                    segments.Add(points);
+            }
+
+            foreach (var track in gpx.Tracks)
+            {
+                foreach (var trackSegment in track.trkseg)
+                {
+                    var points = trackSegment.trkpt.Select(point =>
+                        (Latitude: (double)point.lat, Longitude: (double)point.lon,
+                         Elevation: point.eleSpecified ? (double?)point.ele : null)).ToList();
+                    if (points.Count >= 2)
+                        segments.Add(points);
+                }
+            }
+
+            if (segments.Count == 0)
+            {
+                Log.Warning("Mapbox satellite download skipped: route or track has no segments with at least two points");
+                return false;
+            }
+
+            bool zoom15Complete = await EnsureTilesAsync(segments, 15);
+            bool zoom16Complete = await EnsureTilesAsync(segments, 16);
+            return zoom15Complete && zoom16Complete;
+        }
 
         /// <summary>
         /// Returns the exact XYZ tile coordinates used by the 3D renderer's GPX corridor.
