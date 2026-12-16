@@ -18,11 +18,12 @@ namespace hajk
         private static readonly SemaphoreSlim DownloadLimit = new(6);
 
         internal static bool IsValidJpeg(byte[]? data) =>
-            data is { Length: >= 3 } && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF;
+            data is { Length: >= 4 } && data[0] == 0xFF && data[1] == 0xD8 &&
+            data[2] == 0xFF && data[^2] == 0xFF && data[^1] == 0xD9;
 
         internal static async Task<bool> EnsureTilesAsync(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
-            int zoom)
+            int zoom, Action<int>? progress = null)
         {
             if (zoom < MinZoom || zoom > MaxZoom || routeSegments.Count == 0)
                 return false;
@@ -61,6 +62,7 @@ namespace hajk
             int cached = 0;
             int downloaded = 0;
             int failed = 0;
+            int completed = 0;
             var tasks = coordinates.Select(async coordinate =>
             {
                 await DownloadLimit.WaitAsync();
@@ -159,6 +161,8 @@ namespace hajk
                 finally
                 {
                     DownloadLimit.Release();
+                    int completedCount = Interlocked.Increment(ref completed);
+                    progress?.Invoke(completedCount * 100 / coordinates.Count);
                 }
             });
 
