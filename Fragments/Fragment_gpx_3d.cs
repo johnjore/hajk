@@ -75,6 +75,7 @@ namespace hajk.Fragments
         }
 
         private Prepared3DData? _prepared;
+        private int _preflightRunning;
 
         public static Fragment_gpx_3d Create(int routeId)
         {
@@ -99,6 +100,29 @@ namespace hajk.Fragments
                 _webView.SetBackgroundColor(Android.Graphics.Color.Rgb(225, 235, 242));
             }
             view.FindViewById<Android.Widget.Button>(Resource.Id.buttonExitGpx3d)!.Click += (_, _) => ParentFragmentManager?.PopBackStack();
+            Android.Widget.Button? satelliteButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonToggleSatellite3d);
+                        void UpdateSatelliteButton()
+            {
+                bool satelliteEnabled = Preferences.Get("ThreeDMapSatellite", false);
+                if (satelliteButton != null)
+                    satelliteButton.Text = satelliteEnabled ? "Switch to OpenStreetMap" : "Use Mapbox Satellite";
+                Android.Widget.TextView? attribution = view.FindViewById<Android.Widget.TextView>(Resource.Id.textSatelliteAttribution3d);
+                if (attribution != null)
+                    attribution.Visibility = satelliteEnabled ? ViewStates.Visible : ViewStates.Gone;
+            }
+            UpdateSatelliteButton();
+            if (satelliteButton != null)
+            {
+                satelliteButton.Click += (_, _) =>
+                {
+                    if (Volatile.Read(ref _preflightRunning) != 0) return;
+                    bool enableSatellite = !Preferences.Get("ThreeDMapSatellite", false);
+                    Preferences.Set("ThreeDMapSatellite", enableSatellite);
+                    DiscardPreparedData();
+                    UpdateSatelliteButton();
+                    _ = RunPreflightAsync(view);
+                };
+            }
             _ = RunPreflightAsync(view);
             return view;
         }
@@ -128,6 +152,9 @@ namespace hajk.Fragments
 
         private async Task RunPreflightAsync(Android.Views.View view)
         {
+            if (Interlocked.Exchange(ref _preflightRunning, 1) != 0) return;
+            Android.Widget.ProgressBar? preflightProgress = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dPreflightProgress);
+            if (preflightProgress != null) preflightProgress.Visibility = ViewStates.Visible;
             SetPreflightProgress(view, 0);
             var preflightTimer = Stopwatch.StartNew();
             try
@@ -176,7 +203,11 @@ namespace hajk.Fragments
                     xCoordinates = cached.XCoordinates;
                     zCoordinates = cached.ZCoordinates;
                     heights = cached.Heights;
-                    cachedMapSelection = cached.MapTilesZoom15.Count > 0
+                    // The pre-flight cache stores map tile coordinates without a provider
+                    // identity. Never reuse an OSM selection for satellite imagery (or vice
+                    // versa); calculate the corridor against the currently selected source.
+                    cachedMapSelection = !Preferences.Get("ThreeDMapSatellite", false) &&
+                        cached.MapTilesZoom15.Count > 0
                         ? cached.MapTilesZoom15.Select(tile => (X: tile[0], Y: tile[1])).ToHashSet()
                         : null;
                     RestoreElevationDiagnostics(cached, heights, elevationDiagnostics);
@@ -308,28 +339,49 @@ namespace hajk.Fragments
                     return;
                 }
 
+                bool satelliteSource = Preferences.Get("ThreeDMapSatellite", false);
+                string mapSourceName = satelliteSource ? "Mapbox Satellite tiles" : "Map tiles";
                 string mapStatus = mapTiles == null
-                    ? "Map tiles (zoom 15): cache unavailable; coverage could not be checked"
-                    : $"Map tiles (zoom 15): {missingMapTiles} missing, {corruptMapTiles} unreadable";
+                    ? satelliteSource
+                        ? "Mapbox Satellite tiles (zoom 15): no offline cache. Use Save offline map with Mapbox Satellite enabled in Settings."
+                        : "Map tiles (zoom 15): cache unavailable; coverage could not be checked"
+                    : $"{mapSourceName} (zoom 15): {missingMapTiles} missing, {corruptMapTiles} unreadable";
+                if (satelliteSource && (mapTiles == null || missingMapTiles > 0 || corruptMapTiles > 0))
+                    mapStatus += "\nUse Save offline map to download the missing Mapbox Satellite imagery.";
                 string message = mapStatus + "\n" +
                     $"Elevation tiles: {missingElevationTiles} missing, {corruptElevationTiles} unreadable\n" +
                     $"Terrain samples unavailable: {missingSamples}\n\n" +
                     "Continue with incomplete map or elevation coverage?";
                 if (!IsAdded || Context == null) return;
                 HidePreflightProgress(view);
-                new AndroidX.AppCompat.App.AlertDialog.Builder(Context)
+                var dialog = new AndroidX.AppCompat.App.AlertDialog.Builder(Context)
                     .SetTitle("3D pre-flight check")
                     .SetMessage(message)
                     .SetCancelable(false)
                     .SetNegativeButton("Cancel", (_, _) => CancelPreflight())
-                    .SetPositiveButton("Continue", (_, _) => _ = LoadRouteAsync(view))
-                    .Show();
+                    .SetPositiveButton("Continue", (_, _) => _ = LoadRouteAsync(view));
+                dialog.Show();
             }
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "3D pre-flight validation failed");
                 ShowError(view, "Unable to validate the offline map and elevation tiles");
             }
+            finally
+            {
+                Volatile.Write(ref _preflightRunning, 0);
+            }
+        }
+
+        private void DiscardPreparedData()
+        {
+            Prepared3DData? prepared = _prepared;
+            _prepared = null;
+            if (prepared == null) return;
+
+            foreach (GeoTiff? tile in prepared.ElevationFiles.Values)
+                tile?.Dispose();
+            prepared.CorridorMapTiles?.Images.Release();
         }
 
         private static ParsedGpxData FromCache(ThreeDPreflightCachePayload payload)
@@ -1312,8 +1364,11 @@ namespace hajk.Fragments
             IReadOnlyCollection<(int X, int Y)>? cachedSelection = null,
             Action<HashSet<(int X, int Y)>?>? selectionCaptured = null)
         {
-            string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder,
-                TileCache.GetBrowseSourceName() + TileCache.MbTilesFileExtension);
+            bool satelliteSource = Preferences.Get("ThreeDMapSatellite", false);
+            string databaseName = satelliteSource
+                ? SatelliteTileCache.MapboxDatabaseFileName
+                : TileCache.GetBrowseSourceName() + TileCache.MbTilesFileExtension;
+            string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder, databaseName);
             if (!File.Exists(databasePath) || routeSegments.Count == 0)
             {
                 return null;
@@ -1341,11 +1396,16 @@ namespace hajk.Fragments
                     int tileCount = 1 << level.Zoom;
                     double tileSize = worldSize / tileCount;
                     double halfWorld = worldSize / 2;
-                    var selectedTiles = cachedSelection != null
-                        ? new HashSet<(int X, int Y)>(cachedSelection)
-                        : new HashSet<(int X, int Y)>();
+                    // Satellite downloads and renderer lookups must use the same exact
+                    // corridor coordinates. Do not use the provider-agnostic pre-flight
+                    // coordinate cache for satellite imagery.
+                    var selectedTiles = satelliteSource
+                        ? SatelliteTileCache.GetCorridorTileCoordinates(routeSegments, level.Zoom, level.RadiusMeters)
+                        : cachedSelection != null
+                            ? new HashSet<(int X, int Y)>(cachedSelection)
+                            : new HashSet<(int X, int Y)>();
 
-                    if (cachedSelection == null)
+                    if (!satelliteSource && cachedSelection == null)
                     foreach (var segment in routeSegments)
                     {
                         for (int i = 1; i < segment.Count; i++)
@@ -1421,15 +1481,28 @@ namespace hajk.Fragments
                         .ToDictionary(group => group.Key, group => group.First());
                     foreach (var coordinate in selectedTiles)
                     {
-                        if (!rowsByCoordinate.TryGetValue(coordinate, out MapTile? tile) ||
-                            tile.TileData is not { Length: > 0 })
+                        if (!rowsByCoordinate.TryGetValue(coordinate, out MapTile? tile))
                         {
                             missingTileCount++;
                             if (level.Zoom == DetailMapZoom) missingZoom15++; else missingZoom16++;
                             continue;
                         }
 
-                        availableTiles.Add((level.Zoom, tile.TileColumn, tileCount - tile.TileRow - 1, tile.TileData));
+                        byte[]? tileData = tile.TileData;
+                        if (tileData is not { Length: > 0 })
+                        {
+                            missingTileCount++;
+                            if (level.Zoom == DetailMapZoom) missingZoom15++; else missingZoom16++;
+                            continue;
+                        }
+                        if (satelliteSource && !SatelliteTileCache.IsValidJpeg(tileData))
+                        {
+                            corruptTileCount++;
+                            if (level.Zoom == DetailMapZoom) corruptZoom15++; else corruptZoom16++;
+                            continue;
+                        }
+
+                        availableTiles.Add((level.Zoom, tile.TileColumn, tileCount - tile.TileRow - 1, tileData));
                     }
                     int levelTileCount = availableTiles.Count(tile => tile.Zoom == level.Zoom);
 
@@ -1738,7 +1811,7 @@ namespace hajk.Fragments
                         Volatile.Read(ref _tileImages)?.TryGetImage(tileIndex, out byte[]? image) == true &&
                         image != null)
                     {
-                        return new WebResourceResponse("image/png", null, new MemoryStream(image, writable: false));
+                        return new WebResourceResponse("image/jpeg", null, new MemoryStream(image, writable: false));
                     }
 
                     return new WebResourceResponse("text/plain", "utf-8", new MemoryStream(Array.Empty<byte>()));
@@ -1765,7 +1838,8 @@ namespace hajk.Fragments
                 var timer = Stopwatch.StartNew();
                 ThreeDPreflightCachePayload? cachedPayload = await Task.Run(() =>
                     ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey));
-                HashSet<(int X, int Y)>? cachedSelection = cachedPayload != null && cachedPayload.MapTilesZoom16.Count > 0
+                HashSet<(int X, int Y)>? cachedSelection = !Preferences.Get("ThreeDMapSatellite", false) &&
+                    cachedPayload != null && cachedPayload.MapTilesZoom16.Count > 0
                     ? cachedPayload.MapTilesZoom16.Select(tile => (X: tile[0], Y: tile[1])).ToHashSet()
                     : null;
                 HashSet<(int X, int Y)>? selectedTiles = null;

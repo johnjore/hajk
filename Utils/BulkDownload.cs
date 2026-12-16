@@ -83,11 +83,17 @@ namespace hajk.Utilities
         {
             try
             {
-                //Tells the user, once, why nothing is downloaded when the selected map source can't be used for downloading
-                if (await TileCache.GetBulkDownloadUrlTemplateAsync() == null)
-                {
+                // Route and track updates can still download Mapbox satellite imagery
+                // when the selected rendered map source is OpenStreetMap.
+                bool satelliteEnabled = Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false);
+                if (!satelliteEnabled && await TileCache.GetBulkDownloadUrlTemplateAsync() == null)
                     return;
-                }
+
+                // POIs have no route corridor for satellite imagery. Do not attempt an
+                // unsupported OpenStreetMap bulk download for them.
+                if (satelliteEnabled &&
+                    TileCache.GetBrowseSourceName().Equals(TileCache.OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
+                    pois = false;
 
                 int succeeded = 0;
                 int failed = 0;
