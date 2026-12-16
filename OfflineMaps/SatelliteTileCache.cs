@@ -58,7 +58,7 @@ namespace hajk
             })
                 database.InsertOrReplace(metadata);
 
-            var coordinates = GetCorridorBounds(routeSegments, zoom);
+            var coordinates = GetCorridorTileCoordinates(routeSegments, zoom, 3000);
             int cached = 0;
             int downloaded = 0;
             int failed = 0;
@@ -180,47 +180,139 @@ namespace hajk
             return failed == 0;
         }
 
-        private static HashSet<(int X, int Y)> GetCorridorBounds(
+
+        /// <summary>
+        /// Returns the exact XYZ tile coordinates used by the 3D renderer's GPX corridor.
+        /// The downloader and renderer must share this calculation so every requested tile
+        /// is addressable by the same zoom/X/Y key in the MBTiles cache.
+        /// </summary>
+        internal static HashSet<(int X, int Y)> GetCorridorTileCoordinates(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> segments,
-            int zoom)
+            int zoom, double radiusMeters)
         {
-            double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
-            double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
-            double maxAbsLatitude = 0;
+            var result = new HashSet<(int X, int Y)>();
+            if (zoom < MinZoom || zoom > MaxZoom || segments.Count == 0 || radiusMeters < 0)
+                return result;
+
+            const double worldSize = 40075016.68557849;
+            int tileCount = 1 << zoom;
+            double tileSize = worldSize / tileCount;
+            double halfWorld = worldSize / 2;
+
             foreach (var segment in segments)
             {
-                foreach (var point in segment)
+                for (int i = 1; i < segment.Count; i++)
                 {
-                    var projected = SphericalMercator.FromLonLat(point.Longitude, point.Latitude);
-                    minX = Math.Min(minX, projected.x);
-                    minY = Math.Min(minY, projected.y);
-                    maxX = Math.Max(maxX, projected.x);
-                    maxY = Math.Max(maxY, projected.y);
-                    maxAbsLatitude = Math.Max(maxAbsLatitude, Math.Abs(point.Latitude));
+                    var start = segment[i - 1];
+                    var end = segment[i];
+                    var (startX, startY) = SphericalMercator.FromLonLat(start.Longitude, start.Latitude);
+                    var (endX, endY) = SphericalMercator.FromLonLat(end.Longitude, end.Latitude);
+
+                    double maximumLatitude = Math.Max(Math.Abs(start.Latitude), Math.Abs(end.Latitude));
+                    double cosine = Math.Cos(maximumLatitude * Math.PI / 180);
+                    if (!double.IsFinite(cosine) || cosine <= 0) continue;
+                    double projectedRadius = radiusMeters / cosine;
+
+                    int minTileX = Math.Clamp((int)Math.Floor((Math.Min(startX, endX) - projectedRadius + halfWorld) / tileSize), 0, tileCount - 1);
+                    int maxTileX = Math.Clamp((int)Math.Floor((Math.Max(startX, endX) + projectedRadius + halfWorld) / tileSize), 0, tileCount - 1);
+                    int minTileY = Math.Clamp((int)Math.Floor((halfWorld - Math.Max(startY, endY) - projectedRadius) / tileSize), 0, tileCount - 1);
+                    int maxTileY = Math.Clamp((int)Math.Floor((halfWorld - Math.Min(startY, endY) + projectedRadius) / tileSize), 0, tileCount - 1);
+
+                    for (int tileY = minTileY; tileY <= maxTileY; tileY++)
+                    {
+                        double tileMaxY = halfWorld - tileY * tileSize;
+                        double tileMinY = tileMaxY - tileSize;
+                        for (int tileX = minTileX; tileX <= maxTileX; tileX++)
+                        {
+                            double tileMinX = tileX * tileSize - halfWorld;
+                            double tileMaxX = tileMinX + tileSize;
+                            if (SegmentWithinDistanceOfRectangle(
+                                startX, startY, endX, endY,
+                                tileMinX, tileMinY, tileMaxX, tileMaxY,
+                                projectedRadius))
+                            {
+                                result.Add((tileX, tileY));
+                            }
+                        }
+                    }
                 }
             }
 
-            var result = new HashSet<(int X, int Y)>();
-            if (!double.IsFinite(minX) || !double.IsFinite(minY))
-                return result;
-
-            double cosine = Math.Max(0.08, Math.Cos(Math.Min(maxAbsLatitude, 85) * Math.PI / 180));
-            double padding = 3000 / cosine;
-            minX -= padding; maxX += padding;
-            minY -= padding; maxY += padding;
-
-            int tileCount = 1 << zoom;
-            double halfWorld = WorldSize / 2;
-            int minTileX = Math.Clamp((int)Math.Floor((minX + halfWorld) / WorldSize * tileCount), 0, tileCount - 1);
-            int maxTileX = Math.Clamp((int)Math.Floor((maxX + halfWorld) / WorldSize * tileCount), 0, tileCount - 1);
-            int minTileY = Math.Clamp((int)Math.Floor((halfWorld - maxY) / WorldSize * tileCount), 0, tileCount - 1);
-            int maxTileY = Math.Clamp((int)Math.Floor((halfWorld - minY) / WorldSize * tileCount), 0, tileCount - 1);
-
-            for (int y = minTileY; y <= maxTileY; y++)
-                for (int x = minTileX; x <= maxTileX; x++)
-                    result.Add((x, y));
-
             return result;
         }
+
+        private static bool SegmentWithinDistanceOfRectangle(
+            double x0, double y0, double x1, double y1,
+            double minX, double minY, double maxX, double maxY,
+            double radius)
+        {
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            double tMin = 0;
+            double tMax = 1;
+
+            bool Clip(double p, double q)
+            {
+                if (Math.Abs(p) < 1e-12) return q >= 0;
+                double ratio = q / p;
+                if (p < 0)
+                {
+                    if (ratio > tMax) return false;
+                    if (ratio > tMin) tMin = ratio;
+                }
+                else
+                {
+                    if (ratio < tMin) return false;
+                    if (ratio < tMax) tMax = ratio;
+                }
+
+                return true;
+            }
+
+            if (Clip(-dx, x0 - minX) &&
+                Clip(dx, maxX - x0) &&
+                Clip(-dy, y0 - minY) &&
+                Clip(dy, maxY - y0))
+            {
+                return true;
+            }
+
+            double radiusSquared = radius * radius;
+            if (PointRectangleDistanceSquared(x0, y0, minX, minY, maxX, maxY) <= radiusSquared ||
+                PointRectangleDistanceSquared(x1, y1, minX, minY, maxX, maxY) <= radiusSquared)
+            {
+                return true;
+            }
+
+            return PointSegmentDistanceSquared(minX, minY, x0, y0, x1, y1) <= radiusSquared ||
+                   PointSegmentDistanceSquared(minX, maxY, x0, y0, x1, y1) <= radiusSquared ||
+                   PointSegmentDistanceSquared(maxX, minY, x0, y0, x1, y1) <= radiusSquared ||
+                   PointSegmentDistanceSquared(maxX, maxY, x0, y0, x1, y1) <= radiusSquared;
+        }
+
+        private static double PointRectangleDistanceSquared(
+            double x, double y, double minX, double minY, double maxX, double maxY)
+        {
+            double dx = x < minX ? minX - x : x > maxX ? x - maxX : 0;
+            double dy = y < minY ? minY - y : y > maxY ? y - maxY : 0;
+            return dx * dx + dy * dy;
+        }
+
+        private static double PointSegmentDistanceSquared(
+            double x, double y, double x0, double y0, double x1, double y1)
+        {
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            double lengthSquared = dx * dx + dy * dy;
+            double t = lengthSquared > 0
+                ? Math.Clamp(((x - x0) * dx + (y - y0) * dy) / lengthSquared, 0, 1)
+                : 0;
+            double nearestX = x0 + t * dx;
+            double nearestY = y0 + t * dy;
+            double offsetX = x - nearestX;
+            double offsetY = y - nearestY;
+            return offsetX * offsetX + offsetY * offsetY;
+        }
+
     }
 }
