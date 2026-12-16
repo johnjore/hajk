@@ -68,6 +68,7 @@ namespace hajk
                 Utilities.BatteryOptimization.RequestIgnoreBatteryOptimizations(this);
 
                 await RunStartupTasksAsync();
+
             }
             catch (Exception ex)
             {
