@@ -76,6 +76,7 @@ namespace hajk.Fragments
         }
 
         private Prepared3DData? _prepared;
+        private int _preflightRunning;
 
         public static Fragment_gpx_3d Create(int routeId)
         {
@@ -101,12 +102,18 @@ namespace hajk.Fragments
             }
             view.FindViewById<Android.Widget.Button>(Resource.Id.buttonExitGpx3d)!.Click += (_, _) => ParentFragmentManager?.PopBackStack();
             Android.Widget.Button? satelliteButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonToggleSatellite3d);
+            Android.Widget.Button? retrySatelliteButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonRetrySatellite3d);
             void UpdateSatelliteButton()
             {
                 bool satelliteEnabled = Preferences.Get("ThreeDMapSatellite", false);
                 bool satelliteCacheExists = File.Exists(System.IO.Path.Combine(Fragment_Preferences.MapFolder, SatelliteTileCache.DatabaseFileName));
                 if (satelliteButton != null)
                     satelliteButton.Text = satelliteEnabled ? "Switch to OpenStreetMap" : (satelliteCacheExists ? "Use Mapbox Satellite" : "Download Mapbox Satellite");
+                if (retrySatelliteButton != null)
+                {
+                    retrySatelliteButton.Visibility = satelliteEnabled ? ViewStates.Visible : ViewStates.Gone;
+                    retrySatelliteButton.Enabled = Volatile.Read(ref _preflightRunning) == 0;
+                }
                 Android.Widget.TextView? attribution = view.FindViewById<Android.Widget.TextView>(Resource.Id.textSatelliteAttribution3d);
                 if (attribution != null)
                     attribution.Visibility = satelliteEnabled ? ViewStates.Visible : ViewStates.Gone;
@@ -116,6 +123,7 @@ namespace hajk.Fragments
             {
                 satelliteButton.Click += (_, _) =>
                 {
+                    if (Volatile.Read(ref _preflightRunning) != 0) return;
                     bool enableSatellite = !Preferences.Get("ThreeDMapSatellite", false);
                     if (enableSatellite && string.IsNullOrWhiteSpace(Preferences.Get("MapboxToken", string.Empty)))
                     {
@@ -131,8 +139,23 @@ namespace hajk.Fragments
                         editor.Apply();
                     }
 
-                    _prepared = null;
+                    DiscardPreparedData();
                     UpdateSatelliteButton();
+                    _ = RunPreflightAsync(view);
+                };
+            }
+            if (retrySatelliteButton != null)
+            {
+                retrySatelliteButton.Click += (_, _) =>
+                {
+                    if (Volatile.Read(ref _preflightRunning) != 0 || !Preferences.Get("ThreeDMapSatellite", false)) return;
+                    if (string.IsNullOrWhiteSpace(Preferences.Get("MapboxToken", string.Empty)))
+                    {
+                        Toast.MakeText(view.Context, "Set a Mapbox token in Settings first", ToastLength.Long)?.Show();
+                        return;
+                    }
+
+                    DiscardPreparedData();
                     _ = RunPreflightAsync(view);
                 };
             }
@@ -165,6 +188,7 @@ namespace hajk.Fragments
 
         private async Task RunPreflightAsync(Android.Views.View view)
         {
+            if (Interlocked.Exchange(ref _preflightRunning, 1) != 0) return;
             SetPreflightProgress(view, 0);
             var preflightTimer = Stopwatch.StartNew();
             try
@@ -374,14 +398,9 @@ namespace hajk.Fragments
                     .SetPositiveButton("Continue", (_, _) => _ = LoadRouteAsync(view));
                 if (Preferences.Get("ThreeDMapSatellite", false))
                 {
-                    dialog.SetNeutralButton("Retry satellite download", (_, _) =>
+                    dialog.SetNeutralButton("Download missing satellite tiles", (_, _) =>
                     {
-                        if (_prepared != null)
-                        {
-                            foreach (GeoTiff? tile in _prepared.ElevationFiles.Values) tile?.Dispose();
-                            _prepared.CorridorMapTiles?.Images.Release();
-                            _prepared = null;
-                        }
+                        DiscardPreparedData();
                         _ = RunPreflightAsync(view);
                     });
                 }
@@ -392,6 +411,24 @@ namespace hajk.Fragments
                 Serilog.Log.Error(ex, "3D pre-flight validation failed");
                 ShowError(view, "Unable to validate the offline map and elevation tiles");
             }
+            finally
+            {
+                Volatile.Write(ref _preflightRunning, 0);
+                Android.Widget.Button? retryButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonRetrySatellite3d);
+                if (retryButton != null)
+                    retryButton.Enabled = Preferences.Get("ThreeDMapSatellite", false);
+            }
+        }
+
+        private void DiscardPreparedData()
+        {
+            Prepared3DData? prepared = _prepared;
+            _prepared = null;
+            if (prepared == null) return;
+
+            foreach (GeoTiff? tile in prepared.ElevationFiles.Values)
+                tile?.Dispose();
+            prepared.CorridorMapTiles?.Images.Release();
         }
 
         private static ParsedGpxData FromCache(ThreeDPreflightCachePayload payload)
@@ -1374,7 +1411,8 @@ namespace hajk.Fragments
             IReadOnlyCollection<(int X, int Y)>? cachedSelection = null,
             Action<HashSet<(int X, int Y)>?>? selectionCaptured = null)
         {
-            string databaseName = Preferences.Get("ThreeDMapSatellite", false)
+            bool satelliteSource = Preferences.Get("ThreeDMapSatellite", false);
+            string databaseName = satelliteSource
                 ? SatelliteTileCache.DatabaseFileName
                 : TileCache.GetBrowseSourceName() + TileCache.MbTilesFileExtension;
             string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder, databaseName);
@@ -1485,15 +1523,28 @@ namespace hajk.Fragments
                         .ToDictionary(group => group.Key, group => group.First());
                     foreach (var coordinate in selectedTiles)
                     {
-                        if (!rowsByCoordinate.TryGetValue(coordinate, out MapTile? tile) ||
-                            tile.TileData is not { Length: > 0 })
+                        if (!rowsByCoordinate.TryGetValue(coordinate, out MapTile? tile))
                         {
                             missingTileCount++;
                             if (level.Zoom == DetailMapZoom) missingZoom15++; else missingZoom16++;
                             continue;
                         }
 
-                        availableTiles.Add((level.Zoom, tile.TileColumn, tileCount - tile.TileRow - 1, tile.TileData));
+                        byte[]? tileData = tile.TileData;
+                        if (tileData is not { Length: > 0 })
+                        {
+                            missingTileCount++;
+                            if (level.Zoom == DetailMapZoom) missingZoom15++; else missingZoom16++;
+                            continue;
+                        }
+                        if (satelliteSource && !SatelliteTileCache.IsValidJpeg(tileData))
+                        {
+                            corruptTileCount++;
+                            if (level.Zoom == DetailMapZoom) corruptZoom15++; else corruptZoom16++;
+                            continue;
+                        }
+
+                        availableTiles.Add((level.Zoom, tile.TileColumn, tileCount - tile.TileRow - 1, tileData));
                     }
                     int levelTileCount = availableTiles.Count(tile => tile.Zoom == level.Zoom);
 
