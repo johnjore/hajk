@@ -563,6 +563,8 @@ namespace hajk.Fragments
                     var pois = Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b)
                         ? await POIDatabase.GetAllPOIsAsync()
                         : new List<GPXDataPOI>();
+                    var poiIcons = new List<string>();
+                    var poiIconIndices = new Dictionary<string, int>(StringComparer.Ordinal);
                     var poiPoints = await Task.Run(() =>
                     {
                         var result = new List<object>();
@@ -570,16 +572,52 @@ namespace hajk.Fragments
                         {
                             var (poiX, poiY) = SphericalMercator.FromLonLat((double)poi.Lon, (double)poi.Lat);
                             if (poiX < minX || poiX > maxX || poiY < minY || poiY > maxY) continue;
-                            double? poiElevation = TrySampleTerrainMeshElevation(poiX, poiY, xCoordinates, zCoordinates, heights, out double sampledPoiElevation)
-                                ? sampledPoiElevation : null;
-                            if (poiElevation.HasValue)
+
+                            string iconName = POISymbols.GetIcon(poi.Symbol);
+                            if (!poiIconIndices.TryGetValue(iconName, out int iconIndex))
+                            {
+                                using Stream? iconStream = typeof(Fragment_gpx_3d).Assembly.GetManifestResourceStream(iconName);
+                                if (iconStream == null)
+                                {
+                                    Serilog.Log.Warning("3D POI icon resource '{Icon}' was not found; using the default icon", iconName);
+                                    iconName = POISymbols.DefaultIcon;
+                                    if (!poiIconIndices.TryGetValue(iconName, out iconIndex))
+                                    {
+                                        using Stream? defaultStream = typeof(Fragment_gpx_3d).Assembly.GetManifestResourceStream(iconName);
+                                        if (defaultStream == null) continue;
+                                        using var defaultMemory = new MemoryStream();
+                                        defaultStream.CopyTo(defaultMemory);
+                                        iconIndex = poiIcons.Count;
+                                        poiIcons.Add("data:image/png;base64," + Convert.ToBase64String(defaultMemory.ToArray()));
+                                        poiIconIndices[iconName] = iconIndex;
+                                    }
+                                }
+                                else
+                                {
+                                    using var iconMemory = new MemoryStream();
+                                    iconStream.CopyTo(iconMemory);
+                                    iconIndex = poiIcons.Count;
+                                    poiIcons.Add("data:image/png;base64," + Convert.ToBase64String(iconMemory.ToArray()));
+                                    poiIconIndices[iconName] = iconIndex;
+                                }
+                            }
+
+                            // Use the terrain mesh when its surrounding samples are valid.
+                            // If the mesh cell is incomplete, read the local DEM directly so a
+                            // POI does not disappear merely because a neighbouring sample is missing.
+                            double? poiElevation = TrySampleTerrainMeshElevation(
+                                poiX, poiY, xCoordinates, zCoordinates, heights, out double sampledPoiElevation)
+                                ? sampledPoiElevation
+                                : ReadLocalElevationProjected(poiY, poiX, elevationFiles, elevationDiagnostics);
+                            if (poiElevation.HasValue && double.IsFinite(poiElevation.Value))
                             {
                                 result.Add(new
                                 {
                                     x = poiX - (minX + maxX) / 2,
                                     z = poiY - (minY + maxY) / 2,
                                     h = poiElevation.Value,
-                                    name = poi.Name ?? string.Empty
+                                    name = poi.Name ?? string.Empty,
+                                    iconIndex
                                 });
                             }
                         }
@@ -611,6 +649,7 @@ namespace hajk.Fragments
                         routeSegments = renderedRouteSegments,
                         routePointCount = renderedRoutePoints,
                         pois = poiPoints,
+                        poiIcons,
                         detailMap = corridorMapTiles?.Data,
                         viewExtent = Math.Max(
                             routeMaxX - routeMinX + 2 * padding,
@@ -1857,12 +1896,17 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 @keyframes spin{to{transform:rotate(360deg)}}
 #fatal{display:none;position:fixed;inset:16px;align-items:center;justify-content:center;text-align:center;padding:18px;background:#fff;color:#263238;border:1px solid #90a4ae;border-radius:8px;z-index:10}
 #fatal.visible{display:flex}
+#colour-mode{position:fixed;top:12px;right:12px;z-index:4;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
+#colour-mode button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
+#colour-mode button.active{background:#263238;color:#fff}
+#colour-mode button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
 </style>
 </head>
 <body>
 <canvas id="scene"></canvas>
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
+<div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
@@ -1884,6 +1928,17 @@ function initializeViewer(){
  // This allows closer inspection without moving the viewpoint below the terrain surface.
  const MIN_ZOOM=0.35,MAX_ZOOM=20;
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
+ let routeColorMode='gradient';
+ const colourModeButtons=document.querySelectorAll('#colour-mode button');
+ colourModeButtons.forEach(button=>button.addEventListener('click',()=>{
+  routeColorMode=button.dataset.mode;
+  colourModeButtons.forEach(item=>{
+   const active=item.dataset.mode===routeColorMode;
+   item.classList.toggle('active',active);
+   item.setAttribute('aria-pressed',String(active));
+  });
+  scheduleDraw();
+ }));
  const worldSize=40075016.68557849;
  const gridWidth=data.gridWidth,gridHeight=data.gridHeight;
  const routeColorMap={
@@ -1955,8 +2010,8 @@ function initializeViewer(){
   cameraUniforms.concat(['uDetailMap'])
  );
  const routeProgram=createProgram(
-  'attribute vec3 aPosition;attribute vec3 aPrevious;attribute vec3 aNext;attribute float aSide;'+
-  commonUniformDeclarations+'uniform float uLineWidthPx;'+
+  'attribute vec3 aPosition;attribute vec3 aPrevious;attribute vec3 aNext;attribute float aSide;attribute float aGrade;attribute float aElevation;'+
+  commonUniformDeclarations+'uniform float uLineWidthPx;varying float vGrade;varying float vElevation;'+
   projectionFunction+
   'void main(){vec4 current=projectPoint(aPosition);vec2 p=current.xy/current.w;'+
   'vec2 before=projectPoint(aPrevious).xy;vec2 after=projectPoint(aNext).xy;'+
@@ -1966,10 +2021,28 @@ function initializeViewer(){
   'vec2 normal=vec2(-tangent.y,tangent.x);float denominator=max(0.5,abs(dot(normal,vec2(-d1.y,d1.x))));'+
   'float miter=min(2.0,1.0/denominator);'+
   'vec2 offset=normal*aSide*miter*uLineWidthPx*vec2(2.0/uViewport.x,2.0/uViewport.y);'+
-  'current.xy+=offset*current.w;gl_Position=current;}',
-  'precision mediump float;uniform vec4 uColor;void main(){gl_FragColor=uColor;}',
-  ['aPosition','aPrevious','aNext','aSide'],
-  cameraUniforms.concat(['uLineWidthPx','uColor'])
+  'current.xy+=offset*current.w;gl_Position=current;vGrade=aGrade;vElevation=aElevation;}',
+  'precision mediump float;uniform vec4 uColor;uniform float uColorMode;varying float vGrade;varying float vElevation;'+
+  'vec3 gradientColour(float grade){'+
+  'if(grade<3.0)return vec3(0.10,0.72,0.24);'+
+  'if(grade<9.0)return mix(vec3(0.10,0.72,0.24),vec3(0.65,0.82,0.16),(grade-3.0)/6.0);'+
+  'if(grade<18.0)return mix(vec3(0.95,0.88,0.12),vec3(1.0,0.58,0.08),(grade-9.0)/9.0);'+
+  'if(grade<30.0)return mix(vec3(1.0,0.58,0.08),vec3(0.92,0.18,0.12),(grade-18.0)/12.0);'+
+  'if(grade<40.0)return mix(vec3(0.92,0.18,0.12),vec3(0.78,0.12,0.48),(grade-30.0)/10.0);'+
+  'if(grade<50.0)return mix(vec3(0.78,0.12,0.48),vec3(0.48,0.12,0.72),(grade-40.0)/10.0);'+
+  'return vec3(0.30,0.08,0.58);}'+
+  'vec3 elevationColour(float elevation){'+
+  'if(elevation<0.0)return vec3(0.38,0.05,0.62);'+
+  'float t=clamp(elevation/3000.0,0.0,1.0);'+
+  'if(t<0.17)return mix(vec3(0.38,0.05,0.62),vec3(0.10,0.20,0.90),t/0.17);'+
+  'if(t<0.34)return mix(vec3(0.10,0.20,0.90),vec3(0.0,0.75,0.95),(t-0.17)/0.17);'+
+  'if(t<0.50)return mix(vec3(0.0,0.75,0.95),vec3(0.10,0.75,0.25),(t-0.34)/0.16);'+
+  'if(t<0.67)return mix(vec3(0.10,0.75,0.25),vec3(0.95,0.90,0.05),(t-0.50)/0.17);'+
+  'if(t<0.84)return mix(vec3(0.95,0.90,0.05),vec3(1.0,0.45,0.05),(t-0.67)/0.17);'+
+  'return mix(vec3(1.0,0.45,0.05),vec3(0.90,0.05,0.05),(t-0.84)/0.16);}'+
+  'void main(){vec3 colour=uColorMode<0.5?uColor.rgb:(uColorMode<1.5?gradientColour(vGrade):elevationColour(vElevation));gl_FragColor=vec4(colour,1.0);}',
+  ['aPosition','aPrevious','aNext','aSide','aGrade','aElevation'],
+  cameraUniforms.concat(['uLineWidthPx','uColor','uColorMode'])
  );
  const markerProgram=createProgram(
   'attribute vec3 aPosition;'+commonUniformDeclarations+'uniform float uPointSize;'+
@@ -2305,10 +2378,11 @@ function initializeViewer(){
 
  function buildRouteBuffers(){
   const totalPoints=data.routeSegments.reduce((total,segment)=>total+segment.coordinates.length/3,0);
-  const values=new Float32Array(totalPoints*20);
-  const markers=new Float32Array(data.routeSegments.length*6);
+  const values=new Float32Array(totalPoints*24);
+  const startMarkers=new Float32Array(3);
+  const finishMarkers=new Float32Array(3);
   const draws=[];
-  let valueOffset=0,vertexOffset=0,markerOffset=0;
+  let valueOffset=0,vertexOffset=0,startMarkerOffset=0,finishMarkerOffset=0;
 
   for(const segment of data.routeSegments){
    const points=segment.coordinates;
@@ -2318,6 +2392,10 @@ function initializeViewer(){
    const first=vertexOffset;
    for(let i=0;i<pointCount;i++){
     const current=i*3,previous=Math.max(0,i-1)*3,next=Math.min(pointCount-1,i+1)*3;
+    const dx=points[next]-points[previous],dz=points[next+2]-points[previous+2];
+    const mercatorY=points[current+2],latitude=Math.atan(Math.sinh(mercatorY/6378137.0));
+    const groundDistance=Math.hypot(dx,dz)*Math.max(0.01,Math.cos(latitude));
+    const grade=groundDistance>0.01?Math.abs(points[next+1]-points[previous+1])/groundDistance*100.0:0.0;
     const x=points[current],h=points[current+1]+5,z=points[current+2];
     const px=points[previous],ph=points[previous+1]+5,pz=points[previous+2];
     const nx=points[next],nh=points[next+1]+5,nz=points[next+2];
@@ -2326,33 +2404,76 @@ function initializeViewer(){
      values[valueOffset++]=px;values[valueOffset++]=ph;values[valueOffset++]=pz;
      values[valueOffset++]=nx;values[valueOffset++]=nh;values[valueOffset++]=nz;
      values[valueOffset++]=side;
+     values[valueOffset++]=grade;values[valueOffset++]=points[current+1];
     }
    }
 
    draws.push({first,count:pointCount*2});
    vertexOffset+=pointCount*2;
    const firstPoint=0,lastPoint=(pointCount-1)*3;
-   markers[markerOffset++]=points[firstPoint];
-   markers[markerOffset++]=points[firstPoint+1]+5;
-   markers[markerOffset++]=points[firstPoint+2];
-   markers[markerOffset++]=points[lastPoint];
-   markers[markerOffset++]=points[lastPoint+1]+5;
-   markers[markerOffset++]=points[lastPoint+2];
+   // The 2D map shows one start and one finish marker for the displayed GPX line,
+   // not markers at every boundary between separate GPX segments.
+   if(startMarkerOffset===0){
+    startMarkers[0]=points[firstPoint];
+    startMarkers[1]=points[firstPoint+1]+5;
+    startMarkers[2]=points[firstPoint+2];
+    startMarkerOffset=3;
+   }
+   finishMarkers[0]=points[lastPoint];
+   finishMarkers[1]=points[lastPoint+1]+5;
+   finishMarkers[2]=points[lastPoint+2];
+   finishMarkerOffset=3;
   }
 
   return {
    lineBuffer:createArrayBuffer(values),
    draws,
-   markerBuffer:createArrayBuffer(markers.subarray(0,markerOffset)),
-   markerCount:markerOffset/3
+   startMarkerBuffer:createArrayBuffer(startMarkers.subarray(0,startMarkerOffset)),
+   finishMarkerBuffer:createArrayBuffer(finishMarkers.subarray(0,finishMarkerOffset)),
+   markerCount:startMarkerOffset/3
   };
  }
  const route=buildRouteBuffers();
  const routeBufferBuildMs=performance.now()-jsInitStart-terrainBuildMs-terrainMeshBuildMs;
 
- const poiPositions=[];
- for(const poi of (data.pois||[]))poiPositions.push(poi.x,poi.h+5,poi.z);
- const poiBuffer=createArrayBuffer(new Float32Array(poiPositions));
+ const iconCellSize=64,iconColumns=4;
+ const iconAtlasWidth=iconColumns*iconCellSize;
+ const iconAtlasRows=Math.max(1,Math.ceil((data.poiIcons||[]).length/iconColumns));
+ const iconAtlasHeight=iconAtlasRows*iconCellSize;
+ const poiIconVertices=[];
+ for(const poi of (data.pois||[])){
+  const index=Math.max(0,Math.min((data.poiIcons||[]).length-1,poi.iconIndex||0));
+  const column=index%iconColumns,row=Math.floor(index/iconColumns);
+  const u0=column/iconColumns,u1=(column+1)/iconColumns;
+  const vTop=1-row/iconAtlasRows,vBottom=1-(row+1)/iconAtlasRows;
+  const px=poi.x,py=poi.h+12,pz=poi.z,size=20;
+  const vertex=(cx,cy,u,v)=>poiIconVertices.push(px,py,pz,cx,cy,u,v);
+  vertex(-size,-size,u0,vBottom);vertex(-size,size,u0,vTop);vertex(size,-size,u1,vBottom);
+  vertex(size,-size,u1,vBottom);vertex(-size,size,u0,vTop);vertex(size,size,u1,vTop);
+ }
+ const poiIconBuffer=createArrayBuffer(new Float32Array(poiIconVertices));
+ let poiIconTexture=null;
+ if((data.poiIcons||[]).length){
+  const iconImages=(data.poiIcons||[]).map(source=>new Promise(resolve=>{
+   const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>resolve(null);image.src=source;
+  }));
+  Promise.all(iconImages).then(images=>{
+   const atlas=document.createElement('canvas');atlas.width=iconAtlasWidth;atlas.height=iconAtlasHeight;
+   const context=atlas.getContext('2d');
+   images.forEach((image,index)=>{
+    if(!image)return;
+    const x=(index%iconColumns)*iconCellSize,y=Math.floor(index/iconColumns)*iconCellSize;
+    context.drawImage(image,x+4,y+4,iconCellSize-8,iconCellSize-8);
+   });
+   poiIconTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,poiIconTexture);
+   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   scheduleDraw();
+  });
+ }
 
  function buildPoiLabelPages(){
   const namedPois=(data.pois||[]).filter(poi=>poi.name);
@@ -2461,18 +2582,16 @@ function initializeViewer(){
    gl.drawArrays(gl.TRIANGLES,0,batch.vertexCount);
   }
 
-  if(poiPositions.length){
-   // POIs must depth-test against terrain but must not write depth and punch holes
-   // in the GPX line that is drawn immediately afterward.
-   gl.depthMask(false);
-   gl.useProgram(markerProgram.program);setCamera(markerProgram);
-   const ma=markerProgram.attributes,mu=markerProgram.uniforms;
-   bindAttribute(poiBuffer,ma.aPosition,3,0,0);
-   gl.uniform1f(mu.uPointSize,9);
-   gl.uniform4f(mu.uFillColor,1.0,0.9,0.1,1.0);
-   gl.uniform4f(mu.uOutlineColor,0.12,0.18,0.2,1.0);
-   gl.drawArrays(gl.POINTS,0,poiPositions.length/3);
-   gl.depthMask(true);
+  if(poiIconTexture&&(data.pois||[]).length){
+   gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+   gl.useProgram(labelProgram.program);setCamera(labelProgram);
+   const ia=labelProgram.attributes,iu=labelProgram.uniforms,stride=7*4;
+   bindAttribute(poiIconBuffer,ia.aPosition,3,stride,0);
+   bindAttribute(poiIconBuffer,ia.aCorner,2,stride,3*4);
+   bindAttribute(poiIconBuffer,ia.aUv,2,stride,5*4);
+   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,poiIconTexture);
+   gl.uniform1i(iu.uLabelAtlas,0);gl.drawArrays(gl.TRIANGLES,0,(data.pois||[]).length*6);
+   gl.disable(gl.BLEND);gl.depthMask(true);
   }
 
   // Keep terrain depth testing enabled so mountains occlude the GPX line.
@@ -2481,12 +2600,15 @@ function initializeViewer(){
   if(route.draws.length){
    gl.useProgram(routeProgram.program);setCamera(routeProgram);
    const ra=routeProgram.attributes,ru=routeProgram.uniforms;
-   const stride=10*4;
+   const stride=12*4;
    bindAttribute(route.lineBuffer,ra.aPosition,3,stride,0);
    bindAttribute(route.lineBuffer,ra.aPrevious,3,stride,3*4);
    bindAttribute(route.lineBuffer,ra.aNext,3,stride,6*4);
    bindAttribute(route.lineBuffer,ra.aSide,1,stride,9*4);
+   bindAttribute(route.lineBuffer,ra.aGrade,1,stride,10*4);
+   bindAttribute(route.lineBuffer,ra.aElevation,1,stride,11*4);
    gl.uniform1f(ru.uLineWidthPx,3.5);
+   gl.uniform1f(ru.uColorMode,routeColorMode==='line'?0:(routeColorMode==='gradient'?1:2));
    const color=hexToRgba(routeColor);
    gl.uniform4f(ru.uColor,color[0],color[1],color[2],1);
    for(const segment of route.draws)gl.drawArrays(gl.TRIANGLE_STRIP,segment.first,segment.count);
@@ -2494,11 +2616,14 @@ function initializeViewer(){
   if(route.markerCount){
    gl.useProgram(markerProgram.program);setCamera(markerProgram);
    const ma=markerProgram.attributes,mu=markerProgram.uniforms;
-   bindAttribute(route.markerBuffer,ma.aPosition,3,0,0);
-   gl.uniform1f(mu.uPointSize,10);
-   gl.uniform4f(mu.uFillColor,1,1,1,1);
-   const color=hexToRgba(routeColor);
-   gl.uniform4f(mu.uOutlineColor,color[0],color[1],color[2],1);
+   gl.uniform1f(mu.uPointSize,28);
+   gl.uniform4f(mu.uFillColor,0.12,0.72,0.24,1);
+   gl.uniform4f(mu.uOutlineColor,0.04,0.24,0.08,1);
+   bindAttribute(route.startMarkerBuffer,ma.aPosition,3,0,0);
+   gl.drawArrays(gl.POINTS,0,route.markerCount);
+   gl.uniform4f(mu.uFillColor,0.92,0.12,0.12,1);
+   gl.uniform4f(mu.uOutlineColor,0.35,0.02,0.02,1);
+   bindAttribute(route.finishMarkerBuffer,ma.aPosition,3,0,0);
    gl.drawArrays(gl.POINTS,0,route.markerCount);
   }
   // Draw POI names as screen-facing WebGL quads. Depth testing remains enabled,
