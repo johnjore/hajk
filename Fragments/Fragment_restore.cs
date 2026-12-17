@@ -343,6 +343,12 @@ namespace hajk.Fragments
                 Preferences.Set("DrawTrackOnGui", settings.DrawTrackOnGui);
                 Preferences.Set("MapLockNorth", settings.MapLockNorth);
 
+                Preferences.Set("AutoRefreshMapTiles", settings.AutoRefreshMapTiles);
+                if (!string.IsNullOrWhiteSpace(settings.AutoRefreshMapTilesNetwork))
+                {
+                    Preferences.Set("AutoRefreshMapTilesNetwork", settings.AutoRefreshMapTilesNetwork);
+                }
+
                 //The key of the tile source is the same string resource the settings screen uses
                 if (!string.IsNullOrEmpty(settings.TileBrowseSource))
                 {
@@ -377,6 +383,7 @@ namespace hajk.Fragments
                 //Logging. The logger is told now, nothing else tells it that the setting changed
                 Preferences.Set(Fragment_Preferences.EnableLogKey, settings.EnableLog);
                 MainActivity.ConfigureLogging();
+                TileRefreshJobService.UpdateSchedule(Platform.AppContext);
             }
             catch (Exception ex)
             {
