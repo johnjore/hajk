@@ -437,6 +437,17 @@
     <string name="default_file_name">filename</string>
     <string name="export_filename">export</string>
 
+    <!-- 3D view -->
+    <string name="gpx3d_no_usable_points">The route or track has no usable points</string>
+    <string name="gpx3d_preflight_title">3D pre-flight check</string>
+    <string name="gpx3d_map_tiles_unchecked">Map tiles (zoom 15): cache unavailable; coverage could not be checked</string>
+    <string name="gpx3d_map_tiles_missing">Map tiles (zoom 15): {0} missing</string>
+    <string name="gpx3d_elevation_problems">Elevation tiles: {0} missing, {1} unreadable\nTerrain samples unavailable: {2}\n\nContinue with incomplete map or elevation coverage?</string>
+    <string name="gpx3d_continue">Continue</string>
+    <string name="gpx3d_preflight_failed">Unable to validate the offline map and elevation tiles</string>
+    <string name="gpx3d_no_elevation">No downloaded elevation tiles cover this route. Download its offline elevation data first.</string>
+    <string name="gpx3d_view_failed">Unable to create the 3D view</string>
+
     <!-- The order must be the order of RouteTrackColors.Values -->
     <string-array name="route_track_colour_names">
         <item>Black</item>
