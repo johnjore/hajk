@@ -123,8 +123,8 @@
 
     <!-- Satellite imagery providers -->
     <string name="satellite_category">Satellite</string>
-    <string name="use_mapbox_satellite">Use Mapbox Satellite</string>
-    <string name="switch_to_openstreetmap">Switch to OpenStreetMap</string>
+    <string name="use_mapbox_satellite">Satellite</string>
+    <string name="switch_to_openstreetmap">OSM</string>
     <string name="mapbox_satellite_attribution">© Mapbox · © Maxar</string>
     <string name="mapbox_satellite_title">Download Mapbox Satellite</string>
     <string name="mapbox_satellite_download_summary">When enabled, Save offline map downloads satellite imagery for routes and tracks. Uses the same Mapbox token as Map Tile Sources.</string>
