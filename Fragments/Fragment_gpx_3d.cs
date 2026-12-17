@@ -8,6 +8,7 @@ using Android.Widget;
 using GeoTiffCOG;
 using GPXUtils;
 using SharpGPX;
+using SharpGPX.GPX1_1;
 using hajk.Data;
 using hajk.Models;
 using Mapsui.Projections;
