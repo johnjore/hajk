@@ -47,6 +47,24 @@
 			app:useSimpleSummaryProvider="false" />
   </PreferenceCategory>
 
+  <PreferenceCategory android:title="@string/offline_map_refresh_category">
+    <SwitchPreference
+      android:title="@string/auto_refresh_map_tiles"
+      android:summary="@string/auto_refresh_map_tiles_summary"
+      android:key="AutoRefreshMapTiles"
+      android:defaultValue="false" />
+
+    <ListPreference
+      android:title="@string/auto_refresh_map_tiles_network"
+      android:summary="@string/auto_refresh_map_tiles_network_summary"
+      android:key="AutoRefreshMapTilesNetwork"
+      android:entries="@array/map_tile_refresh_network_entries"
+      android:entryValues="@array/map_tile_refresh_network_values"
+      android:defaultValue="wifi"
+      android:dependency="AutoRefreshMapTiles"
+      app:useSimpleSummaryProvider="true" />
+  </PreferenceCategory>
+
   <PreferenceCategory android:title="@string/general_category">
 		<SwitchPreference
 			android:title="@string/TrackRecordings"
