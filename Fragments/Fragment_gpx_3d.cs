@@ -2306,9 +2306,10 @@ function initializeViewer(){
  function buildRouteBuffers(){
   const totalPoints=data.routeSegments.reduce((total,segment)=>total+segment.coordinates.length/3,0);
   const values=new Float32Array(totalPoints*20);
-  const markers=new Float32Array(data.routeSegments.length*6);
+  const startMarkers=new Float32Array(3);
+  const finishMarkers=new Float32Array(3);
   const draws=[];
-  let valueOffset=0,vertexOffset=0,markerOffset=0;
+  let valueOffset=0,vertexOffset=0,startMarkerOffset=0,finishMarkerOffset=0;
 
   for(const segment of data.routeSegments){
    const points=segment.coordinates;
@@ -2332,19 +2333,26 @@ function initializeViewer(){
    draws.push({first,count:pointCount*2});
    vertexOffset+=pointCount*2;
    const firstPoint=0,lastPoint=(pointCount-1)*3;
-   markers[markerOffset++]=points[firstPoint];
-   markers[markerOffset++]=points[firstPoint+1]+5;
-   markers[markerOffset++]=points[firstPoint+2];
-   markers[markerOffset++]=points[lastPoint];
-   markers[markerOffset++]=points[lastPoint+1]+5;
-   markers[markerOffset++]=points[lastPoint+2];
+   // The 2D map shows one start and one finish marker for the displayed GPX line,
+   // not markers at every boundary between separate GPX segments.
+   if(startMarkerOffset===0){
+    startMarkers[0]=points[firstPoint];
+    startMarkers[1]=points[firstPoint+1]+5;
+    startMarkers[2]=points[firstPoint+2];
+    startMarkerOffset=3;
+   }
+   finishMarkers[0]=points[lastPoint];
+   finishMarkers[1]=points[lastPoint+1]+5;
+   finishMarkers[2]=points[lastPoint+2];
+   finishMarkerOffset=3;
   }
 
   return {
    lineBuffer:createArrayBuffer(values),
    draws,
-   markerBuffer:createArrayBuffer(markers.subarray(0,markerOffset)),
-   markerCount:markerOffset/3
+   startMarkerBuffer:createArrayBuffer(startMarkers.subarray(0,startMarkerOffset)),
+   finishMarkerBuffer:createArrayBuffer(finishMarkers.subarray(0,finishMarkerOffset)),
+   markerCount:startMarkerOffset/3
   };
  }
  const route=buildRouteBuffers();
@@ -2494,11 +2502,13 @@ function initializeViewer(){
   if(route.markerCount){
    gl.useProgram(markerProgram.program);setCamera(markerProgram);
    const ma=markerProgram.attributes,mu=markerProgram.uniforms;
-   bindAttribute(route.markerBuffer,ma.aPosition,3,0,0);
-   gl.uniform1f(mu.uPointSize,10);
+   gl.uniform1f(mu.uPointSize,14);
    gl.uniform4f(mu.uFillColor,1,1,1,1);
-   const color=hexToRgba(routeColor);
-   gl.uniform4f(mu.uOutlineColor,color[0],color[1],color[2],1);
+   gl.uniform4f(mu.uOutlineColor,0.18,0.55,0.25,1);
+   bindAttribute(route.startMarkerBuffer,ma.aPosition,3,0,0);
+   gl.drawArrays(gl.POINTS,0,route.markerCount);
+   gl.uniform4f(mu.uOutlineColor,0.9,0.16,0.12,1);
+   bindAttribute(route.finishMarkerBuffer,ma.aPosition,3,0,0);
    gl.drawArrays(gl.POINTS,0,route.markerCount);
   }
   // Draw POI names as screen-facing WebGL quads. Depth testing remains enabled,
