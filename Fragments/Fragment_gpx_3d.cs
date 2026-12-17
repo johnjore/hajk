@@ -430,7 +430,9 @@ namespace hajk.Fragments
 
             try
             {
-                GpxClass gpx = await Task.Run(() => GpxClass.FromXml(prepared.Record.GPX));
+                // Explicit expanded bounds are supplied to the elevation downloader, so the
+                // preflight's cached route geometry is sufficient; reparsing the GPX is unnecessary.
+                GpxClass gpx = new();
                 boundsType downloadBounds = CreateDownloadBounds(prepared);
                 bool satelliteSource = Preferences.Get(SatelliteTileCache.UseMapboxSatellitePreferenceKey, false);
 
@@ -439,7 +441,7 @@ namespace hajk.Fragments
                 {
                     // Expired entries are purged by preflight. This path deliberately downloads
                     // absent records only; it does not inspect or repair existing tile payloads.
-                    mapDownloaded = await SatelliteTileCache.EnsureMissingRouteTilesAsync(gpx);
+                    mapDownloaded = await SatelliteTileCache.EnsureMissingRouteTilesAsync(prepared.Segments);
                 }
                 else
                 {
