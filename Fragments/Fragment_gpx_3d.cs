@@ -1906,7 +1906,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <canvas id="scene"></canvas>
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
-<div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-pressed="false">Line</button><button type="button" data-mode="gradient" class="active" aria-pressed="true">Slope</button><button type="button" data-mode="elevation" aria-pressed="false">Elev</button></div>
+<div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
