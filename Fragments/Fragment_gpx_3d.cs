@@ -750,7 +750,7 @@ namespace hajk.Fragments
                     }
 
                     _webView.Settings.JavaScriptEnabled = true;
-                    _webView.Settings.DomStorageEnabled = false;
+                    _webView.Settings.DomStorageEnabled = true;
                     var tileImages = corridorMapTiles?.Images;
                     Android.Widget.ProgressBar? progress = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dProgress);
                     var tileClient = new WebViewClientWithProgress(() =>
@@ -1929,7 +1929,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <canvas id="scene"></canvas>
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
-<div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
+<div id="colour-mode" role="group" aria-label="Route colour mode"><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
 <div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
 <script>
 'use strict';
@@ -1954,26 +1954,44 @@ function initializeViewer(){
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
  let routeColorMode='gradient';
  let terrainExaggeration=3;
+ try{
+  const savedColourMode=localStorage.getItem('hajk.3d.routeColourMode');
+  if(savedColourMode==='gradient'||savedColourMode==='elevation')routeColorMode=savedColourMode;
+  const savedExaggeration=Number(localStorage.getItem('hajk.3d.terrainExaggeration'));
+  if(savedExaggeration===1||savedExaggeration===2||savedExaggeration===3)terrainExaggeration=savedExaggeration;
+ }catch(error){console.warn('3D preferences unavailable',error);}
  const exaggerationButtons=document.querySelectorAll('#terrain-exaggeration button');
- exaggerationButtons.forEach(button=>button.addEventListener('click',()=>{
+ exaggerationButtons.forEach(button=>{
+  const active=Number(button.dataset.exaggeration)===terrainExaggeration;
+  button.classList.toggle('active',active);
+  button.setAttribute('aria-pressed',String(active));
+  button.addEventListener('click',()=>{
   terrainExaggeration=Number(button.dataset.exaggeration);
+  try{localStorage.setItem('hajk.3d.terrainExaggeration',String(terrainExaggeration));}catch(error){}
   exaggerationButtons.forEach(item=>{
    const active=Number(item.dataset.exaggeration)===terrainExaggeration;
    item.classList.toggle('active',active);
    item.setAttribute('aria-pressed',String(active));
   });
   scheduleDraw();
- }));
+  });
+ });
  const colourModeButtons=document.querySelectorAll('#colour-mode button');
- colourModeButtons.forEach(button=>button.addEventListener('click',()=>{
+ colourModeButtons.forEach(button=>{
+  const active=button.dataset.mode===routeColorMode;
+  button.classList.toggle('active',active);
+  button.setAttribute('aria-pressed',String(active));
+  button.addEventListener('click',()=>{
   routeColorMode=button.dataset.mode;
+  try{localStorage.setItem('hajk.3d.routeColourMode',routeColorMode);}catch(error){}
   colourModeButtons.forEach(item=>{
    const active=item.dataset.mode===routeColorMode;
    item.classList.toggle('active',active);
    item.setAttribute('aria-pressed',String(active));
   });
   scheduleDraw();
- }));
+  });
+ });
  const worldSize=40075016.68557849;
  const gridWidth=data.gridWidth,gridHeight=data.gridHeight;
  const routeColorMap={
@@ -2645,7 +2663,7 @@ function initializeViewer(){
    bindAttribute(route.lineBuffer,ra.aGrade,1,stride,10*4);
    bindAttribute(route.lineBuffer,ra.aElevation,1,stride,11*4);
    gl.uniform1f(ru.uLineWidthPx,3.5);
-   gl.uniform1f(ru.uColorMode,routeColorMode==='line'?0:(routeColorMode==='gradient'?1:2));
+   gl.uniform1f(ru.uColorMode,routeColorMode==='gradient'?1:2);
    const color=hexToRgba(routeColor);
    gl.uniform4f(ru.uColor,color[0],color[1],color[2],1);
    for(const segment of route.draws)gl.drawArrays(gl.TRIANGLE_STRIP,segment.first,segment.count);
