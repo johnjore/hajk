@@ -1911,7 +1911,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
 <div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
-<div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="true" class="active">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="false">3×</button></div>
+<div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
@@ -1934,7 +1934,7 @@ function initializeViewer(){
  const MIN_ZOOM=0.35,MAX_ZOOM=20;
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
  let routeColorMode='gradient';
- let terrainExaggeration=1;
+ let terrainExaggeration=3;
  const exaggerationButtons=document.querySelectorAll('#terrain-exaggeration button');
  exaggerationButtons.forEach(button=>button.addEventListener('click',()=>{
   terrainExaggeration=Number(button.dataset.exaggeration);
