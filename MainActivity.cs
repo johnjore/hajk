@@ -179,6 +179,11 @@ namespace hajk
             {
                 ConfigureLogging();
             }
+
+            if (key == "AutoRefreshMapTiles" || key == "AutoRefreshMapTilesNetwork")
+            {
+                TileRefreshJobService.UpdateSchedule(Platform.AppContext);
+            }
         }
 
         private static void EnsureFolders()
@@ -278,6 +283,8 @@ namespace hajk
         /// </summary>
         private async Task RunStartupTasksAsync()
         {
+            TileRefreshJobService.UpdateSchedule(Platform.AppContext);
+
             Log.Information("Daily Backup?");
             await RunStepAsync("Daily backup", RunDailyBackupAsync);
 
@@ -831,18 +838,14 @@ namespace hajk
         /// </summary>
         private static void RunDatabaseMaintenance()
         {
-            _ = Task.Run(() =>
+            _ = Task.Run(async () =>
             {
                 try
                 {
-                    if (TileCache.MbTileCache.TryRunMaintenance(out int emptyRemoved, out int duplicatesRemoved))
-                    {
-                        Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.database_maintenance_done), emptyRemoved, duplicatesRemoved));
-                    }
-                    else
-                    {
-                        Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.database_not_open));
-                    }
+                    TileRefreshResult result = await TileRefresh.RunMaintenanceAsync(CancellationToken.None).ConfigureAwait(false);
+                    Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.database_maintenance_done), result.EmptyRemoved, result.DuplicatesRemoved));
+
+                    Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.map_tiles_auto_refresh_done), result.Refreshed, result.Failed));
                 }
                 catch (Exception ex)
                 {
