@@ -298,6 +298,8 @@ namespace hajk
                     DrawTrackOnGui = Preferences.Get("DrawTrackOnGui", Fragment_Preferences.DrawTrackOnGui_b),
                     MapLockNorth = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b),
                     TileBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource),
+                    AutoRefreshMapTiles = Preferences.Get("AutoRefreshMapTiles", false),
+                    AutoRefreshMapTilesNetwork = Preferences.Get("AutoRefreshMapTilesNetwork", "wifi"),
                     CustomServerUrl = Preferences.Get("CustomServerURL", ""),
                     CustomToken = Preferences.Get("CustomToken", ""),
                     MapboxToken = Preferences.Get("MapboxToken", ""),

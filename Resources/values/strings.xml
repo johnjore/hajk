@@ -437,4 +437,20 @@
     <string name="default_file_name">filename</string>
     <string name="export_filename">export</string>
 
+
+    <string name="offline_map_refresh_category">Offline map updates</string>
+    <string name="auto_refresh_map_tiles">Automatically refresh map tiles</string>
+    <string name="auto_refresh_map_tiles_summary">Refresh expired tiles in the background when a suitable network is available</string>
+    <string name="auto_refresh_map_tiles_network">Network connection</string>
+    <string name="auto_refresh_map_tiles_network_summary">Choose whether updates may use mobile data</string>
+    <string name="map_tiles_auto_refresh_done">Map tile refresh finished: {0} updated, {1} failed</string>
+    <string-array name="map_tile_refresh_network_entries">
+        <item>Wi-Fi only</item>
+        <item>Any connection (including mobile data)</item>
+    </string-array>
+    <string-array name="map_tile_refresh_network_values">
+        <item>wifi</item>
+        <item>any</item>
+    </string-array>
+
 </resources>
