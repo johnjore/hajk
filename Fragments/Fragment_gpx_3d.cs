@@ -2019,12 +2019,9 @@ function initializeViewer(){
   'current.xy+=offset*current.w;gl_Position=current;vElevation=aPosition.y-5.0;}',
   'precision mediump float;uniform vec4 uColor;uniform float uElevationColorEnabled;varying float vElevation;'+
   'vec3 elevationColour(float h){'+
-  'if(h<0.0)return vec3(0.10,0.42,0.72);'+
-  'if(h<250.0)return mix(vec3(0.10,0.42,0.72),vec3(0.10,0.62,0.30),h/250.0);'+
-  'if(h<500.0)return mix(vec3(0.10,0.62,0.30),vec3(0.95,0.86,0.20),(h-250.0)/250.0);'+
-  'if(h<1000.0)return mix(vec3(0.95,0.86,0.20),vec3(0.95,0.48,0.12),(h-500.0)/500.0);'+
-  'if(h<2000.0)return mix(vec3(0.95,0.48,0.12),vec3(0.78,0.12,0.16),(h-1000.0)/1000.0);'+
-  'return vec3(0.78,0.12,0.16);}'+
+  'if(h<0.0)return vec3(0.25,0.0,0.5);'+
+  'float hue=0.75*(1.0-clamp(h/3000.0,0.0,1.0));'+
+  'return clamp(vec3(1.0)-abs(mod(hue*6.0+vec3(0.0,4.0,2.0),6.0)-3.0),0.0,1.0);}'+
   'void main(){gl_FragColor=uElevationColorEnabled>0.5?vec4(elevationColour(vElevation),1.0):uColor;}',
   ['aPosition','aPrevious','aNext','aSide'],
   cameraUniforms.concat(['uLineWidthPx','uColor','uElevationColorEnabled'])
@@ -2594,12 +2591,13 @@ function initializeViewer(){
   if(route.markerCount){
    gl.useProgram(markerProgram.program);setCamera(markerProgram);
    const ma=markerProgram.attributes,mu=markerProgram.uniforms;
-   gl.uniform1f(mu.uPointSize,14);
-   gl.uniform4f(mu.uFillColor,1,1,1,1);
-   gl.uniform4f(mu.uOutlineColor,0.18,0.55,0.25,1);
+   gl.uniform1f(mu.uPointSize,28);
+   gl.uniform4f(mu.uFillColor,0.12,0.72,0.24,1);
+   gl.uniform4f(mu.uOutlineColor,0.04,0.24,0.08,1);
    bindAttribute(route.startMarkerBuffer,ma.aPosition,3,0,0);
    gl.drawArrays(gl.POINTS,0,route.markerCount);
-   gl.uniform4f(mu.uOutlineColor,0.9,0.16,0.12,1);
+   gl.uniform4f(mu.uFillColor,0.92,0.12,0.12,1);
+   gl.uniform4f(mu.uOutlineColor,0.35,0.02,0.02,1);
    bindAttribute(route.finishMarkerBuffer,ma.aPosition,3,0,0);
    gl.drawArrays(gl.POINTS,0,route.markerCount);
   }
