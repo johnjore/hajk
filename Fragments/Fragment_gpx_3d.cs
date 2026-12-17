@@ -256,9 +256,10 @@ namespace hajk.Fragments
 
                     stageTimer.Restart();
                     var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsed.Bounds;
-                         double maximumLatitude = Math.Min(parsed.MaximumAbsoluteLatitude, 85.05112878);
+                    double maximumLatitude = Math.Min(parsed.MaximumAbsoluteLatitude, 85.05112878);
                     double latitudeCosine = Math.Cos(maximumLatitude * Math.PI / 180);
                     double projectedCorridorRadius = DetailMapCorridorRadiusMeters / Math.Max(latitudeCosine, 0.08);
+                    const double worldSize = 40075016.68557849;
                     double mapTileSize = worldSize / (1 << DetailMapZoom);
                     double padding = projectedCorridorRadius + mapTileSize * Math.Sqrt(2);
                     minX = routeMinX - padding;
@@ -381,13 +382,13 @@ namespace hajk.Fragments
                 Android.Content.Context? dialogContext = Context;
                 if (!IsAdded || dialogContext == null) return;
                 HidePreflightProgress(view);
-                var dialog = new AndroidX.AppCompat.App.AlertDialog.Builder(dialogContext)
-                    .SetTitle("3D pre-flight check")
-                    .SetMessage(message)
-                    .SetCancelable(false)
-                    .SetNegativeButton("Cancel", (_, _) => CancelPreflight())
-                    .SetPositiveButton("Continue", (_, _) => _ = LoadRouteAsync(view));
-                dialog.Show();
+                var dialogBuilder = new AndroidX.AppCompat.App.AlertDialog.Builder(dialogContext);
+                dialogBuilder.SetTitle("3D pre-flight check");
+                dialogBuilder.SetMessage(message);
+                dialogBuilder.SetCancelable(false);
+                dialogBuilder.SetNegativeButton("Cancel", (_, _) => CancelPreflight());
+                dialogBuilder.SetPositiveButton("Continue", (_, _) => _ = LoadRouteAsync(view));
+                dialogBuilder.Show();
             }
             catch (Exception ex)
             {
@@ -947,7 +948,7 @@ namespace hajk.Fragments
             int previousKnown = firstKnown;
             for (int i = firstKnown + 1; i < points.Count; i++)
             {
-                if (!points[i].H.HasValue || !double.IsFinite(points[i].H.Value)) continue;
+                if (!points[i].H.HasValue || !double.IsFinite(points[i].H.GetValueOrDefault())) continue;
                 if (i - previousKnown > 1)
                 {
                     double totalDistance = 0;
@@ -1449,7 +1450,6 @@ namespace hajk.Fragments
             try
             {
                 connection = new SQLiteConnection(databasePath, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
-                const double worldSize = 40075016.68557849;
                 var availableTiles = new List<(int Zoom, int X, int Y, byte[] Data)>();
                 int missingTileCount = 0;
                 int corruptTileCount = 0;
