@@ -33,6 +33,7 @@
         public string? CustomServerUrl { get; set; }
         public string? CustomToken { get; set; }
         public string? MapboxToken { get; set; }
+        public bool? DownloadMapboxSatellite { get; set; }
         public string? StadiaToken { get; set; }
         public string? ThunderforestToken { get; set; }
         public long MapScale { get; set; }
