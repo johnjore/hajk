@@ -2040,7 +2040,7 @@ function initializeViewer(){
   'if(t<0.67)return mix(vec3(0.10,0.75,0.25),vec3(0.95,0.90,0.05),(t-0.50)/0.17);'+
   'if(t<0.84)return mix(vec3(0.95,0.90,0.05),vec3(1.0,0.45,0.05),(t-0.67)/0.17);'+
   'return mix(vec3(1.0,0.45,0.05),vec3(0.90,0.05,0.05),(t-0.84)/0.16);}'+
-  'void main(){vec3 colour=uColorMode<0.5?uColor:(uColorMode<1.5?gradientColour(vGrade):elevationColour(vElevation));gl_FragColor=vec4(colour,1.0);}',
+  'void main(){vec3 colour=uColorMode<0.5?uColor.rgb:(uColorMode<1.5?gradientColour(vGrade):elevationColour(vElevation));gl_FragColor=vec4(colour,1.0);}',
   ['aPosition','aPrevious','aNext','aSide','aGrade','aElevation'],
   cameraUniforms.concat(['uLineWidthPx','uColor','uColorMode'])
  );
