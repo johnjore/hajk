@@ -106,8 +106,8 @@ namespace hajk.Fragments
             void UpdateSatelliteButton()
             {
                 bool satelliteEnabled = Preferences.Get(SatelliteTileCache.UseMapboxSatellitePreferenceKey, false);
-                if (satelliteButton != null)
-                    satelliteButton.Text = view.Context.GetString(satelliteEnabled
+                if (satelliteButton != null && view.Context is Android.Content.Context viewContext)
+                    satelliteButton.Text = viewContext.GetString(satelliteEnabled
                         ? Resource.String.switch_to_openstreetmap
                         : Resource.String.use_mapbox_satellite);
                 Android.Widget.TextView? attribution = view.FindViewById<Android.Widget.TextView>(Resource.Id.textSatelliteAttribution3d);
@@ -256,8 +256,7 @@ namespace hajk.Fragments
 
                     stageTimer.Restart();
                     var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsed.Bounds;
-                    const double worldSize = 40075016.68557849;
-                    double maximumLatitude = Math.Min(parsed.MaximumAbsoluteLatitude, 85.05112878);
+                         double maximumLatitude = Math.Min(parsed.MaximumAbsoluteLatitude, 85.05112878);
                     double latitudeCosine = Math.Cos(maximumLatitude * Math.PI / 180);
                     double projectedCorridorRadius = DetailMapCorridorRadiusMeters / Math.Max(latitudeCosine, 0.08);
                     double mapTileSize = worldSize / (1 << DetailMapZoom);
@@ -379,9 +378,10 @@ namespace hajk.Fragments
                     $"Elevation tiles: {missingElevationTiles} missing, {corruptElevationTiles} unreadable\n" +
                     $"Terrain samples unavailable: {missingSamples}\n\n" +
                     "Continue with incomplete map or elevation coverage?";
-                if (!IsAdded || Context == null) return;
+                Android.Content.Context? dialogContext = Context;
+                if (!IsAdded || dialogContext == null) return;
                 HidePreflightProgress(view);
-                var dialog = new AndroidX.AppCompat.App.AlertDialog.Builder(Context)
+                var dialog = new AndroidX.AppCompat.App.AlertDialog.Builder(dialogContext)
                     .SetTitle("3D pre-flight check")
                     .SetMessage(message)
                     .SetCancelable(false)
@@ -926,7 +926,7 @@ namespace hajk.Fragments
             int firstKnown = -1;
             for (int i = 0; i < points.Count; i++)
             {
-                if (points[i].H.HasValue && double.IsFinite(points[i].H.Value))
+                if (points[i].H.HasValue && double.IsFinite(points[i].H.GetValueOrDefault()))
                 {
                     firstKnown = i;
                     break;
@@ -940,7 +940,7 @@ namespace hajk.Fragments
                 return missingCount;
             }
 
-            double firstElevation = points[firstKnown].H!.Value;
+            double firstElevation = points[firstKnown].H.GetValueOrDefault();
             for (int i = 0; i < firstKnown; i++)
                 points[i] = (points[i].X, points[i].Z, firstElevation);
 
@@ -958,8 +958,8 @@ namespace hajk.Fragments
                             Math.Pow(points[j].Z - points[j - 1].Z, 2));
                     }
 
-                    double startElevation = points[previousKnown].H!.Value;
-                    double elevationDelta = points[i].H!.Value - startElevation;
+                    double startElevation = points[previousKnown].H.GetValueOrDefault();
+                    double elevationDelta = points[i].H.GetValueOrDefault() - startElevation;
                     double traversedDistance = 0;
                     for (int j = previousKnown + 1; j < i; j++)
                     {
@@ -976,7 +976,7 @@ namespace hajk.Fragments
                 previousKnown = i;
             }
 
-            double lastElevation = points[previousKnown].H!.Value;
+            double lastElevation = points[previousKnown].H.GetValueOrDefault();
             for (int i = previousKnown + 1; i < points.Count; i++)
                 points[i] = (points[i].X, points[i].Z, lastElevation);
 
