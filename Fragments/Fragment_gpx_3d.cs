@@ -563,6 +563,8 @@ namespace hajk.Fragments
                     var pois = Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b)
                         ? await POIDatabase.GetAllPOIsAsync()
                         : new List<GPXDataPOI>();
+                    var poiIcons = new List<string>();
+                    var poiIconIndices = new Dictionary<string, int>(StringComparer.Ordinal);
                     var poiPoints = await Task.Run(() =>
                     {
                         var result = new List<object>();
@@ -570,16 +572,48 @@ namespace hajk.Fragments
                         {
                             var (poiX, poiY) = SphericalMercator.FromLonLat((double)poi.Lon, (double)poi.Lat);
                             if (poiX < minX || poiX > maxX || poiY < minY || poiY > maxY) continue;
-                            double? poiElevation = TrySampleTerrainMeshElevation(poiX, poiY, xCoordinates, zCoordinates, heights, out double sampledPoiElevation)
+
+                            string iconName = POISymbols.GetIcon(poi.Symbol);
+                            if (!poiIconIndices.TryGetValue(iconName, out int iconIndex))
+                            {
+                                using Stream? iconStream = typeof(Fragment_gpx_3d).Assembly.GetManifestResourceStream(iconName);
+                                if (iconStream == null)
+                                {
+                                    Serilog.Log.Warning("3D POI icon resource '{Icon}' was not found; using the default icon", iconName);
+                                    iconName = POISymbols.DefaultIcon;
+                                    if (!poiIconIndices.TryGetValue(iconName, out iconIndex))
+                                    {
+                                        using Stream? defaultStream = typeof(Fragment_gpx_3d).Assembly.GetManifestResourceStream(iconName);
+                                        if (defaultStream == null) continue;
+                                        using var defaultMemory = new MemoryStream();
+                                        defaultStream.CopyTo(defaultMemory);
+                                        iconIndex = poiIcons.Count;
+                                        poiIcons.Add("data:image/png;base64," + Convert.ToBase64String(defaultMemory.ToArray()));
+                                        poiIconIndices[iconName] = iconIndex;
+                                    }
+                                }
+                                else
+                                {
+                                    using var iconMemory = new MemoryStream();
+                                    iconStream.CopyTo(iconMemory);
+                                    iconIndex = poiIcons.Count;
+                                    poiIcons.Add("data:image/png;base64," + Convert.ToBase64String(iconMemory.ToArray()));
+                                    poiIconIndices[iconName] = iconIndex;
+                                }
+                            }
+
+                            double? poiElevation = TrySampleTerrainMeshElevation(
+                                poiX, poiY, xCoordinates, zCoordinates, heights, out double sampledPoiElevation)
                                 ? sampledPoiElevation : null;
-                            if (poiElevation.HasValue)
+                            if (poiElevation.HasValue && double.IsFinite(poiElevation.Value))
                             {
                                 result.Add(new
                                 {
                                     x = poiX - (minX + maxX) / 2,
                                     z = poiY - (minY + maxY) / 2,
                                     h = poiElevation.Value,
-                                    name = poi.Name ?? string.Empty
+                                    name = poi.Name ?? string.Empty,
+                                    iconIndex
                                 });
                             }
                         }
@@ -611,6 +645,7 @@ namespace hajk.Fragments
                         routeSegments = renderedRouteSegments,
                         routePointCount = renderedRoutePoints,
                         pois = poiPoints,
+                        poiIcons,
                         detailMap = corridorMapTiles?.Data,
                         viewExtent = Math.Max(
                             routeMaxX - routeMinX + 2 * padding,
@@ -2358,9 +2393,44 @@ function initializeViewer(){
  const route=buildRouteBuffers();
  const routeBufferBuildMs=performance.now()-jsInitStart-terrainBuildMs-terrainMeshBuildMs;
 
- const poiPositions=[];
- for(const poi of (data.pois||[]))poiPositions.push(poi.x,poi.h+5,poi.z);
- const poiBuffer=createArrayBuffer(new Float32Array(poiPositions));
+ const iconCellSize=64,iconColumns=4;
+ const iconAtlasWidth=iconColumns*iconCellSize;
+ const iconAtlasRows=Math.max(1,Math.ceil((data.poiIcons||[]).length/iconColumns));
+ const iconAtlasHeight=iconAtlasRows*iconCellSize;
+ const poiIconVertices=[];
+ for(const poi of (data.pois||[])){
+  const index=Math.max(0,Math.min((data.poiIcons||[]).length-1,poi.iconIndex||0));
+  const column=index%iconColumns,row=Math.floor(index/iconColumns);
+  const u0=column/iconColumns,u1=(column+1)/iconColumns;
+  const vTop=1-row/iconAtlasRows,vBottom=1-(row+1)/iconAtlasRows;
+  const px=poi.x,py=poi.h+12,pz=poi.z,size=16;
+  const vertex=(cx,cy,u,v)=>poiIconVertices.push(px,py,pz,cx,cy,u,v);
+  vertex(-size,-size,u0,vBottom);vertex(-size,size,u0,vTop);vertex(size,-size,u1,vBottom);
+  vertex(size,-size,u1,vBottom);vertex(-size,size,u0,vTop);vertex(size,size,u1,vTop);
+ }
+ const poiIconBuffer=createArrayBuffer(new Float32Array(poiIconVertices));
+ let poiIconTexture=null;
+ if((data.poiIcons||[]).length){
+  const iconImages=(data.poiIcons||[]).map(source=>new Promise(resolve=>{
+   const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>resolve(null);image.src=source;
+  }));
+  Promise.all(iconImages).then(images=>{
+   const atlas=document.createElement('canvas');atlas.width=iconAtlasWidth;atlas.height=iconAtlasHeight;
+   const context=atlas.getContext('2d');
+   images.forEach((image,index)=>{
+    if(!image)return;
+    const x=(index%iconColumns)*iconCellSize,y=Math.floor(index/iconColumns)*iconCellSize;
+    context.drawImage(image,x+4,y+4,iconCellSize-8,iconCellSize-8);
+   });
+   poiIconTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,poiIconTexture);
+   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   scheduleDraw();
+  });
+ }
 
  function buildPoiLabelPages(){
   const namedPois=(data.pois||[]).filter(poi=>poi.name);
@@ -2469,18 +2539,16 @@ function initializeViewer(){
    gl.drawArrays(gl.TRIANGLES,0,batch.vertexCount);
   }
 
-  if(poiPositions.length){
-   // POIs must depth-test against terrain but must not write depth and punch holes
-   // in the GPX line that is drawn immediately afterward.
-   gl.depthMask(false);
-   gl.useProgram(markerProgram.program);setCamera(markerProgram);
-   const ma=markerProgram.attributes,mu=markerProgram.uniforms;
-   bindAttribute(poiBuffer,ma.aPosition,3,0,0);
-   gl.uniform1f(mu.uPointSize,9);
-   gl.uniform4f(mu.uFillColor,1.0,0.9,0.1,1.0);
-   gl.uniform4f(mu.uOutlineColor,0.12,0.18,0.2,1.0);
-   gl.drawArrays(gl.POINTS,0,poiPositions.length/3);
-   gl.depthMask(true);
+  if(poiIconTexture&&(data.pois||[]).length){
+   gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+   gl.useProgram(labelProgram.program);setCamera(labelProgram);
+   const ia=labelProgram.attributes,iu=labelProgram.uniforms,stride=7*4;
+   bindAttribute(poiIconBuffer,ia.aPosition,3,stride,0);
+   bindAttribute(poiIconBuffer,ia.aCorner,2,stride,3*4);
+   bindAttribute(poiIconBuffer,ia.aUv,2,stride,5*4);
+   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,poiIconTexture);
+   gl.uniform1i(iu.uLabelAtlas,0);gl.drawArrays(gl.TRIANGLES,0,(data.pois||[]).length*6);
+   gl.disable(gl.BLEND);gl.depthMask(true);
   }
 
   // Keep terrain depth testing enabled so mountains occlude the GPX line.
