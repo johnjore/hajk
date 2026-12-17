@@ -278,7 +278,7 @@ namespace hajk
         internal static Task<bool> EnsureMissingRouteTilesAsync(GpxClass gpx, Action<int>? progress = null) =>
             EnsureRouteTilesAsync(gpx, missingOnly: true, progress);
 
-        private static async Task<bool> EnsureRouteTilesAsync(
+        private static Task<bool> EnsureRouteTilesAsync(
             GpxClass gpx, bool missingOnly, Action<int>? progress)
         {
             var segments = new List<List<(double Latitude, double Longitude, double? Elevation)>>();
@@ -304,6 +304,19 @@ namespace hajk
                 }
             }
 
+            return EnsureRouteTilesAsync(segments, missingOnly, progress);
+        }
+
+        /// <summary>Downloads only absent satellite tile records for the supplied 3D route segments.</summary>
+        internal static Task<bool> EnsureMissingRouteTilesAsync(
+            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
+            Action<int>? progress = null) =>
+            EnsureRouteTilesAsync(routeSegments, missingOnly: true, progress);
+
+        private static async Task<bool> EnsureRouteTilesAsync(
+            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> segments,
+            bool missingOnly, Action<int>? progress)
+        {
             if (segments.Count == 0)
             {
                 Log.Warning("Mapbox satellite download skipped: route or track has no segments with at least two points");
