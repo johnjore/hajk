@@ -468,7 +468,6 @@ namespace hajk.Fragments
 
         private static boundsType CreateDownloadBounds(Prepared3DData prepared)
         {
-            const double earthRadius = 6378137.0;
             static (double Longitude, double Latitude) ToGeographic(double x, double y)
             {
                 const double radius = 6378137.0;
