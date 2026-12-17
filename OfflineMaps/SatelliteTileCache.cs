@@ -60,7 +60,7 @@ namespace hajk
 
         private static async Task<bool> EnsureTilesAsync(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
-            int zoom, Action<int>? progress = null)
+            int zoom, Action<int>? progress = null, bool missingOnly = false)
         {
             if (zoom < MinZoom || zoom > MaxZoom || routeSegments.Count == 0)
                 return false;
@@ -131,8 +131,10 @@ namespace hajk
                             zoom, coordinate.X, tmsY).FirstOrDefault();
                     }
 
-                    if (existing?.TileData is { } cachedData && IsValidJpeg(cachedData) &&
-                        (DateTime.UtcNow - existing.CreateDate).TotalDays < CacheMaxAgeDays)
+                    if (missingOnly
+                        ? existing != null
+                        : existing?.TileData is { } cachedData && IsValidJpeg(cachedData) &&
+                          (DateTime.UtcNow - existing.CreateDate).TotalDays < CacheMaxAgeDays)
                     {
                         Interlocked.Increment(ref cached);
                         return;
@@ -202,8 +204,10 @@ namespace hajk
                             "SELECT * FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?",
                             zoom, coordinate.X, tmsY).FirstOrDefault();
 
-                        if (saved?.TileData is { } savedData && IsValidJpeg(savedData) &&
-                            (DateTime.UtcNow - saved.CreateDate).TotalDays < CacheMaxAgeDays)
+                        if (missingOnly
+                            ? saved != null
+                            : saved?.TileData is { } savedData && IsValidJpeg(savedData) &&
+                              (DateTime.UtcNow - saved.CreateDate).TotalDays < CacheMaxAgeDays)
                         {
                             Interlocked.Increment(ref cached);
                             return;
@@ -267,7 +271,15 @@ namespace hajk
         /// Mapbox imagery is stored only in MapboxSatellite.mbtiles, never in a rendered-style
         /// provider's MBTiles database.
         /// </summary>
-        internal static async Task<bool> EnsureRouteTilesAsync(GpxClass gpx, Action<int>? progress = null)
+        internal static Task<bool> EnsureRouteTilesAsync(GpxClass gpx, Action<int>? progress = null) =>
+            EnsureRouteTilesAsync(gpx, missingOnly: false, progress);
+
+        /// <summary>Downloads only absent satellite tile records for the 3D route corridor.</summary>
+        internal static Task<bool> EnsureMissingRouteTilesAsync(GpxClass gpx, Action<int>? progress = null) =>
+            EnsureRouteTilesAsync(gpx, missingOnly: true, progress);
+
+        private static async Task<bool> EnsureRouteTilesAsync(
+            GpxClass gpx, bool missingOnly, Action<int>? progress)
         {
             var segments = new List<List<(double Latitude, double Longitude, double? Elevation)>>();
 
@@ -299,9 +311,9 @@ namespace hajk
             }
 
             bool zoom15Complete = await EnsureTilesAsync(segments, MinZoom,
-                percent => progress?.Invoke(percent / 2));
+                percent => progress?.Invoke(percent / 2), missingOnly);
             bool zoom16Complete = await EnsureTilesAsync(segments, MaxZoom,
-                percent => progress?.Invoke(50 + percent / 2));
+                percent => progress?.Invoke(50 + percent / 2), missingOnly);
             progress?.Invoke(100);
             return zoom15Complete && zoom16Complete;
         }
