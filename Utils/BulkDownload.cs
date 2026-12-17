@@ -83,8 +83,30 @@ namespace hajk.Utilities
         {
             try
             {
-                //Tells the user, once, why nothing is downloaded when the selected map source can't be used for downloading
-                if (await TileCache.GetBulkDownloadUrlTemplateAsync() == null)
+                bool satelliteEnabled = Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false);
+
+                if (SatelliteTileCache.IsSatelliteOnlyOfflineSource)
+                {
+                    if (!SatelliteTileCache.HasMapboxToken)
+                    {
+                        Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.mapbox_satellite_requires_token));
+                        return;
+                    }
+
+                    // Satellite imagery is a GPX route/track corridor, not a POI basemap.
+                    if (pois)
+                    {
+                        pois = false;
+                        Log.Information("BulkDownload - Skipping POI imagery: Mapbox Satellite downloads are route/track-only");
+                    }
+
+                    if (!routes && !tracks)
+                    {
+                        Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.satellite_bulk_download_routes_tracks_only));
+                        return;
+                    }
+                }
+                else if (!satelliteEnabled && await TileCache.GetBulkDownloadUrlTemplateAsync() == null)
                 {
                     return;
                 }

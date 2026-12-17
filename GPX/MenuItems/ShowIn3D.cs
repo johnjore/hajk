@@ -23,14 +23,18 @@ namespace hajk.GPX
                 return;
             }
 
-            activity.FindViewById<Android.Views.View>(Resource.Id.fabCompass)!.Visibility = Android.Views.ViewStates.Gone;
-            activity.FindViewById<Android.Views.View>(Resource.Id.fabCamera)!.Visibility = Android.Views.ViewStates.Gone;
+            FragmentManager activeManager = manager;
+            Fragment activeList = list;
+            Android.Views.View? compassButton = activity.FindViewById<Android.Views.View>(Resource.Id.fabCompass);
+            Android.Views.View? cameraButton = activity.FindViewById<Android.Views.View>(Resource.Id.fabCamera);
+            if (compassButton != null) compassButton.Visibility = Android.Views.ViewStates.Gone;
+            if (cameraButton != null) cameraButton.Visibility = Android.Views.ViewStates.Gone;
 
-            manager.BeginTransaction()
-                .Hide(list)
-                .Add(Resource.Id.fragment_container, Fragment_gpx_3d.Create(vh.Id), "gpx-3d")
-                .AddToBackStack("gpx-3d")
-                .Commit();
+            FragmentTransaction transaction = activeManager.BeginTransaction();
+            transaction.Hide(activeList);
+            transaction.Add(Resource.Id.fragment_container, Fragment_gpx_3d.Create(vh.Id), "gpx-3d");
+            transaction.AddToBackStack("gpx-3d");
+            transaction.Commit();
         }
     }
 }

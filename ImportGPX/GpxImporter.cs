@@ -48,7 +48,7 @@ namespace hajk
                     return;
                 }
 
-                bool downloadOfflineMap = await AskDownloadOfflineMapAsync();
+                bool downloadOfflineMap = await AskDownloadOfflineMapAsync(gpx);
 
                 //Importing is CPU heavy, so keep it off the UI thread
                 await Task.Run(() => ImportAsync(gpx, downloadOfflineMap));
@@ -97,7 +97,7 @@ namespace hajk
                     return;
                 }
 
-                bool downloadOfflineMap = await AskDownloadOfflineMapAsync();
+                bool downloadOfflineMap = await AskDownloadOfflineMapAsync(selected);
                 await Task.Run(() => ImportAsync(selected, downloadOfflineMap));
             }
             catch (Exception ex)
@@ -431,14 +431,35 @@ namespace hajk
         /// Asks if the maps should be downloaded for offline usage. If they should, but the selected map source can't be used for
         /// downloading, the user is told why (once, not for every imported item) and the answer is no.
         /// </summary>
-        private static async Task<bool> AskDownloadOfflineMapAsync()
+        private static async Task<bool> AskDownloadOfflineMapAsync(GpxClass gpx)
         {
             if (!await AskAsync(Platform.AppContext.GetString(Resource.String.offline_map), Platform.AppContext.GetString(Resource.String.download_map_for_offline_usage_question)))
-            {
                 return false;
+
+            bool satelliteEnabled = Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false);
+            bool hasRouteOrTrack = gpx.Routes.Any(route => route.rtept.Count >= 2) ||
+                gpx.Tracks.Any(track => track.trkseg.Any(segment => segment.trkpt.Count >= 2));
+            bool satelliteAvailable = satelliteEnabled && hasRouteOrTrack && SatelliteTileCache.HasMapboxToken;
+            bool openStreetMapSelected = TileCache.GetBrowseSourceName().Equals(
+                TileCache.OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase);
+
+            if (openStreetMapSelected)
+            {
+                if (satelliteAvailable)
+                    return true;
+
+                if (satelliteEnabled && hasRouteOrTrack && !SatelliteTileCache.HasMapboxToken)
+                {
+                    await ShowMessageAsync(
+                        Platform.AppContext.GetString(Resource.String.token_required_title),
+                        Platform.AppContext.GetString(Resource.String.mapbox_satellite_requires_token));
+                    return false;
+                }
             }
 
-            return await TileCache.GetBulkDownloadUrlTemplateAsync() != null;
+            // A supported rendered-map source can be downloaded as before. Satellite is an
+            // additional route/track source and remains usable when the rendered source is OSM.
+            return await TileCache.GetBulkDownloadUrlTemplateAsync() != null || satelliteAvailable;
         }
 
         private static async Task<bool> AskAsync(string title, string message)
@@ -541,7 +562,8 @@ namespace hajk
                 };
                 await POIDatabase.SavePOIAsync(poi);
 
-                if (downloadOfflineMap)
+                bool satelliteOnly = SatelliteTileCache.IsSatelliteOnlyOfflineSource;
+                if (downloadOfflineMap && !satelliteOnly)
                 {
                     var bounds = new boundsType()
                     {
@@ -551,6 +573,10 @@ namespace hajk
                         maxlon = poi.Lon,
                     };
                     await DownloadRasterImageMap.DownloadMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId);
+                }
+                else if (downloadOfflineMap)
+                {
+                    Log.Information("GpxImporter - Skipping offline POI tile download: OpenStreetMap does not permit bulk downloads and satellite imagery is route/track-only");
                 }
 
                 return true;
@@ -773,7 +799,52 @@ namespace hajk
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
-                bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
+                bool satelliteRequested = Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false);
+                bool satelliteOnly = SatelliteTileCache.IsSatelliteOnlyOfflineSource;
+                bool mapDownloaded = true;
+                if (satelliteOnly)
+                {
+                    // OSM's usage policy does not permit bulk downloads. The selected
+                    // offline source is therefore Mapbox Satellite for this route/track.
+                    Log.Information("GpxImporter - Skipping OpenStreetMap bulk download; Mapbox Satellite is the offline imagery source");
+                }
+                else
+                {
+                    mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
+                }
+
+                bool satelliteDownloaded = true;
+                if (satelliteRequested)
+                {
+                    if (!SatelliteTileCache.HasMapboxToken)
+                    {
+                        satelliteDownloaded = false;
+                        Log.Warning("GpxImporter - Mapbox satellite imagery was requested, but the shared Mapbox token is not configured");
+                    }
+                    else
+                    {
+                        _ = Progressbar.UpdateProgressBar.CreateGUIAsync(
+                            Platform.AppContext.GetString(Resource.String.downloading_satellite_tiles));
+                        Progressbar.UpdateProgressBar.MessageBody = string.Format(
+                            Platform.AppContext.GetString(Resource.String.satellite_tile_download_progress), 0);
+                        try
+                        {
+                            satelliteDownloaded = await SatelliteTileCache.EnsureRouteTilesAsync(gpx, percent =>
+                            {
+                                Progressbar.UpdateProgressBar.Progress = percent;
+                                Progressbar.UpdateProgressBar.MessageBody = string.Format(
+                                    Platform.AppContext.GetString(Resource.String.satellite_tile_download_progress), percent);
+                            });
+                        }
+                        finally
+                        {
+                            Progressbar.UpdateProgressBar.Dismiss();
+                        }
+                    }
+
+                    if (!satelliteDownloaded)
+                        Log.Warning("GpxImporter - Mapbox satellite imagery is incomplete for route or track {Id}", id);
+                }
 
                 //Update with elevation data
                 GPXDataRouteTrack current = record;
@@ -815,7 +886,16 @@ namespace hajk
                     await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                ShowToast(mapDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
+                if (satelliteOnly && !satelliteDownloaded)
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_satellite_only), record.Name));
+                else if (satelliteOnly)
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_satellite_only_item), record.Name));
+                else if (!mapDownloaded)
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
+                else if (!satelliteDownloaded)
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_satellite_tiles), record.Name));
+                else
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name));
                 return true;
             }
             catch (Exception ex)

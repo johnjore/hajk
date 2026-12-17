@@ -31,6 +31,39 @@
         android:visibility="gone"
         android:elevation="10dp" />
 
+    <ImageView
+        android:id="@+id/imageMapboxLogo3d"
+        android:layout_width="115dp"
+        android:layout_height="30dp"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="8dp"
+        android:src="@drawable/mapbox_logo"
+        android:contentDescription="Mapbox"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/textSatelliteAttribution3d"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="8dp"
+        android:padding="4dp"
+        android:text="@string/mapbox_satellite_attribution"
+        android:textColor="#FFFFFF"
+        android:background="#99000000"
+        android:linksClickable="true"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/buttonToggleSatellite3d"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="72dp"
+        android:text="@string/use_mapbox_satellite"
+        android:elevation="8dp" />
+
     <Button
         android:id="@+id/buttonExitGpx3d"
         android:layout_width="wrap_content"
