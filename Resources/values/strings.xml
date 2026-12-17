@@ -437,4 +437,25 @@
     <string name="default_file_name">filename</string>
     <string name="export_filename">export</string>
 
+    <!-- The order must be the order of RouteTrackColors.Values -->
+    <string-array name="route_track_colour_names">
+        <item>Black</item>
+        <item>Dark red</item>
+        <item>Dark green</item>
+        <item>Dark yellow</item>
+        <item>Dark blue</item>
+        <item>Dark magenta</item>
+        <item>Dark cyan</item>
+        <item>Light gray</item>
+        <item>Dark gray</item>
+        <item>Red</item>
+        <item>Green</item>
+        <item>Yellow</item>
+        <item>Blue</item>
+        <item>Magenta</item>
+        <item>Cyan</item>
+        <item>White</item>
+        <item>Transparent</item>
+    </string-array>
+
 </resources>

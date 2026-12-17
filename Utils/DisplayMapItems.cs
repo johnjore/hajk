@@ -262,10 +262,24 @@ namespace hajk
                 Outline = null,
                 Line = new Pen
                 {
-                    Color = Mapsui.Styles.Color.FromString(colour),
+                    Color = ToMapColor(colour),
                     Width = 4,
                     PenStyle = PenStyle.Solid
                 }
+            };
+        }
+
+        /// <summary>
+        /// Converts a line colour name (see <see cref="RouteTrackColors"/>) to a Mapsui colour.
+        /// </summary>
+        private static Mapsui.Styles.Color ToMapColor(string colour)
+        {
+            //Mapsui does not know two of the Garmin names, and throws for a name it does not know
+            return colour switch
+            {
+                "DarkYellow" => Mapsui.Styles.Color.DarkGoldenRod,
+                "Transparent" => Mapsui.Styles.Color.Transparent,
+                _ => Mapsui.Styles.Color.FromString(colour),
             };
         }
 
@@ -454,14 +468,12 @@ namespace hajk
                 case GPXType.Track:
                     //All segments are drawn as one line
                     Coordinate[]? trackCoordinates = gpx?.Tracks.FirstOrDefault()?.trkseg.SelectMany(segment => segment.trkpt).Select(ToMercator).ToArray();
-                    string trackColor = lineColor ?? "Red";
-                    trackColor = trackColor == "DarkYellow" ? "DarkGoldenRod" : trackColor;
-                    return CreateRouteTrackLayer(trackCoordinates, Mapsui.Styles.Color.FromString(trackColor), CreateStyle(trackColor));
+                    string trackColor = lineColor ?? RouteTrackColors.DefaultFor(GPXType.Track);
+                    return CreateRouteTrackLayer(trackCoordinates, ToMapColor(trackColor), CreateStyle(trackColor));
                 case GPXType.Route:
                     Coordinate[]? routeCoordinates = gpx?.Routes.FirstOrDefault()?.rtept.Select(ToMercator).ToArray();
-                    string routeColor = lineColor ?? "Blue";
-                    routeColor = routeColor == "DarkYellow" ? "DarkGoldenRod" : routeColor;
-                    return CreateRouteTrackLayer(routeCoordinates, Mapsui.Styles.Color.FromString(routeColor), CreateStyle(routeColor));
+                    string routeColor = lineColor ?? RouteTrackColors.DefaultFor(GPXType.Route);
+                    return CreateRouteTrackLayer(routeCoordinates, ToMapColor(routeColor), CreateStyle(routeColor));
                 default:
                     Serilog.Log.Error("DisplayMapItems - GPXType not supported: {GpxType}", gpxType);
                     return null;

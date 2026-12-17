@@ -5,7 +5,18 @@ namespace hajk.Models
     /// <summary>Colours supported by the route and track editor and GPX import.</summary>
     public static class RouteTrackColors
     {
+        //The values are the colour names of the Garmin GPX extension. The order is the order of the dropdown in the
+        //editor, and of route_track_colour_names in strings.xml
         public static readonly string[] Values = ["Black", "DarkRed", "DarkGreen", "DarkYellow", "DarkBlue", "DarkMagenta", "DarkCyan", "LightGray", "DarkGray", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Transparent"];
+
+        private const string DefaultRouteColor = "Blue";
+        private const string DefaultTrackColor = "Red";
+
+        /// <summary>The line colour of a route or track that has none of its own.</summary>
+        public static string DefaultFor(GPXType type)
+        {
+            return type == GPXType.Route ? DefaultRouteColor : DefaultTrackColor;
+        }
     }
 
     /// <summary>

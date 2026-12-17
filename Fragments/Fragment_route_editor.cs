@@ -1,3 +1,4 @@
+using Android.Content;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
@@ -12,9 +13,10 @@ using Mapsui.Nts;
 using Mapsui.Projections;
 using Mapsui.Tiling.Layers;
 using Mapsui.UI.Android;
+using OxyPlot.Annotations;
 using SharpGPX;
 using SharpGPX.GPX1_1;
-using OxyPlot.Series;
+using System.Globalization;
 
 namespace hajk.Fragments
 {
@@ -22,21 +24,17 @@ namespace hajk.Fragments
     public class Fragment_route_editor : AndroidX.Fragment.App.Fragment
     {
         private const string RouteIdArgument = "route_id";
+        private const string PreviewLayerName = "route-editor-preview";
+        private const string SelectionLayerName = "route-editor-selection";
 
-        private static string GetColorName(string value)
-        {
-            return string.Concat(value.Select((character, index) =>
-                index > 0 && char.IsUpper(character)
-                    ? $" {char.ToLowerInvariant(character)}"
-                    : character.ToString()));
-        }
-
+        //Cancelled when the view is destroyed, so that work that is still running leaves the view and the map alone
+        private CancellationTokenSource? _viewLifetime;
         private GPXDataRouteTrack? _routeTrack;
         private GpxClass? _gpx;
         private Mapsui.Map? _map;
         private float _northRotation;
         private IReadOnlyList<hajk.GPX.Helpers.ElevationProfilePoint> _profilePoints = Array.Empty<hajk.GPX.Helpers.ElevationProfilePoint>();
-        private LineSeries? _selectionLine;
+        private LineAnnotation? _selectionLine;
         private OxyPlot.PlotModel? _elevationPlotModel;
         private MemoryLayer? _selectionLayer;
         private MapControl? _editorMapControl;
@@ -55,85 +53,64 @@ namespace hajk.Fragments
             Android.Views.View? view = inflater?.Inflate(Resource.Layout.fragment_route_editor, container, false);
             if (view != null)
             {
+                _viewLifetime = new CancellationTokenSource();
+
                 // Load database content after returning the view; never block Android's UI thread.
-                _ = InitializeEditorAsync(view);
+                _ = InitializeEditorAsync(view, _viewLifetime.Token);
             }
 
             return view;
         }
 
-        private async Task InitializeEditorAsync(Android.Views.View view)
+        private async Task InitializeEditorAsync(Android.Views.View view, CancellationToken viewDestroyed)
         {
             try
             {
-                Android.Content.Context? context = view.Context;
+                Context? context = view.Context;
                 if (context == null)
                 {
                     return;
                 }
 
                 int routeId = Arguments?.GetInt(RouteIdArgument) ?? 0;
-                _routeTrack = await RouteDatabase.GetRouteTrackAsync(routeId);
-                if (_routeTrack?.GPX == null)
+                GPXDataRouteTrack? routeTrack = await RouteDatabase.GetRouteTrackAsync(routeId);
+                if (viewDestroyed.IsCancellationRequested)
                 {
-                    Toast.MakeText(view.Context, view.Context.GetString(Resource.String.route_track_load_failed), ToastLength.Long)?.Show();
-                    ParentFragmentManager?.PopBackStack();
                     return;
                 }
 
-                _gpx = await Task.Run(() => GpxClass.FromXml(_routeTrack.GPX));
+                if (routeTrack?.GPX == null)
+                {
+                    Utils.Misc.ShowToast(context.GetString(Resource.String.route_track_load_failed));
+                    ClosePage();
+                    return;
+                }
+
+                GpxClass gpx = await Task.Run(() => GpxClass.FromXml(routeTrack.GPX));
+                if (viewDestroyed.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                _routeTrack = routeTrack;
+                _gpx = gpx;
 
                 EditText? name = view.FindViewById<EditText>(Resource.Id.editRouteName);
                 Spinner? color = view.FindViewById<Spinner>(Resource.Id.spinnerRouteColor);
-                TextView? distance = view.FindViewById<TextView>(Resource.Id.editRouteDistance);
-                TextView? ascentDescent = view.FindViewById<TextView>(Resource.Id.editRouteAscentDescent);
-                TextView? travelTime = view.FindViewById<TextView>(Resource.Id.editRouteTravelTime);
-                TextView? difficulty = view.FindViewById<TextView>(Resource.Id.editRouteDifficulty);
-
                 if (name == null || color == null)
                 {
                     Serilog.Log.Error("Fragment_route_editor - The editor layout is missing required fields");
                     return;
                 }
 
-                name.Text = _routeTrack.Name;
-                var adapter = new ArrayAdapter<string>(context, Android.Resource.Layout.SimpleSpinnerItem, RouteTrackColors.Values.Select(GetColorName).ToArray());
-                adapter.SetDropDownViewResource(Android.Resource.Layout.SimpleSpinnerDropDownItem);
-                color.Adapter = adapter;
+                name.Text = routeTrack.Name;
+                SetupColorSpinner(context, color, routeTrack);
+                ShowSummary(context, view, routeTrack);
 
-                string defaultColor = _routeTrack.LineColor ?? (_routeTrack.GPXType == GPXType.Route ? "Blue" : "Red");
-                int selectedColor = Array.IndexOf(RouteTrackColors.Values, defaultColor);
-                color.SetSelection(selectedColor >= 0 ? selectedColor : (_routeTrack.GPXType == GPXType.Route ? 0 : 1));
-
-                distance!.TextFormatted = Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.route_track_summary), _routeTrack.Distance.ToString("N1"), _routeTrack.Ascent, _routeTrack.Descent), Android.Text.FromHtmlOptions.ModeLegacy);
-                ascentDescent!.Visibility = ViewStates.Gone;
-                string naismithTime = FormatNaismithTime(_routeTrack.NaismithTravelTime);
-                travelTime!.TextFormatted = Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.naismith_summary), naismithTime), Android.Text.FromHtmlOptions.ModeLegacy);
-                difficulty!.TextFormatted = Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.shenandoah_summary), ShenandoahsHikingDifficulty.CalculateRating(_routeTrack.ShenandoahsScale)), Android.Text.FromHtmlOptions.ModeLegacy);
-
-                var elevationPlot = view.FindViewById<OxyPlot.Xamarin.Android.PlotView>(Resource.Id.editRouteElevationPlot);
-                if (elevationPlot != null)
+                await SetupElevationPlotAsync(view, gpx, viewDestroyed);
+                if (viewDestroyed.IsCancellationRequested)
                 {
-                    OxyPlot.PlotModel? elevationModel = await Task.Run(() => hajk.GPX.Helpers.CreatePlotModel(_gpx, out _profilePoints));
-                    if (elevationModel != null)
-                    {
-                        _elevationPlotModel = elevationModel;
-                        _selectionLine = new LineSeries
-                        {
-                            Color = OxyPlot.OxyColor.FromArgb(255, 220, 40, 40),
-                            StrokeThickness = 2,
-                            LineStyle = OxyPlot.LineStyle.Solid,
-                        };
-                        elevationModel.Series.Add(_selectionLine);
-                        elevationPlot.Model = elevationModel;
-                        elevationPlot.Controller = new ElevationPlotController(
-                            elevationPlot,
-                            touchX => SelectFromElevationPlot(elevationPlot, touchX));
-                    }
-                    else
-                    {
-                        elevationPlot.Visibility = ViewStates.Gone;
-                    }
+                    return;
                 }
 
                 SetupMap(view, RouteTrackColors.Values[color.SelectedItemPosition]);
@@ -141,6 +118,7 @@ namespace hajk.Fragments
                 {
                     SetSelectedDistance(_profilePoints[0].DistanceKm);
                 }
+
                 color.ItemSelected += (_, args) =>
                 {
                     if (args.Position >= 0 && args.Position < RouteTrackColors.Values.Length)
@@ -149,55 +127,194 @@ namespace hajk.Fragments
                     }
                 };
 
-                view.FindViewById<Android.Widget.Button>(Resource.Id.buttonCancelRouteEdit)!.Click += (_, _) => ParentFragmentManager?.PopBackStack();
-                view.FindViewById<Android.Widget.Button>(Resource.Id.buttonSaveRouteEdit)!.Click += async (_, _) =>
+                SetupButtons(view, name, color, viewDestroyed);
+                _ = UpdateTileStatusAsync(view, viewDestroyed);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Fragment_route_editor - InitializeEditorAsync()");
+            }
+        }
+
+        private static void SetupColorSpinner(Context context, Spinner color, GPXDataRouteTrack routeTrack)
+        {
+            //The names are in the same order as RouteTrackColors.Values
+            string[] names = context.Resources?.GetStringArray(Resource.Array.route_track_colour_names) ?? RouteTrackColors.Values;
+            var adapter = new ArrayAdapter<string>(context, Android.Resource.Layout.SimpleSpinnerItem, names);
+            adapter.SetDropDownViewResource(Android.Resource.Layout.SimpleSpinnerDropDownItem);
+            color.Adapter = adapter;
+
+            string defaultColor = RouteTrackColors.DefaultFor(routeTrack.GPXType);
+            int selected = Array.IndexOf(RouteTrackColors.Values, routeTrack.LineColor ?? defaultColor);
+            color.SetSelection(selected >= 0 ? selected : Array.IndexOf(RouteTrackColors.Values, defaultColor));
+        }
+
+        private static void ShowSummary(Context context, Android.Views.View view, GPXDataRouteTrack routeTrack)
+        {
+            SetHtml(view, Resource.Id.editRouteDistance, string.Format(context.GetString(Resource.String.route_track_summary), routeTrack.Distance.ToString("N1"), routeTrack.Ascent, routeTrack.Descent));
+            SetHtml(view, Resource.Id.editRouteTravelTime, string.Format(context.GetString(Resource.String.naismith_summary), FormatNaismithTime(context, routeTrack.NaismithTravelTime)));
+            SetHtml(view, Resource.Id.editRouteDifficulty, string.Format(context.GetString(Resource.String.shenandoah_summary), ShenandoahsHikingDifficulty.CalculateRating(routeTrack.ShenandoahsScale)));
+        }
+
+        private static void SetHtml(Android.Views.View view, int textViewId, string html)
+        {
+            TextView? textView = view.FindViewById<TextView>(textViewId);
+            if (textView != null)
+            {
+                textView.TextFormatted = Android.Text.Html.FromHtml(html, Android.Text.FromHtmlOptions.ModeLegacy);
+            }
+        }
+
+        private async Task SetupElevationPlotAsync(Android.Views.View view, GpxClass gpx, CancellationToken viewDestroyed)
+        {
+            var elevationPlot = view.FindViewById<OxyPlot.Xamarin.Android.PlotView>(Resource.Id.editRouteElevationPlot);
+            if (elevationPlot == null)
+            {
+                return;
+            }
+
+            var (model, profilePoints) = await Task.Run(() =>
+            {
+                OxyPlot.PlotModel? plotModel = hajk.GPX.Helpers.CreatePlotModel(gpx, out IReadOnlyList<hajk.GPX.Helpers.ElevationProfilePoint> points);
+                return (plotModel, points);
+            });
+
+            if (viewDestroyed.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _profilePoints = profilePoints;
+            if (model == null)
+            {
+                elevationPlot.Visibility = ViewStates.Gone;
+                return;
+            }
+
+            _elevationPlotModel = model;
+            _selectionLine = new LineAnnotation
+            {
+                Type = LineAnnotationType.Vertical,
+                X = profilePoints.Count > 0 ? profilePoints[0].DistanceKm : 0,
+                Color = OxyPlot.OxyColor.FromArgb(255, 220, 40, 40),
+                StrokeThickness = 2,
+                LineStyle = OxyPlot.LineStyle.Solid,
+            };
+            model.Annotations.Add(_selectionLine);
+            elevationPlot.Model = model;
+            elevationPlot.Controller = new ElevationPlotController(
+                elevationPlot,
+                touchX => SelectFromElevationPlot(elevationPlot, touchX));
+        }
+
+        private void SetupButtons(Android.Views.View view, EditText name, Spinner color, CancellationToken viewDestroyed)
+        {
+            var cancelButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonCancelRouteEdit);
+            var saveButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonSaveRouteEdit);
+            var downloadButton = view.FindViewById<Android.Widget.Button>(Resource.Id.buttonDownloadRouteTiles);
+
+            if (cancelButton != null)
+            {
+                cancelButton.Click += (_, _) => ClosePage();
+            }
+
+            if (saveButton != null)
+            {
+                saveButton.Click += async (_, _) =>
                 {
+                    //A second tap must not save again, and then leave the list as well
+                    saveButton.Enabled = false;
                     try
                     {
-                        _routeTrack.Name = name.Text?.Trim();
-                        _routeTrack.LineColor = RouteTrackColors.Values[color.SelectedItemPosition];
-                        string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(_routeTrack.GPXType, _gpx, _routeTrack.LineColor);
-                        if (thumbnail != null)
+                        await SaveAsync(name.Text, RouteTrackColors.Values[color.SelectedItemPosition]);
+                        if (!viewDestroyed.IsCancellationRequested)
                         {
-                            _routeTrack.ImageBase64String = thumbnail;
+                            ClosePage();
                         }
-                        await RouteDatabase.SaveRouteTrackAsync(_routeTrack);
-                        DisplayMapItems.RefreshRouteTrackOnMap(_routeTrack);
-                        Fragment_gpx.mAdapter?.UpdateItems(_routeTrack.GPXType);
-                        ParentFragmentManager?.PopBackStack();
                     }
                     catch (Exception ex)
                     {
                         Serilog.Log.Error(ex, "Fragment_route_editor - Save");
-                        Toast.MakeText(view.Context, view.Context.GetString(Resource.String.route_track_save_failed), ToastLength.Long)?.Show();
+                        Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.route_track_save_failed));
+                        saveButton.Enabled = true;
                     }
                 };
-
-                view.FindViewById<Android.Widget.Button>(Resource.Id.buttonDownloadRouteTiles)!.Click += async (_, _) => await DownloadMissingTilesAsync(view);
-                _ = UpdateTileStatusAsync(view);
             }
-            catch (Exception ex)
+
+            if (downloadButton != null)
             {
-                Serilog.Log.Error(ex, "Fragment_route_editor - OnCreateView()");
+                downloadButton.Click += async (_, _) =>
+                {
+                    downloadButton.Enabled = false;
+                    await DownloadMissingTilesAsync(view, viewDestroyed);
+                    downloadButton.Enabled = true;
+                };
             }
         }
 
-        private static string FormatNaismithTime(string? value)
+        private async Task SaveAsync(string? requestedName, string lineColor)
+        {
+            GPXDataRouteTrack opened = _routeTrack ?? throw new InvalidOperationException("No route or track is open");
+            GpxClass gpx = _gpx ?? throw new InvalidOperationException("No GPX is loaded");
+
+            string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(opened.GPXType, gpx, lineColor);
+
+            //Read the record again: a map or elevation download may have updated it since the editor was opened
+            GPXDataRouteTrack record = await RouteDatabase.GetRouteTrackAsync(opened.Id)
+                ?? throw new InvalidOperationException($"Route or track {opened.Id} no longer exists");
+
+            //An empty name keeps the name there was
+            string? newName = requestedName?.Trim();
+            if (!string.IsNullOrEmpty(newName))
+            {
+                record.Name = newName;
+            }
+
+            record.LineColor = lineColor;
+            if (record.GPX != null)
+            {
+                //So that an export has the name and the colour too
+                record.GPX = GarminGpx.ApplyNameAndLineColor(record.GPX, record.GPXType, record.Name, lineColor);
+            }
+
+            if (thumbnail != null)
+            {
+                record.ImageBase64String = thumbnail;
+            }
+
+            await RouteDatabase.SaveRouteTrackAsync(record);
+            DisplayMapItems.RefreshRouteTrackOnMap(record);
+            Fragment_gpx.mAdapter?.UpdateItems(record.GPXType);
+        }
+
+        private void ClosePage()
+        {
+            //Popping after the state has been saved throws
+            if (IsAdded && !ParentFragmentManager.IsStateSaved)
+            {
+                ParentFragmentManager.PopBackStack();
+            }
+        }
+
+        private static string FormatNaismithTime(Context context, string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
             {
-                return Android.App.Application.Context.GetString(Resource.String.NA);
+                return context.GetString(Resource.String.NA);
             }
 
-            if (TimeSpan.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out TimeSpan duration))
+            //Stored as hours:minutes, where the hours can be more than 23, which TimeSpan can not parse
+            string[] parts = value.Split(':');
+            if (parts.Length != 2
+                || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int hours)
+                || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minutes))
             {
-                int hours = (int)duration.TotalHours;
-                return hours > 0
-                ? string.Format(Platform.AppContext.GetString(Resource.String.duration_hours_minutes), hours, duration.Minutes)
-                : string.Format(Platform.AppContext.GetString(Resource.String.duration_minutes), duration.Minutes);
+                return value;
             }
 
-            return value;
+            return hours > 0
+                ? string.Format(context.GetString(Resource.String.duration_hours_minutes), hours, minutes)
+                : string.Format(context.GetString(Resource.String.duration_minutes), minutes);
         }
 
         private void SetupMap(Android.Views.View view, string color)
@@ -260,8 +377,8 @@ namespace hajk.Fragments
             (double longitude, double latitude) = SphericalMercator.ToLonLat(args.WorldPosition.X, args.WorldPosition.Y);
             var handler = new GPXUtils.PositionHandler();
             var tapped = new GPXUtils.Position(latitude, longitude, 0, false, null);
-            var nearest = _profilePoints.OrderBy(point => handler.CalculateDistance(tapped,
-                new GPXUtils.Position(point.Latitude, point.Longitude, 0, false, null), GPXUtils.DistanceType.Meters)).First();
+            var nearest = _profilePoints.MinBy(point => handler.CalculateDistance(tapped,
+                new GPXUtils.Position(point.Latitude, point.Longitude, 0, false, null), GPXUtils.DistanceType.Meters));
             SetSelectedDistance(nearest.DistanceKm);
         }
 
@@ -324,17 +441,11 @@ namespace hajk.Fragments
             }
 
             double selectedDistanceKm = Math.Clamp(distanceKm, _profilePoints[0].DistanceKm, _profilePoints[^1].DistanceKm);
-            var selected = _profilePoints.OrderBy(point => Math.Abs(point.DistanceKm - selectedDistanceKm)).First();
+            var selected = _profilePoints.MinBy(point => Math.Abs(point.DistanceKm - selectedDistanceKm));
 
             if (_selectionLine != null && _elevationPlotModel != null)
             {
-                OxyPlot.Axes.Axis? yAxis = _elevationPlotModel.Axes.FirstOrDefault(axis => axis.Position == OxyPlot.Axes.AxisPosition.Left);
-                _selectionLine.Points.Clear();
-                if (yAxis != null)
-                {
-                    _selectionLine.Points.Add(new OxyPlot.DataPoint(selectedDistanceKm, yAxis.ActualMinimum));
-                    _selectionLine.Points.Add(new OxyPlot.DataPoint(selectedDistanceKm, yAxis.ActualMaximum));
-                }
+                _selectionLine.X = selectedDistanceKm;
                 _elevationPlotModel.InvalidatePlot(false);
             }
 
@@ -355,7 +466,7 @@ namespace hajk.Fragments
             });
             if (_selectionLayer == null)
             {
-                _selectionLayer = new MemoryLayer { Name = "route-editor-selection", Enabled = true, Style = null };
+                _selectionLayer = new MemoryLayer { Name = SelectionLayerName, Enabled = true, Style = null };
                 _map.Layers.Add(_selectionLayer);
             }
             _selectionLayer.Features = new List<IFeature> { feature };
@@ -397,7 +508,7 @@ namespace hajk.Fragments
                 return;
             }
 
-            foreach (var oldLayer in _map.Layers.Where(layer => layer.Name == "route-editor-preview").ToList())
+            foreach (var oldLayer in _map.Layers.Where(layer => layer.Name == PreviewLayerName).ToList())
             {
                 _map.Layers.Remove(oldLayer);
             }
@@ -405,28 +516,35 @@ namespace hajk.Fragments
             MemoryLayer? layer = DisplayMapItems.CreateEditorLayer(_routeTrack, color);
             if (layer != null)
             {
-                layer.Name = "route-editor-preview";
+                layer.Name = PreviewLayerName;
                 layer.Enabled = true;
                 _map.Layers.Add(layer);
             }
         }
 
-        private async Task UpdateTileStatusAsync(Android.Views.View view)
+        private async Task UpdateTileStatusAsync(Android.Views.View view, CancellationToken viewDestroyed)
         {
             try
             {
-                if (_gpx == null)
+                Context? context = view.Context;
+                GpxClass? gpx = _gpx;
+                GPXDataRouteTrack? routeTrack = _routeTrack;
+                if (context == null || gpx == null || routeTrack == null)
                 {
                     return;
                 }
 
-                var mapStatus = await Task.Run(() => DownloadRasterImageMap.GetTileStatus(_gpx, _routeTrack!.Id));
-                var elevationStatus = await Task.Run(() => Elevation.GetTileStatus(_gpx));
+                var mapStatus = await Task.Run(() => DownloadRasterImageMap.GetTileStatus(gpx, routeTrack.Id));
+                var elevationStatus = await Task.Run(() => Elevation.GetTileStatus(gpx));
+                if (viewDestroyed.IsCancellationRequested)
+                {
+                    return;
+                }
 
-                view.FindViewById<TextView>(Resource.Id.editRouteMapTiles)!.TextFormatted =
-                    Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.route_editor_map_tiles_progress), mapStatus.Total - mapStatus.Missing, mapStatus.Total), Android.Text.FromHtmlOptions.ModeLegacy);
-                view.FindViewById<TextView>(Resource.Id.editRouteElevationTiles)!.TextFormatted =
-                    Android.Text.Html.FromHtml(string.Format(view.Context.GetString(Resource.String.route_editor_elevation_tiles_progress), elevationStatus.Total - elevationStatus.Missing, elevationStatus.Total), Android.Text.FromHtmlOptions.ModeLegacy);
+                SetHtml(view, Resource.Id.editRouteMapTiles,
+                    string.Format(context.GetString(Resource.String.route_editor_map_tiles_progress), mapStatus.Total - mapStatus.Missing, mapStatus.Total));
+                SetHtml(view, Resource.Id.editRouteElevationTiles,
+                    string.Format(context.GetString(Resource.String.route_editor_elevation_tiles_progress), elevationStatus.Total - elevationStatus.Missing, elevationStatus.Total));
             }
             catch (Exception ex)
             {
@@ -434,7 +552,7 @@ namespace hajk.Fragments
             }
         }
 
-        private async Task DownloadMissingTilesAsync(Android.Views.View view)
+        private async Task DownloadMissingTilesAsync(Android.Views.View view, CancellationToken viewDestroyed)
         {
             if (_gpx == null || _routeTrack == null)
             {
@@ -443,35 +561,45 @@ namespace hajk.Fragments
 
             try
             {
-                boundsType? bounds = _gpx.GetBounds();
+                GpxClass gpx = _gpx;
+                boundsType? bounds = gpx.GetBounds();
                 if (bounds == null)
                 {
-                    Toast.MakeText(view.Context, view.Context.GetString(Resource.String.route_track_bounds_missing), ToastLength.Long)?.Show();
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.route_track_bounds_missing));
                     return;
                 }
 
                 bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(bounds, _routeTrack.Id);
-                bool elevationDownloaded = await Elevation.DownloadElevationData(_gpx);
-                if (_map != null)
-                {
-                    await _map.RefreshDataAsync();
-                }
-                await UpdateTileStatusAsync(view);
+                bool elevationDownloaded = await Elevation.DownloadElevationData(gpx);
 
-                if (mapDownloaded && elevationDownloaded)
+                if (!viewDestroyed.IsCancellationRequested)
                 {
-                    Toast.MakeText(view.Context, view.Context.GetString(Resource.String.tiles_up_to_date), ToastLength.Short)?.Show();
+                    if (_map != null)
+                    {
+                        await _map.RefreshDataAsync();
+                    }
+
+                    await UpdateTileStatusAsync(view, viewDestroyed);
                 }
+
+                bool complete = mapDownloaded && elevationDownloaded;
+                Utils.Misc.ShowToast(
+                    Platform.AppContext.GetString(complete ? Resource.String.tiles_up_to_date : Resource.String.tile_download_failed),
+                    complete ? ToastLength.Short : ToastLength.Long);
             }
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "Fragment_route_editor - DownloadMissingTilesAsync()");
-                Toast.MakeText(view.Context, view.Context.GetString(Resource.String.tile_download_failed), ToastLength.Long)?.Show();
+                Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.tile_download_failed));
             }
         }
 
         public override void OnDestroyView()
         {
+            _viewLifetime?.Cancel();
+            _viewLifetime?.Dispose();
+            _viewLifetime = null;
+
             if (_editorMapControl != null)
             {
                 _editorMapControl.Info -= OnEditorMapInfo;

@@ -46,7 +46,7 @@ namespace hajk.GPX
                 record.ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(record.Distance, record.Ascent);
 
                 //Without a new thumbnail, the one of the original is kept. It shows the same line
-                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, reversed);
+                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, reversed, record.LineColor);
                 if (thumbnail != null)
                 {
                     record.ImageBase64String = thumbnail;

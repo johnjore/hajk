@@ -14,7 +14,6 @@ using SharpGPX.Extensions.Garmin;
 using SharpGPX.GPX1_1;
 using System.Globalization;
 using System.Xml;
-using System.Xml.Linq;
 
 namespace hajk
 {
@@ -257,8 +256,6 @@ namespace hajk
             return gpx.Routes.Count > 0 || gpx.Tracks.Count > 0 || gpx.Waypoints.Count > 0;
         }
 
-
-
         #endregion
 
         #region Dialogs and messages
@@ -326,7 +323,7 @@ namespace hajk
 
                         foreach ((rteType item, RadioGroup selection) in routeSelections)
                         {
-                            if (selection.CheckedRadioButtonId == 1)
+                            if (selection.CheckedRadioButtonId == ImportChoiceId)
                             {
                                 selected.Routes.Add(item);
                             }
@@ -334,13 +331,13 @@ namespace hajk
 
                         foreach ((trkType item, RadioGroup selection) in trackSelections)
                         {
-                            if (selection.CheckedRadioButtonId == 1)
+                            if (selection.CheckedRadioButtonId == ImportChoiceId)
                             {
                                 selected.Tracks.Add(item);
                             }
                         }
 
-                        if (poiSelection?.CheckedRadioButtonId == 1)
+                        if (poiSelection?.CheckedRadioButtonId == ImportChoiceId)
                         {
                             foreach (wptType waypoint in gpx.Waypoints)
                             {
@@ -384,6 +381,10 @@ namespace hajk
             });
         }
 
+        //The ids of the two radio buttons of each selection row. They only have to be unique within their RadioGroup
+        private const int ImportChoiceId = 1;
+        private const int SkipChoiceId = 2;
+
         private static RadioGroup AddSelectionRow(LinearLayout content, Context context, string label)
         {
             var row = new LinearLayout(context)
@@ -404,9 +405,9 @@ namespace hajk
             {
                 Orientation = Orientation.Horizontal,
             };
-            selection.AddView(new Android.Widget.RadioButton(context) { Text = Platform.AppContext.GetString(Resource.String.yes), Id = 1 });
-            selection.AddView(new Android.Widget.RadioButton(context) { Text = Platform.AppContext.GetString(Resource.String.no), Id = 2 });
-            selection.Check(1);
+            selection.AddView(new Android.Widget.RadioButton(context) { Text = Platform.AppContext.GetString(Resource.String.yes), Id = ImportChoiceId });
+            selection.AddView(new Android.Widget.RadioButton(context) { Text = Platform.AppContext.GetString(Resource.String.no), Id = SkipChoiceId });
+            selection.Check(ImportChoiceId);
             row.AddView(selection, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
 
             content.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
@@ -669,7 +670,7 @@ namespace hajk
                 Description = description,
                 GPX = gpxXml,
                 GPXStartLocation = FormatLocation(parsed.Positions[0]),
-                LineColor = GetLineColor(gpxXml, type),
+                LineColor = GPX.GarminGpx.ReadLineColor(gpxXml, type),
             };
             record.Id = await RouteDatabase.SaveRouteTrackAsync(record);
 
@@ -682,38 +683,6 @@ namespace hajk
             RefreshList(type);
 
             return true;
-        }
-
-        /// <summary>
-        /// Reads the Garmin GPX extension colour for the route or track. GPX itself has no standard line-colour field.
-        /// </summary>
-        private static string? GetLineColor(string gpxXml, GPXType type)
-        {
-            const string GarminExtensionsNamespace = "http://www.garmin.com/xmlschemas/GpxExtensions/v3";
-
-            try
-            {
-                XDocument document = XDocument.Parse(gpxXml);
-                XNamespace garmin = GarminExtensionsNamespace;
-                string itemName = type == GPXType.Route ? "rte" : "trk";
-                string extensionName = type == GPXType.Route ? "RouteExtension" : "TrackExtension";
-
-                XElement? item = document.Descendants().FirstOrDefault(element => element.Name.LocalName == itemName);
-                string? color = item?.Elements()
-                    .Where(element => element.Name.LocalName == "extensions")
-                    .SelectMany(element => element.Elements(garmin + extensionName))
-                    .SelectMany(element => element.Elements(garmin + "DisplayColor"))
-                    .Select(element => element.Value.Trim())
-                    .FirstOrDefault();
-
-                return RouteTrackColors.Values.FirstOrDefault(value =>
-                    string.Equals(value, color, StringComparison.OrdinalIgnoreCase));
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "GpxImporter - Unable to read the imported {GpxType} line colour", type);
-                return null;
-            }
         }
 
         private static GpxClass CreateGpx(string? name, string? description)
@@ -761,7 +730,7 @@ namespace hajk
                     return false;
                 }
 
-                //Download a 10 km buffer around the route/track for the 3D terrain view.
+                //Also download the surroundings of the route/track, as the 3D terrain view shows them.
                 boundsType tileBounds = ExpandTileBounds(routeBounds);
 
                 //Terrain elevation is required by the 3D viewer even when the GPX already
