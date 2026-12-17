@@ -243,19 +243,19 @@ namespace hajk
             //A tile that is up to date is not downloaded again, it only has to reference the id. Its data is not read for that.
             //If the tile has been removed since it was looked up, it is downloaded
             MapTile? existing = MbTileCache.FindTileInfo(zoom, x, tmsY);
-            if (existing != null && !IsStale(existing.CreateDate) && MbTileCache.AddReference(zoom, x, tmsY, id))
+            if (existing != null && !IsStale(existing) && MbTileCache.AddReference(zoom, x, tmsY, id))
             {
                 return (WasMissing: false, Failed: false);
             }
 
-            byte[]? data = await DownloadWithRetryAsync(BuildTileUrl(urlTemplate, zoom, x, y));
-            if (data == null)
+            TileDownloadResult? download = await DownloadWithRetryAsync(BuildTileUrl(urlTemplate, zoom, x, y));
+            if (download == null)
             {
                 return (WasMissing: true, Failed: true);
             }
 
             //Updates the tile that is there (keeping its id and its references), or creates it
-            if (!MbTileCache.SaveDownloadedTile(zoom, x, tmsY, data, id))
+            if (!MbTileCache.SaveDownloadedTile(zoom, x, tmsY, download.Value.Data, id, download.Value.ExpiresUtc))
             {
                 Log.Error("Failed to write tile {Zoom}/{X}/{TmsY} to the database", zoom, x, tmsY);
                 return (WasMissing: true, Failed: true);
@@ -264,15 +264,17 @@ namespace hajk
             return (WasMissing: true, Failed: false);
         }
 
-        private static async Task<byte[]?> DownloadWithRetryAsync(string url)
+        private readonly record struct TileDownloadResult(byte[] Data, DateTime? ExpiresUtc);
+
+        private static async Task<TileDownloadResult?> DownloadWithRetryAsync(string url)
         {
             for (int attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
             {
-                (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(url);
+                (DownloadOutcome outcome, byte[]? data, DateTime? expiresUtc) = await TryDownloadAsync(url);
 
-                if (outcome == DownloadOutcome.Success)
+                if (outcome == DownloadOutcome.Success && data != null)
                 {
-                    return data;
+                    return new TileDownloadResult(data, expiresUtc);
                 }
 
                 if (outcome == DownloadOutcome.Permanent || attempt == MaxDownloadAttempts)
@@ -288,7 +290,7 @@ namespace hajk
 
         internal static async Task<byte[]?> DownloadImageAsync(string imageUrl)
         {
-            (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(imageUrl);
+            var (outcome, data, _) = await TryDownloadAsync(imageUrl);
             return outcome == DownloadOutcome.Success ? data : null;
         }
 
@@ -323,7 +325,7 @@ namespace hajk
             return true;
         }
 
-        private static async Task<(DownloadOutcome Outcome, byte[]? Data)> TryDownloadAsync(string url)
+        private static async Task<(DownloadOutcome Outcome, byte[]? Data, DateTime? ExpiresUtc)> TryDownloadAsync(string url)
         {
             //The URL is not logged: it contains the access token
             try
@@ -332,8 +334,15 @@ namespace hajk
 
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
+                    if (response.Headers.CacheControl?.NoStore == true)
+                    {
+                        Log.Warning("Tile server marked the response no-store; the tile will not be cached");
+                        return (DownloadOutcome.Permanent, null, null);
+                    }
+
                     byte[] data = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                    return (DownloadOutcome.Success, data);
+                    DateTime? expiresUtc = GetCacheExpiryUtc(response);
+                    return (DownloadOutcome.Success, data, expiresUtc);
                 }
 
                 //Retry timeouts, rate limiting and server errors. Anything else (401, 403, 404...) will not change by asking again
@@ -342,18 +351,37 @@ namespace hajk
                     || (int)response.StatusCode >= 500;
 
                 Log.Warning("Tile download failed with status {StatusCode}", (int)response.StatusCode);
-                return (retryable ? DownloadOutcome.Retryable : DownloadOutcome.Permanent, null);
+                return (retryable ? DownloadOutcome.Retryable : DownloadOutcome.Permanent, null, null);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
                 Log.Warning(ex, "Tile download failed");
-                return (DownloadOutcome.Retryable, null);
+                return (DownloadOutcome.Retryable, null, null);
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "DownloadRasterImageMap - TryDownloadAsync()");
-                return (DownloadOutcome.Permanent, null);
+                return (DownloadOutcome.Permanent, null, null);
             }
+        }
+
+        private static DateTime? GetCacheExpiryUtc(HttpResponseMessage response)
+        {
+            var cacheControl = response.Headers.CacheControl;
+            if (cacheControl?.NoCache == true)
+            {
+                return DateTime.UtcNow;
+            }
+
+            if (cacheControl?.MaxAge is TimeSpan maxAge)
+            {
+                DateTimeOffset responseDate = response.Headers.Date ?? DateTimeOffset.UtcNow;
+                TimeSpan age = response.Headers.Age ?? TimeSpan.Zero;
+                return (responseDate + maxAge - age).UtcDateTime;
+            }
+
+            DateTimeOffset? expires = response.Content.Headers.Expires;
+            return expires?.UtcDateTime;
         }
 
         public static void LoadTileLayer()

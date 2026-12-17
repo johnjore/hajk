@@ -55,16 +55,35 @@ namespace hajk
             return (1 << zoom) - row - 1;
         }
 
-        /// <summary>A tile is stale once it is at least OfflineMaxAge days old.</summary>
-        internal static bool IsStale(DateTime createDateUtc)
+        /// <summary>Applies the selected provider's freshness policy to a cached tile.</summary>
+        internal static bool IsStale(MapTile tile)
         {
-            return (DateTime.UtcNow - createDateUtc).TotalDays >= Fragment_Preferences.OfflineMaxAge;
+            string provider = GetBrowseSourceName();
+            if (provider.Equals("Mapbox", StringComparison.OrdinalIgnoreCase))
+            {
+                return (tile.CacheExpiresUtc.HasValue && tile.CacheExpiresUtc.Value <= DateTime.UtcNow)
+                    || (DateTime.UtcNow - tile.CreateDate).TotalDays >= 30;
+            }
+
+            if (provider.Equals("Stadia Maps", StringComparison.OrdinalIgnoreCase))
+            {
+                return tile.CacheExpiresUtc.HasValue
+                    ? tile.CacheExpiresUtc.Value <= DateTime.UtcNow
+                    : (DateTime.UtcNow - tile.CreateDate).TotalDays >= Fragment_Preferences.OfflineMaxAge;
+            }
+
+            //OSM and Thunderforest permit retaining viewed tiles beyond HTTP expiry. The existing
+            //90-day interactive refresh remains a cache freshness choice, not a background bulk download.
+            return (DateTime.UtcNow - tile.CreateDate).TotalDays >= Fragment_Preferences.OfflineMaxAge;
         }
 
-        /// <summary>Tiles created after this moment are fresh, tiles created at or before it are stale.</summary>
+        /// <summary>Fallback age cutoff used by providers with a fixed maximum cache age.</summary>
         internal static DateTime GetFreshnessCutoffUtc()
         {
-            return DateTime.UtcNow.AddDays(-Fragment_Preferences.OfflineMaxAge);
+            int age = GetBrowseSourceName().Equals("Mapbox", StringComparison.OrdinalIgnoreCase)
+                ? 30
+                : Fragment_Preferences.OfflineMaxAge;
+            return DateTime.UtcNow.AddDays(-age);
         }
 
         /// <summary>Fills the {z}/{x}/{y} placeholders. <paramref name="y"/> must be the OSM (XYZ) row, not the TMS row.</summary>
@@ -286,6 +305,9 @@ namespace hajk
                 connection = new SQLiteConnection(filename, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex, true);
                 connection.CreateTable<MbTilesMetadata>();
                 connection.CreateTable<MapTile>();
+                //Existing MBTiles files predate per-tile HTTP expiry metadata.
+                try { connection.Execute("ALTER TABLE tiles ADD COLUMN expiresDate DATETIME NULL"); }
+                catch (SQLiteException) { /* Column already exists. */ }
                 connection.CreateIndex("tile_index", "tiles", new string[] { "zoom_level", "tile_column", "tile_row" }, true);
 
                 string appName = GetString(Resource.String.app_name);
@@ -336,7 +358,7 @@ namespace hajk
         public sealed class MbTileCache : IPersistentCache<byte[]>, IDisposable
         {
             //Everything needed to decide what to do with a tile. The tile data is large, so it is left out
-            private const string TileInfoColumns = "id, zoom_level, tile_column, tile_row, createDate, reference";
+            private const string TileInfoColumns = "id, zoom_level, tile_column, tile_row, createDate, expiresDate, reference";
 
             private static readonly object ActiveSync = new();
             private static readonly List<MbTileCache> OpenCaches = new();
@@ -427,7 +449,7 @@ namespace hajk
                         }
 
                         //Stale tiles are only a cache miss when browsing. Tiles belonging to a GPX/POI (reference set) are kept for offline use
-                        if (string.IsNullOrEmpty(tile.Reference) && IsStale(tile.CreateDate))
+                        if (string.IsNullOrEmpty(tile.Reference) && IsStale(tile))
                         {
                             return null;
                         }
@@ -489,15 +511,22 @@ namespace hajk
             /// <returns><c>false</c> if no database is open.</returns>
             public static bool TryRunMaintenance(out int emptyRemoved, out int duplicatesRemoved)
             {
-                emptyRemoved = 0;
-                duplicatesRemoved = 0;
-
                 SQLiteConnection? connection = SqlConn;
                 if (connection == null)
                 {
+                    emptyRemoved = 0;
+                    duplicatesRemoved = 0;
                     return false;
                 }
 
+                return TryRunMaintenance(connection, out emptyRemoved, out duplicatesRemoved);
+            }
+
+            /// <summary>Runs maintenance on a specific MBTiles connection without disturbing the active map cache.</summary>
+            public static bool TryRunMaintenance(SQLiteConnection connection, out int emptyRemoved, out int duplicatesRemoved)
+            {
+                emptyRemoved = 0;
+                duplicatesRemoved = 0;
                 int empty = 0;
                 int duplicates = 0;
 
@@ -512,7 +541,6 @@ namespace hajk
 
                 emptyRemoved = empty;
                 duplicatesRemoved = duplicates;
-
                 Log.Information("TileCache - Maintenance removed {Empty} tiles without data and {Duplicates} duplicate tiles", empty, duplicates);
                 return true;
             }
@@ -614,6 +642,15 @@ namespace hajk
 
                 lock (connection)
                 {
+                    string provider = GetBrowseSourceName();
+                    if (provider.Equals("Stadia Maps", StringComparison.OrdinalIgnoreCase) || provider.Equals("Mapbox", StringComparison.OrdinalIgnoreCase))
+                    {
+                        DateTime now = DateTime.UtcNow;
+                        return connection.Table<MapTile>().Count(x => x.ZoomLevel == zoomLevel && x.TileColumn == tileColumn && x.TileRow == tmsRow
+                            && (!x.CacheExpiresUtc.HasValue || x.CacheExpiresUtc.Value > now)
+                            && x.CreateDate > freshAfterUtc) > 0;
+                    }
+
                     return connection.Table<MapTile>().Count(x => x.ZoomLevel == zoomLevel && x.TileColumn == tileColumn && x.TileRow == tmsRow && x.CreateDate > freshAfterUtc) > 0;
                 }
             }
@@ -630,7 +667,11 @@ namespace hajk
                 lock (connection)
                 {
                     MapTile? tile = LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);
-                    return tile != null && tile.CreateDate > freshAfterUtc && TileReferences.Parse(tile.Reference).Contains(id);
+                    string provider = GetBrowseSourceName();
+                    bool fresh = tile != null && tile.CreateDate > freshAfterUtc
+                        && (!(provider.Equals("Stadia Maps", StringComparison.OrdinalIgnoreCase) || provider.Equals("Mapbox", StringComparison.OrdinalIgnoreCase))
+                            || !tile.CacheExpiresUtc.HasValue || tile.CacheExpiresUtc.Value > DateTime.UtcNow);
+                    return fresh && tile != null && TileReferences.Parse(tile.Reference).Contains(id);
                 }
             }
 
@@ -669,7 +710,7 @@ namespace hajk
             /// and adds the id to its references.
             /// </summary>
             /// <returns><c>false</c> if no database is open.</returns>
-            public static bool SaveDownloadedTile(int zoomLevel, int tileColumn, int tmsRow, byte[] data, int id)
+            public static bool SaveDownloadedTile(int zoomLevel, int tileColumn, int tmsRow, byte[] data, int id, DateTime? expiresUtc = null)
             {
                 SQLiteConnection? connection = SqlConn;
                 if (connection == null)
@@ -689,6 +730,7 @@ namespace hajk
                             TileRow = tmsRow,
                             TileData = data,
                             CreateDate = DateTime.UtcNow,
+                            CacheExpiresUtc = expiresUtc,
                             Reference = string.Empty,
                         };
                         TileReferences.Add(tile, id);
@@ -699,7 +741,7 @@ namespace hajk
                     //The tile is updated in place, so it keeps its id and the references of other GPX files
                     TileReferences.Add(tile, id);
 
-                    return connection.Execute("UPDATE tiles SET tile_data = ?, createDate = ?, reference = ? WHERE id = ?", data, DateTime.UtcNow, tile.Reference, tile.Id) > 0;
+                    return connection.Execute("UPDATE tiles SET tile_data = ?, createDate = ?, expiresDate = ?, reference = ? WHERE id = ?", data, DateTime.UtcNow, expiresUtc, tile.Reference, tile.Id) > 0;
                 }
             }
 

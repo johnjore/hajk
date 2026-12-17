@@ -29,6 +29,10 @@ namespace hajk.Models
         [Column("createDate")]
         public DateTime CreateDate { get; set; }
 
+        /// <summary>Provider HTTP cache expiry, when the response supplied one. Null means no expiry was supplied or captured.</summary>
+        [Column("expiresDate")]
+        public DateTime? CacheExpiresUtc { get; set; }
+
         /// <summary>
         /// JSON list of the GPX ids using the tile, e.g. [3,17]. Empty for tiles that were only browsed.
         /// See TileReferences.
