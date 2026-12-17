@@ -30,6 +30,9 @@
         public bool DrawTrackOnGui { get; set; }
         public bool MapLockNorth { get; set; }
         public string? TileBrowseSource { get; set; }
+        public string? SatelliteBrowseSource { get; set; }
+        public string? CopernicusClientId { get; set; }
+        public string? CopernicusClientSecret { get; set; }
         public string? CustomServerUrl { get; set; }
         public string? CustomToken { get; set; }
         public string? MapboxToken { get; set; }

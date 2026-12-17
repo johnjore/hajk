@@ -116,6 +116,17 @@
     <!-- Map Tile provider Start -->
     <string name="MapTileSources">"Map Tile Sources"</string>
     <string name="OSM_Browse_Source">"Tile Source"</string>
+    <string name="Satellite_Browse_Source">Satellite Imagery Source</string>
+    <string name="satellite_imagery_category">Satellite Imagery</string>
+    <string name="satellite_mapbox_token_note">Mapbox configuration</string>
+    <string name="satellite_mapbox_token_summary">Uses the Mapbox token configured under Map Tile Sources.</string>
+    <string name="CopernicusClientId">CopernicusClientId</string>
+    <string name="CopernicusClientIdTitle">Copernicus Data Space Client ID</string>
+    <string name="CopernicusClientSecret">CopernicusClientSecret</string>
+    <string name="CopernicusClientSecretTitle">Copernicus Data Space Client Secret</string>
+    <string name="satellite_source_mapbox">Mapbox Satellite</string>
+    <string name="satellite_source_eox_cloudless">EOX Cloudless</string>
+    <string name="satellite_source_copernicus">Copernicus Sentinel</string>
 
     <!-- Mapbox -->
     <string name="MapboxTokenTitle">Mapbox Token</string>
