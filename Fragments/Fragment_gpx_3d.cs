@@ -1896,12 +1896,15 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 @keyframes spin{to{transform:rotate(360deg)}}
 #fatal{display:none;position:fixed;inset:16px;align-items:center;justify-content:center;text-align:center;padding:18px;background:#fff;color:#263238;border:1px solid #90a4ae;border-radius:8px;z-index:10}
 #fatal.visible{display:flex}
+#elevation-toggle{position:fixed;top:12px;right:12px;z-index:4;padding:9px 12px;border:1px solid #607d8b;border-radius:6px;background:#fff;color:#263238;font-size:14px;font-weight:600;box-shadow:0 2px 6px #0003}
+#elevation-toggle:active{background:#e3edf2}
 </style>
 </head>
 <body>
 <canvas id="scene"></canvas>
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
+<button id="elevation-toggle" type="button" aria-pressed="true">Elevation colours: On</button>
 <script>
 'use strict';
 const data=__GPX_DATA__;
@@ -1923,6 +1926,14 @@ function initializeViewer(){
  // This allows closer inspection without moving the viewpoint below the terrain surface.
  const MIN_ZOOM=0.35,MAX_ZOOM=20;
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
+ let elevationColorEnabled=true;
+ const elevationToggle=document.getElementById('elevation-toggle');
+ elevationToggle.addEventListener('click',()=>{
+  elevationColorEnabled=!elevationColorEnabled;
+  elevationToggle.textContent='Elevation colours: '+(elevationColorEnabled?'On':'Off');
+  elevationToggle.setAttribute('aria-pressed',String(elevationColorEnabled));
+  scheduleDraw();
+ });
  const worldSize=40075016.68557849;
  const gridWidth=data.gridWidth,gridHeight=data.gridHeight;
  const routeColorMap={
@@ -1995,7 +2006,7 @@ function initializeViewer(){
  );
  const routeProgram=createProgram(
   'attribute vec3 aPosition;attribute vec3 aPrevious;attribute vec3 aNext;attribute float aSide;'+
-  commonUniformDeclarations+'uniform float uLineWidthPx;'+
+  commonUniformDeclarations+'uniform float uLineWidthPx;varying float vElevation;'+
   projectionFunction+
   'void main(){vec4 current=projectPoint(aPosition);vec2 p=current.xy/current.w;'+
   'vec2 before=projectPoint(aPrevious).xy;vec2 after=projectPoint(aNext).xy;'+
@@ -2005,10 +2016,18 @@ function initializeViewer(){
   'vec2 normal=vec2(-tangent.y,tangent.x);float denominator=max(0.5,abs(dot(normal,vec2(-d1.y,d1.x))));'+
   'float miter=min(2.0,1.0/denominator);'+
   'vec2 offset=normal*aSide*miter*uLineWidthPx*vec2(2.0/uViewport.x,2.0/uViewport.y);'+
-  'current.xy+=offset*current.w;gl_Position=current;}',
-  'precision mediump float;uniform vec4 uColor;void main(){gl_FragColor=uColor;}',
+  'current.xy+=offset*current.w;gl_Position=current;vElevation=aPosition.y-5.0;}',
+  'precision mediump float;uniform vec4 uColor;uniform float uElevationColorEnabled;varying float vElevation;'+
+  'vec3 elevationColour(float h){'+
+  'if(h<0.0)return vec3(0.10,0.42,0.72);'+
+  'if(h<250.0)return mix(vec3(0.10,0.42,0.72),vec3(0.10,0.62,0.30),h/250.0);'+
+  'if(h<500.0)return mix(vec3(0.10,0.62,0.30),vec3(0.95,0.86,0.20),(h-250.0)/250.0);'+
+  'if(h<1000.0)return mix(vec3(0.95,0.86,0.20),vec3(0.95,0.48,0.12),(h-500.0)/500.0);'+
+  'if(h<2000.0)return mix(vec3(0.95,0.48,0.12),vec3(0.78,0.12,0.16),(h-1000.0)/1000.0);'+
+  'return vec3(0.78,0.12,0.16);}'+
+  'void main(){gl_FragColor=uElevationColorEnabled>0.5?vec4(elevationColour(vElevation),1.0):uColor;}',
   ['aPosition','aPrevious','aNext','aSide'],
-  cameraUniforms.concat(['uLineWidthPx','uColor'])
+  cameraUniforms.concat(['uLineWidthPx','uColor','uElevationColorEnabled'])
  );
  const markerProgram=createProgram(
   'attribute vec3 aPosition;'+commonUniformDeclarations+'uniform float uPointSize;'+
@@ -2567,6 +2586,7 @@ function initializeViewer(){
    bindAttribute(route.lineBuffer,ra.aNext,3,stride,6*4);
    bindAttribute(route.lineBuffer,ra.aSide,1,stride,9*4);
    gl.uniform1f(ru.uLineWidthPx,3.5);
+   gl.uniform1f(ru.uElevationColorEnabled,elevationColorEnabled?1:0);
    const color=hexToRgba(routeColor);
    gl.uniform4f(ru.uColor,color[0],color[1],color[2],1);
    for(const segment of route.draws)gl.drawArrays(gl.TRIANGLE_STRIP,segment.first,segment.count);
