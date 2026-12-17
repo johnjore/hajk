@@ -1896,15 +1896,17 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 @keyframes spin{to{transform:rotate(360deg)}}
 #fatal{display:none;position:fixed;inset:16px;align-items:center;justify-content:center;text-align:center;padding:18px;background:#fff;color:#263238;border:1px solid #90a4ae;border-radius:8px;z-index:10}
 #fatal.visible{display:flex}
-#elevation-toggle{position:fixed;top:12px;right:12px;z-index:4;padding:9px 12px;border:1px solid #607d8b;border-radius:6px;background:#fff;color:#263238;font-size:14px;font-weight:600;box-shadow:0 2px 6px #0003}
-#elevation-toggle:active{background:#e3edf2}
+#colour-mode{position:fixed;top:12px;right:12px;z-index:4;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
+#colour-mode button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
+#colour-mode button.active{background:#263238;color:#fff}
+#colour-mode button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
 </style>
 </head>
 <body>
 <canvas id="scene"></canvas>
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
-<button id="elevation-toggle" type="button" aria-pressed="true">Slope colours: On</button>
+<div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-pressed="false">Line</button><button type="button" data-mode="gradient" class="active" aria-pressed="true">Slope</button><button type="button" data-mode="elevation" aria-pressed="false">Elev</button></div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
@@ -1926,14 +1928,17 @@ function initializeViewer(){
  // This allows closer inspection without moving the viewpoint below the terrain surface.
  const MIN_ZOOM=0.35,MAX_ZOOM=20;
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
- let elevationColorEnabled=true;
- const elevationToggle=document.getElementById('elevation-toggle');
- elevationToggle.addEventListener('click',()=>{
-  elevationColorEnabled=!elevationColorEnabled;
-  elevationToggle.textContent='Slope colours: '+(elevationColorEnabled?'On':'Off');
-  elevationToggle.setAttribute('aria-pressed',String(elevationColorEnabled));
+ let routeColorMode='gradient';
+ const colourModeButtons=document.querySelectorAll('#colour-mode button');
+ colourModeButtons.forEach(button=>button.addEventListener('click',()=>{
+  routeColorMode=button.dataset.mode;
+  colourModeButtons.forEach(item=>{
+   const active=item.dataset.mode===routeColorMode;
+   item.classList.toggle('active',active);
+   item.setAttribute('aria-pressed',String(active));
+  });
   scheduleDraw();
- });
+ }));
  const worldSize=40075016.68557849;
  const gridWidth=data.gridWidth,gridHeight=data.gridHeight;
  const routeColorMap={
@@ -2005,8 +2010,8 @@ function initializeViewer(){
   cameraUniforms.concat(['uDetailMap'])
  );
  const routeProgram=createProgram(
-  'attribute vec3 aPosition;attribute vec3 aPrevious;attribute vec3 aNext;attribute float aSide;attribute float aGrade;'+
-  commonUniformDeclarations+'uniform float uLineWidthPx;varying float vGrade;'+
+  'attribute vec3 aPosition;attribute vec3 aPrevious;attribute vec3 aNext;attribute float aSide;attribute float aGrade;attribute float aElevation;'+
+  commonUniformDeclarations+'uniform float uLineWidthPx;varying float vGrade;varying float vElevation;'+
   projectionFunction+
   'void main(){vec4 current=projectPoint(aPosition);vec2 p=current.xy/current.w;'+
   'vec2 before=projectPoint(aPrevious).xy;vec2 after=projectPoint(aNext).xy;'+
@@ -2016,8 +2021,8 @@ function initializeViewer(){
   'vec2 normal=vec2(-tangent.y,tangent.x);float denominator=max(0.5,abs(dot(normal,vec2(-d1.y,d1.x))));'+
   'float miter=min(2.0,1.0/denominator);'+
   'vec2 offset=normal*aSide*miter*uLineWidthPx*vec2(2.0/uViewport.x,2.0/uViewport.y);'+
-  'current.xy+=offset*current.w;gl_Position=current;vGrade=aGrade;}',
-  'precision mediump float;uniform vec4 uColor;uniform float uElevationColorEnabled;varying float vGrade;'+
+  'current.xy+=offset*current.w;gl_Position=current;vGrade=aGrade;vElevation=aElevation;}',
+  'precision mediump float;uniform vec4 uColor;uniform float uColorMode;varying float vGrade;varying float vElevation;'+
   'vec3 gradientColour(float grade){'+
   'if(grade<3.0)return vec3(0.10,0.72,0.24);'+
   'if(grade<9.0)return mix(vec3(0.10,0.72,0.24),vec3(0.65,0.82,0.16),(grade-3.0)/6.0);'+
@@ -2026,9 +2031,18 @@ function initializeViewer(){
   'if(grade<40.0)return mix(vec3(0.92,0.18,0.12),vec3(0.78,0.12,0.48),(grade-30.0)/10.0);'+
   'if(grade<50.0)return mix(vec3(0.78,0.12,0.48),vec3(0.48,0.12,0.72),(grade-40.0)/10.0);'+
   'return vec3(0.30,0.08,0.58);}'+
-  'void main(){gl_FragColor=uElevationColorEnabled>0.5?vec4(gradientColour(vGrade),1.0):uColor;}',
-  ['aPosition','aPrevious','aNext','aSide','aGrade'],
-  cameraUniforms.concat(['uLineWidthPx','uColor','uElevationColorEnabled'])
+  'vec3 elevationColour(float elevation){'+
+  'if(elevation<0.0)return vec3(0.38,0.05,0.62);'+
+  'float t=clamp(elevation/3000.0,0.0,1.0);'+
+  'if(t<0.17)return mix(vec3(0.38,0.05,0.62),vec3(0.10,0.20,0.90),t/0.17);'+
+  'if(t<0.34)return mix(vec3(0.10,0.20,0.90),vec3(0.0,0.75,0.95),(t-0.17)/0.17);'+
+  'if(t<0.50)return mix(vec3(0.0,0.75,0.95),vec3(0.10,0.75,0.25),(t-0.34)/0.16);'+
+  'if(t<0.67)return mix(vec3(0.10,0.75,0.25),vec3(0.95,0.90,0.05),(t-0.50)/0.17);'+
+  'if(t<0.84)return mix(vec3(0.95,0.90,0.05),vec3(1.0,0.45,0.05),(t-0.67)/0.17);'+
+  'return mix(vec3(1.0,0.45,0.05),vec3(0.90,0.05,0.05),(t-0.84)/0.16);}'+
+  'void main(){vec3 colour=uColorMode<0.5?uColor:(uColorMode<1.5?gradientColour(vGrade):elevationColour(vElevation));gl_FragColor=vec4(colour,1.0);}',
+  ['aPosition','aPrevious','aNext','aSide','aGrade','aElevation'],
+  cameraUniforms.concat(['uLineWidthPx','uColor','uColorMode'])
  );
  const markerProgram=createProgram(
   'attribute vec3 aPosition;'+commonUniformDeclarations+'uniform float uPointSize;'+
@@ -2364,7 +2378,7 @@ function initializeViewer(){
 
  function buildRouteBuffers(){
   const totalPoints=data.routeSegments.reduce((total,segment)=>total+segment.coordinates.length/3,0);
-  const values=new Float32Array(totalPoints*22);
+  const values=new Float32Array(totalPoints*24);
   const startMarkers=new Float32Array(3);
   const finishMarkers=new Float32Array(3);
   const draws=[];
@@ -2390,7 +2404,7 @@ function initializeViewer(){
      values[valueOffset++]=px;values[valueOffset++]=ph;values[valueOffset++]=pz;
      values[valueOffset++]=nx;values[valueOffset++]=nh;values[valueOffset++]=nz;
      values[valueOffset++]=side;
-     values[valueOffset++]=grade;
+     values[valueOffset++]=grade;values[valueOffset++]=points[current+1];
     }
    }
 
@@ -2586,14 +2600,15 @@ function initializeViewer(){
   if(route.draws.length){
    gl.useProgram(routeProgram.program);setCamera(routeProgram);
    const ra=routeProgram.attributes,ru=routeProgram.uniforms;
-   const stride=11*4;
+   const stride=12*4;
    bindAttribute(route.lineBuffer,ra.aPosition,3,stride,0);
    bindAttribute(route.lineBuffer,ra.aPrevious,3,stride,3*4);
    bindAttribute(route.lineBuffer,ra.aNext,3,stride,6*4);
    bindAttribute(route.lineBuffer,ra.aSide,1,stride,9*4);
    bindAttribute(route.lineBuffer,ra.aGrade,1,stride,10*4);
+   bindAttribute(route.lineBuffer,ra.aElevation,1,stride,11*4);
    gl.uniform1f(ru.uLineWidthPx,3.5);
-   gl.uniform1f(ru.uElevationColorEnabled,elevationColorEnabled?1:0);
+   gl.uniform1f(ru.uColorMode,routeColorMode==='line'?0:(routeColorMode==='gradient'?1:2));
    const color=hexToRgba(routeColor);
    gl.uniform4f(ru.uColor,color[0],color[1],color[2],1);
    for(const segment of route.draws)gl.drawArrays(gl.TRIANGLE_STRIP,segment.first,segment.count);
