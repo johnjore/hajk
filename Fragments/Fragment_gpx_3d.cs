@@ -1900,6 +1900,10 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 #colour-mode button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
 #colour-mode button.active{background:#263238;color:#fff}
 #colour-mode button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
+#terrain-exaggeration{position:fixed;top:52px;right:12px;z-index:4;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
+#terrain-exaggeration button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
+#terrain-exaggeration button.active{background:#263238;color:#fff}
+#terrain-exaggeration button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
 </style>
 </head>
 <body>
@@ -1907,6 +1911,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
 <div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
+<div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
@@ -1929,6 +1934,17 @@ function initializeViewer(){
  const MIN_ZOOM=0.35,MAX_ZOOM=20;
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
  let routeColorMode='gradient';
+ let terrainExaggeration=3;
+ const exaggerationButtons=document.querySelectorAll('#terrain-exaggeration button');
+ exaggerationButtons.forEach(button=>button.addEventListener('click',()=>{
+  terrainExaggeration=Number(button.dataset.exaggeration);
+  exaggerationButtons.forEach(item=>{
+   const active=Number(item.dataset.exaggeration)===terrainExaggeration;
+   item.classList.toggle('active',active);
+   item.setAttribute('aria-pressed',String(active));
+  });
+  scheduleDraw();
+ }));
  const colourModeButtons=document.querySelectorAll('#colour-mode button');
  colourModeButtons.forEach(button=>button.addEventListener('click',()=>{
   routeColorMode=button.dataset.mode;
@@ -1982,12 +1998,12 @@ function initializeViewer(){
   for(const name of uniformNames)result.uniforms[name]=gl.getUniformLocation(program,name);
   return result;
  }
- const cameraUniforms=['uViewport','uPan','uYaw','uPitch','uScale','uZoom','uBaseHeight','uVerticalScale','uDepthRange'];
+ const cameraUniforms=['uViewport','uPan','uYaw','uPitch','uScale','uZoom','uBaseHeight','uVerticalScale','uTerrainExaggeration','uDepthRange'];
  const projectionFunction=
   'vec4 projectPoint(vec3 p){'+
   'float c=cos(uYaw),s=sin(uYaw);'+
   'float xx=p.x*c-p.z*s;float zz=p.x*s+p.z*c;'+
-  'float v=(p.y-uBaseHeight)*uVerticalScale;'+
+  'float v=(p.y-uBaseHeight)*uVerticalScale*uTerrainExaggeration;'+
   'float sy=v*cos(uPitch)+zz*sin(uPitch);'+
   'float depth=-zz*cos(uPitch)+v*sin(uPitch);'+
   'float xNdc=xx*uScale*uZoom*2.0/uViewport.x+uPan.x;'+
@@ -1997,12 +2013,13 @@ function initializeViewer(){
  const commonUniformDeclarations=
   'uniform vec2 uViewport;uniform vec2 uPan;uniform float uYaw;uniform float uPitch;'+
   'uniform float uScale;uniform float uZoom;uniform float uBaseHeight;'+
-  'uniform float uVerticalScale;uniform float uDepthRange;';
+  'uniform float uVerticalScale;uniform float uTerrainExaggeration;uniform float uDepthRange;';
  const detailProgram=createProgram(
   'attribute vec3 aPosition;attribute vec2 aUv;attribute vec3 aNormal;'+commonUniformDeclarations+
   'varying vec2 vUv;varying float vLight;'+projectionFunction+
   'void main(){gl_Position=projectPoint(aPosition);vUv=aUv;'+
-  'vec3 n=normalize(aNormal);vLight=0.72+0.28*max(dot(n,normalize(vec3(-0.35,0.85,0.4))),0.0);}',
+  'vec3 n=normalize(vec3(aNormal.x,aNormal.y/uTerrainExaggeration,aNormal.z));'+
+  'vLight=0.72+0.28*max(dot(n,normalize(vec3(-0.35,0.85,0.4))),0.0);}',
   'precision mediump float;uniform sampler2D uDetailMap;varying vec2 vUv;varying float vLight;'+
   'void main(){vec4 mapColor=texture2D(uDetailMap,vUv);if(mapColor.a<0.5)discard;'+
   'gl_FragColor=vec4(mapColor.rgb*vLight,1.0);}',
@@ -2075,7 +2092,8 @@ function initializeViewer(){
   gl.uniform1f(u.uYaw,yaw);gl.uniform1f(u.uPitch,pitch);
   gl.uniform1f(u.uScale,viewScale);gl.uniform1f(u.uZoom,zoom);
   gl.uniform1f(u.uBaseHeight,baseHeight);gl.uniform1f(u.uVerticalScale,1.5);
-  gl.uniform1f(u.uDepthRange,depthRange);
+  gl.uniform1f(u.uTerrainExaggeration,terrainExaggeration);
+  gl.uniform1f(u.uDepthRange,depthRange*terrainExaggeration);
  }
  function createArrayBuffer(values){
   const buffer=gl.createBuffer();
