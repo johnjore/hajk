@@ -6,6 +6,8 @@ using Android.Views;
 using Android.Webkit;
 using Android.Widget;
 using GeoTiffCOG;
+using GPXUtils;
+using SharpGPX;
 using hajk.Data;
 using hajk.Models;
 using Mapsui.Projections;
@@ -27,6 +29,24 @@ namespace hajk.Fragments
         private const int MaxFineTerrainIntervals = 200;
         private const int MaxCoarseTerrainIntervals = 12;
         private Android.Webkit.WebView? _webView;
+        private GpsJavascriptBridge? _gpsBridge;
+
+        private sealed class GpsJavascriptBridge : Java.Lang.Object
+        {
+            [Android.Webkit.JavascriptInterface]
+            [Java.Interop.Export("getLocation")]
+            public string GetLocation()
+            {
+                Android.Locations.Location? location = LocationForegroundService.GetLocation();
+                if (location == null) return "null";
+                return JsonSerializer.Serialize(new
+                {
+                    latitude = location.Latitude,
+                    longitude = location.Longitude,
+                    altitude = location.HasAltitude ? location.Altitude : (double?)null
+                });
+            }
+        }
 
         private sealed class ElevationDiagnostics
         {
@@ -388,6 +408,8 @@ namespace hajk.Fragments
                 dialogBuilder.SetCancelable(false);
                 dialogBuilder.SetNegativeButton("Cancel", (_, _) => CancelPreflight());
                 dialogBuilder.SetPositiveButton("Continue", (_, _) => _ = LoadRouteAsync(view));
+                if (missingMapTiles != 0 || missingElevationTiles > 0)
+                    dialogBuilder.SetNeutralButton("Download", (_, _) => _ = DownloadMissingTilesAndRetryAsync(view));
                 dialogBuilder.Show();
             }
             catch (Exception ex)
@@ -399,6 +421,71 @@ namespace hajk.Fragments
             {
                 Volatile.Write(ref _preflightRunning, 0);
             }
+        }
+
+        private async Task DownloadMissingTilesAndRetryAsync(Android.Views.View view)
+        {
+            Prepared3DData? prepared = _prepared;
+            if (prepared == null || !IsAdded) return;
+
+            try
+            {
+                GpxClass gpx = await Task.Run(() => GpxClass.FromXml(prepared.Record.GPX));
+                boundsType downloadBounds = CreateDownloadBounds(prepared);
+                bool satelliteSource = Preferences.Get(SatelliteTileCache.UseMapboxSatellitePreferenceKey, false);
+
+                bool mapDownloaded;
+                if (satelliteSource)
+                {
+                    // Expired entries are purged by preflight. This path deliberately downloads
+                    // absent records only; it does not inspect or repair existing tile payloads.
+                    mapDownloaded = await SatelliteTileCache.EnsureMissingRouteTilesAsync(gpx);
+                }
+                else
+                {
+                    mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(downloadBounds, prepared.Record.Id);
+                }
+
+                bool elevationDownloaded = await Elevation.DownloadElevationData(gpx, downloadBounds);
+                Serilog.Log.Information(
+                    "Fragment_gpx_3d - Missing tile download finished: map/satellite {MapDownloaded}, elevation {ElevationDownloaded}; rerunning preflight",
+                    mapDownloaded, elevationDownloaded);
+
+                if (!IsAdded || _webView == null) return;
+                DiscardPreparedData();
+                await RunPreflightAsync(view);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Fragment_gpx_3d - Failed to download missing tiles");
+                if (IsAdded)
+                    Toast.MakeText(view.Context, "Unable to download all missing tiles; checking coverage again", ToastLength.Long)?.Show();
+                DiscardPreparedData();
+                if (IsAdded && _webView != null)
+                    await RunPreflightAsync(view);
+            }
+        }
+
+        private static boundsType CreateDownloadBounds(Prepared3DData prepared)
+        {
+            const double earthRadius = 6378137.0;
+            static (double Longitude, double Latitude) ToGeographic(double x, double y)
+            {
+                const double radius = 6378137.0;
+                double longitude = x / radius * 180.0 / Math.PI;
+                double latitude = (2.0 * Math.Atan(Math.Exp(y / radius)) - Math.PI / 2.0) * 180.0 / Math.PI;
+                return (longitude, Math.Clamp(latitude, -85.05112878, 85.05112878));
+            }
+
+            var (minLongitude, minLatitude) = ToGeographic(prepared.MinX, prepared.MinY);
+            var (maxLongitude, maxLatitude) = ToGeographic(prepared.MaxX, prepared.MaxY);
+            return new boundsType
+            {
+                minlat = (decimal)Math.Min(minLatitude, maxLatitude),
+                maxlat = (decimal)Math.Max(minLatitude, maxLatitude),
+                minlon = (decimal)Math.Min(minLongitude, maxLongitude),
+                maxlon = (decimal)Math.Max(minLongitude, maxLongitude)
+            };
         }
 
         private void DiscardPreparedData()
@@ -713,8 +800,25 @@ namespace hajk.Fragments
                     stageTimer.Restart();
                     CorridorMapTileSet? corridorMapTiles = prepared.CorridorMapTiles;
                     Serilog.Log.Information("Fragment_gpx_3d PERF - Reused pre-flight map corridor tile set");
+                    int gpsIconIndex = poiIcons.Count;
+                    using (Stream? dogIconStream = typeof(Fragment_gpx_3d).Assembly.GetManifestResourceStream("hajk.Images.Dog.png"))
+                    {
+                        if (dogIconStream != null)
+                        {
+                            using var dogIconMemory = new MemoryStream();
+                            dogIconStream.CopyTo(dogIconMemory);
+                            poiIcons.Add("data:image/png;base64," + Convert.ToBase64String(dogIconMemory.ToArray()));
+                        }
+                        else
+                        {
+                            Serilog.Log.Warning("3D GPS dog icon resource was not found");
+                            gpsIconIndex = -1;
+                        }
+                    }
+
                     var data = new
                     {
+                        gpsIconIndex,
                         gridWidth = xCoordinates.Length,
                         gridHeight = zCoordinates.Length,
                         xCoordinates = xCoordinates.Select(x => x - (minX + maxX) / 2).ToArray(),
@@ -751,6 +855,8 @@ namespace hajk.Fragments
 
                     _webView.Settings.JavaScriptEnabled = true;
                     _webView.Settings.DomStorageEnabled = true;
+                    _gpsBridge = new GpsJavascriptBridge();
+                    _webView.AddJavascriptInterface(_gpsBridge, "HajkGps");
                     var tileImages = corridorMapTiles?.Images;
                     Android.Widget.ProgressBar? progress = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dProgress);
                     var tileClient = new WebViewClientWithProgress(() =>
@@ -1891,6 +1997,8 @@ namespace hajk.Fragments
         {
             if (_webView != null)
             {
+                _webView.RemoveJavascriptInterface("HajkGps");
+                _gpsBridge = null;
                 _webView.LoadUrl("about:blank");
                 _webView.StopLoading();
                 _webView.Destroy();
@@ -2530,6 +2638,46 @@ function initializeViewer(){
   });
  }
 
+ const gpsIconBuffer=gl.createBuffer();
+ let gpsMarkerVisible=false;
+ function updateGpsMarker(location){
+  if(data.gpsIconIndex<0||!location||!Number.isFinite(location.latitude)||!Number.isFinite(location.longitude)){
+   gpsMarkerVisible=false;scheduleDraw();return;
+  }
+  const latitude=Math.max(-85.05112878,Math.min(85.05112878,location.latitude));
+  const longitude=location.longitude;
+  const mercatorX=longitude*6378137*Math.PI/180;
+  const mercatorY=Math.log(Math.tan((90+latitude)*Math.PI/360))*6378137;
+  const x=mercatorX-data.originX,z=mercatorY-data.originY;
+  const minZ=Math.min(data.zCoordinates[0],data.zCoordinates[data.zCoordinates.length-1]);
+  const maxZ=Math.max(data.zCoordinates[0],data.zCoordinates[data.zCoordinates.length-1]);
+  if(x<data.xCoordinates[0]||x>data.xCoordinates[data.xCoordinates.length-1]||z<minZ||z>maxZ){
+   gpsMarkerVisible=false;scheduleDraw();return;
+  }
+  const terrainSample=sampleTerrainVertex(x,z);
+  const height=terrainSample?terrainSample[0]:(Number.isFinite(location.altitude)?location.altitude:baseHeight);
+  const index=data.gpsIconIndex,column=index%iconColumns,row=Math.floor(index/iconColumns);
+  const u0=column/iconColumns,u1=(column+1)/iconColumns;
+  const vTop=1-row/iconAtlasRows,vBottom=1-(row+1)/iconAtlasRows;
+  const px=x,py=height+18,pz=z,size=28,vertices=[];
+  const vertex=(cx,cy,u,v)=>vertices.push(px,py,pz,cx,cy,u,v);
+  vertex(-size,-size,u0,vBottom);vertex(-size,size,u0,vTop);vertex(size,-size,u1,vBottom);
+  vertex(size,-size,u1,vBottom);vertex(-size,size,u0,vTop);vertex(size,size,u1,vTop);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gpsIconBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.DYNAMIC_DRAW);
+  gpsMarkerVisible=true;scheduleDraw();
+ }
+ function pollGpsLocation(){
+  try{
+   if(!poiIconTexture||!window.HajkGps)return;
+   const location=JSON.parse(window.HajkGps.getLocation());
+   if(location)updateGpsMarker(location);
+   else if(gpsMarkerVisible){gpsMarkerVisible=false;scheduleDraw();}
+  }catch(error){console.warn('Unable to update 3D GPS marker',error);}
+ }
+ setInterval(pollGpsLocation,5000);
+ setTimeout(pollGpsLocation,0);
+
  function buildPoiLabelPages(){
   const namedPois=(data.pois||[]).filter(poi=>poi.name);
   if(!namedPois.length)return [];
@@ -2637,15 +2785,24 @@ function initializeViewer(){
    gl.drawArrays(gl.TRIANGLES,0,batch.vertexCount);
   }
 
-  if(poiIconTexture&&(data.pois||[]).length){
+  if(poiIconTexture&&((data.pois||[]).length||gpsMarkerVisible)){
    gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
    gl.useProgram(labelProgram.program);setCamera(labelProgram);
    const ia=labelProgram.attributes,iu=labelProgram.uniforms,stride=7*4;
-   bindAttribute(poiIconBuffer,ia.aPosition,3,stride,0);
-   bindAttribute(poiIconBuffer,ia.aCorner,2,stride,3*4);
-   bindAttribute(poiIconBuffer,ia.aUv,2,stride,5*4);
    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,poiIconTexture);
-   gl.uniform1i(iu.uLabelAtlas,0);gl.drawArrays(gl.TRIANGLES,0,(data.pois||[]).length*6);
+   gl.uniform1i(iu.uLabelAtlas,0);
+   if((data.pois||[]).length){
+    bindAttribute(poiIconBuffer,ia.aPosition,3,stride,0);
+    bindAttribute(poiIconBuffer,ia.aCorner,2,stride,3*4);
+    bindAttribute(poiIconBuffer,ia.aUv,2,stride,5*4);
+    gl.drawArrays(gl.TRIANGLES,0,(data.pois||[]).length*6);
+   }
+   if(gpsMarkerVisible){
+    bindAttribute(gpsIconBuffer,ia.aPosition,3,stride,0);
+    bindAttribute(gpsIconBuffer,ia.aCorner,2,stride,3*4);
+    bindAttribute(gpsIconBuffer,ia.aUv,2,stride,5*4);
+    gl.drawArrays(gl.TRIANGLES,0,6);
+   }
    gl.disable(gl.BLEND);gl.depthMask(true);
   }
 
