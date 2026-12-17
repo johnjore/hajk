@@ -1998,12 +1998,12 @@ function initializeViewer(){
   for(const name of uniformNames)result.uniforms[name]=gl.getUniformLocation(program,name);
   return result;
  }
- const cameraUniforms=['uViewport','uPan','uYaw','uPitch','uScale','uZoom','uBaseHeight','uVerticalScale','uDepthRange'];
+ const cameraUniforms=['uViewport','uPan','uYaw','uPitch','uScale','uZoom','uBaseHeight','uVerticalScale','uTerrainExaggeration','uDepthRange'];
  const projectionFunction=
   'vec4 projectPoint(vec3 p){'+
   'float c=cos(uYaw),s=sin(uYaw);'+
   'float xx=p.x*c-p.z*s;float zz=p.x*s+p.z*c;'+
-  'float v=(p.y-uBaseHeight)*uVerticalScale;'+
+  'float v=(p.y-uBaseHeight)*uVerticalScale*uTerrainExaggeration;'+
   'float sy=v*cos(uPitch)+zz*sin(uPitch);'+
   'float depth=-zz*cos(uPitch)+v*sin(uPitch);'+
   'float xNdc=xx*uScale*uZoom*2.0/uViewport.x+uPan.x;'+
@@ -2013,19 +2013,18 @@ function initializeViewer(){
  const commonUniformDeclarations=
   'uniform vec2 uViewport;uniform vec2 uPan;uniform float uYaw;uniform float uPitch;'+
   'uniform float uScale;uniform float uZoom;uniform float uBaseHeight;'+
-  'uniform float uVerticalScale;uniform float uDepthRange;';
+  'uniform float uVerticalScale;uniform float uTerrainExaggeration;uniform float uDepthRange;';
  const detailProgram=createProgram(
-  'attribute vec3 aPosition;attribute vec2 aUv;attribute vec3 aNormal;'+commonUniformDeclarations+'uniform float uTerrainExaggeration;'+
+  'attribute vec3 aPosition;attribute vec2 aUv;attribute vec3 aNormal;'+commonUniformDeclarations+
   'varying vec2 vUv;varying float vLight;'+projectionFunction+
-  'void main(){vec3 terrainPosition=aPosition;terrainPosition.y=uBaseHeight+(aPosition.y-uBaseHeight)*uTerrainExaggeration;'+
-  'gl_Position=projectPoint(terrainPosition);vUv=aUv;'+
+  'void main(){gl_Position=projectPoint(aPosition);vUv=aUv;'+
   'vec3 n=normalize(vec3(aNormal.x,aNormal.y/uTerrainExaggeration,aNormal.z));'+
   'vLight=0.72+0.28*max(dot(n,normalize(vec3(-0.35,0.85,0.4))),0.0);}',
   'precision mediump float;uniform sampler2D uDetailMap;varying vec2 vUv;varying float vLight;'+
   'void main(){vec4 mapColor=texture2D(uDetailMap,vUv);if(mapColor.a<0.5)discard;'+
   'gl_FragColor=vec4(mapColor.rgb*vLight,1.0);}',
   ['aPosition','aUv','aNormal'],
-  cameraUniforms.concat(['uDetailMap','uTerrainExaggeration'])
+  cameraUniforms.concat(['uDetailMap'])
  );
  const routeProgram=createProgram(
   'attribute vec3 aPosition;attribute vec3 aPrevious;attribute vec3 aNext;attribute float aSide;attribute float aGrade;attribute float aElevation;'+
@@ -2093,7 +2092,8 @@ function initializeViewer(){
   gl.uniform1f(u.uYaw,yaw);gl.uniform1f(u.uPitch,pitch);
   gl.uniform1f(u.uScale,viewScale);gl.uniform1f(u.uZoom,zoom);
   gl.uniform1f(u.uBaseHeight,baseHeight);gl.uniform1f(u.uVerticalScale,1.5);
-  gl.uniform1f(u.uDepthRange,depthRange);
+  gl.uniform1f(u.uTerrainExaggeration,terrainExaggeration);
+  gl.uniform1f(u.uDepthRange,depthRange*terrainExaggeration);
  }
  function createArrayBuffer(values){
   const buffer=gl.createBuffer();
@@ -2590,7 +2590,6 @@ function initializeViewer(){
   const da=detailProgram.attributes,du=detailProgram.uniforms;
   const stride=8*4;
   gl.uniform1i(du.uDetailMap,0);
-  gl.uniform1f(du.uTerrainExaggeration,terrainExaggeration);
   for(const batch of detailTerrainMeshes){
    if(!batch.ready||(useZoom16?batch.zoom!==16:batch.zoom!==15))continue;
    bindAttribute(batch.buffer,da.aPosition,3,stride,0);
