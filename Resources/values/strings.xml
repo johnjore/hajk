@@ -166,8 +166,6 @@
 <string name="failed_to_export_pois_backup_folder">Failed to export POIs to the backup folder</string>
 <string name="exported_file_to_backup_folder">Exported \'{0}\' to the backup folder</string>
 <string name="failed_to_export_pois">Failed to export POIs</string>
-<string name="restore_completed">Restore completed</string>
-<string name="restore_finished_with_errors">Restore finished with errors</string>
 <string name="restore_failed_details">Failed: {0}. See the log for details.</string>
 <string name="connecting_to_databases">Connecting to databases...</string>
 <string name="invalid_gpx_file">is not a valid GPX file. Unable to import file.</string>
@@ -273,7 +271,7 @@
 <string name="save_upper">SAVE</string>
 <string name="delete_poi_message">Name: {0}\n\nDescription: {1}\n\nLocation: {2}</string>
 <string name="map_position_text">Location:\n{0}</string>
-<string name="route_track_summary">Length: {0} km    Ascent: {1} m    Descent: {2} m</string>
+<string name="route_track_summary">"Length: {0} km    Ascent: {1} m    Descent: {2} m"</string>
 <string name="naismith_summary">Naismith: {0}</string>
 <string name="shenandoah_summary">Shenandoah\'s Hiking Difficulty: {0}</string>
 <string name="recording_title">Recording</string>
@@ -298,8 +296,8 @@
 <string name="map_tile_db_not_open_export">The map tile database is not open, map tiles can\'t be exported</string>
 <string name="failed_to_download_map_tiles">{0} map tiles failed to download</string>
 <string name="map_tiles_export_skipped">{0} map tiles were not exported</string>
-<string name="bulk_download_completed">{0} downloaded</string>
-<string name="bulk_download_completed_with_failures">{0} downloaded, {1} failed</string>
+<string name="bulk_download_completed">Bulk download done: {0} downloaded</string>
+<string name="bulk_download_completed_with_failures">Bulk download done: {0} downloaded, {1} failed</string>
 <string name="no_new_map_tiles">The map file has no map tiles that are not in the map already</string>
 <string name="token_required_title">Token Required</string>
 <string name="server_required_title">Server Required</string>
@@ -399,7 +397,7 @@
     <string name="dialog_abort">Abort</string>
     <string name="dialog_retry">Retry</string>
     <string name="dialog_ignore">Ignore</string>
-    <string name="reversed_suffix"> - reversed</string>
+    <string name="reversed_suffix">" - reversed"</string>
 
 
     <string name="database_maintenance_done">Database maintenance done. Removed {0} empty and {1} duplicate map tiles</string>
@@ -447,6 +445,8 @@
     <string name="gpx3d_preflight_failed">Unable to validate the offline map and elevation tiles</string>
     <string name="gpx3d_no_elevation">No downloaded elevation tiles cover this route. Download its offline elevation data first.</string>
     <string name="gpx3d_view_failed">Unable to create the 3D view</string>
+    <string name="gpx3d_back">Back</string>
+    <string name="gpx3d_menu_show">Show in 3D</string>
 
     <!-- The order must be the order of RouteTrackColors.Values -->
     <string-array name="route_track_colour_names">

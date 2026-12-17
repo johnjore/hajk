@@ -32,7 +32,7 @@
 
     <item
         android:id="@+id/gpx_menu_showin3d"
-        android:title="Show in 3D" />
+        android:title="@string/gpx3d_menu_show" />
 
     <item
         android:id="@+id/gpx_menu_editroute"

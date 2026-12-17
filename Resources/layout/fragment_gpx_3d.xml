@@ -37,6 +37,6 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
         android:layout_margin="12dp"
-        android:text="Back"
+        android:text="@string/gpx3d_back"
         android:elevation="8dp" />
 </FrameLayout>
