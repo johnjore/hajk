@@ -602,9 +602,13 @@ namespace hajk.Fragments
                                 }
                             }
 
+                            // Use the terrain mesh when its surrounding samples are valid.
+                            // If the mesh cell is incomplete, read the local DEM directly so a
+                            // POI does not disappear merely because a neighbouring sample is missing.
                             double? poiElevation = TrySampleTerrainMeshElevation(
                                 poiX, poiY, xCoordinates, zCoordinates, heights, out double sampledPoiElevation)
-                                ? sampledPoiElevation : null;
+                                ? sampledPoiElevation
+                                : ReadLocalElevationProjected(poiY, poiX, elevationFiles, elevationDiagnostics);
                             if (poiElevation.HasValue && double.IsFinite(poiElevation.Value))
                             {
                                 result.Add(new
@@ -2403,7 +2407,7 @@ function initializeViewer(){
   const column=index%iconColumns,row=Math.floor(index/iconColumns);
   const u0=column/iconColumns,u1=(column+1)/iconColumns;
   const vTop=1-row/iconAtlasRows,vBottom=1-(row+1)/iconAtlasRows;
-  const px=poi.x,py=poi.h+12,pz=poi.z,size=16;
+  const px=poi.x,py=poi.h+12,pz=poi.z,size=20;
   const vertex=(cx,cy,u,v)=>poiIconVertices.push(px,py,pz,cx,cy,u,v);
   vertex(-size,-size,u0,vBottom);vertex(-size,size,u0,vTop);vertex(size,-size,u1,vBottom);
   vertex(size,-size,u1,vBottom);vertex(-size,size,u0,vTop);vertex(size,size,u1,vTop);
