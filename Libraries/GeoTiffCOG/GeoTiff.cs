@@ -187,18 +187,20 @@ namespace GeoTiffCOG
                     // Preserve the original reader's sequential scanline access.
                     // Cache the current row and advance only over rows not decoded yet,
                     // avoiding the former O(points * raster height) repeated reads.
-                    if (scanlineCache == null)
-                        scanlineCache = new byte[metadata.ScanlineSize];
+                    scanlineCache ??= new byte[metadata.ScanlineSize];
 
                     if (cachedScanline != y)
                     {
                         // A request behind the current decoder position requires a
                         // sequential restart, just as the original implementation did.
-                        if (y < lastSequentialScanline)
+                        // The same applies to the last row decoded, if the buffer no longer holds it.
+                        if (y <= lastSequentialScanline)
                         {
                             lastSequentialScanline = -1;
-                            cachedScanline = -1;
                         }
+
+                        // Reading overwrites the buffer: after a failed read it holds no row
+                        cachedScanline = -1;
 
                         for (int nextScanline = lastSequentialScanline + 1;
                              nextScanline <= y;

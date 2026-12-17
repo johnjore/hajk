@@ -392,7 +392,7 @@ namespace hajk.Fragments
 
         #region Routes, tracks and POIs
 
-        //The unpacked copy is ours to change, so a database of an older version of the app can be brought up to date (as ReplaceDBAsync does)
+        //The unpacked copy is ours to change, so a database of an older version of the app can be brought up to date
         private static SQLiteConnection OpenBackupDatabase(string path)
         {
             return new SQLiteConnection(path, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.FullMutex, true);
