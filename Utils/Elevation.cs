@@ -44,15 +44,9 @@ namespace hajk
         /// <summary>Counts elevation tiles covering a GPX that are not yet available locally.</summary>
         internal static (int Total, int Missing) GetTileStatus(GpxClass gpx)
         {
-            AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, gpx);
-            if (range == null)
-            {
-                return (0, 0);
-            }
-
-            int total = range.Count;
-            int missing = range.Count(tile => !IsDownloaded(GetTileFileName(tile)));
-            return (total, missing);
+            List<AwesomeTiles.Tile> tiles = GetElevationTiles(gpx, null);
+            int missing = tiles.Count(tile => !IsDownloaded(GetTileFileName(tile)));
+            return (tiles.Count, missing);
         }
 
         /// <summary>
@@ -65,11 +59,8 @@ namespace hajk
             {
                 Directory.CreateDirectory(GeoTiffFolder);
 
-                //Use explicit expanded bounds when supplied by GPX import; otherwise retain the GPX's own bounds.
-                AwesomeTiles.TileRange? tiles = bounds == null
-                    ? GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, gpx)
-                    : GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, bounds);
-                if (tiles == null)
+                List<AwesomeTiles.Tile> tiles = GetElevationTiles(gpx, bounds);
+                if (tiles.Count == 0)
                 {
                     return false;
                 }
@@ -97,6 +88,37 @@ namespace hajk
                 Serilog.Log.Error(ex, "Elevation - DownloadElevationData()");
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Returns DEM tiles intersecting the same 3 km GPX corridor used by the 3D map renderer.
+        /// Waypoint-only GPX data (POIs) retains its point/bounds-based coverage.
+        /// </summary>
+        private static List<AwesomeTiles.Tile> GetElevationTiles(GpxClass gpx, boundsType? fallbackBounds)
+        {
+            var segments = TileDownloadServices.GetRouteSegments(gpx);
+            int zoom = Fragment_Preferences.Elevation_Tile_Zoom;
+            if (segments.Count == 0)
+            {
+                AwesomeTiles.TileRange? fallbackRange = fallbackBounds == null
+                    ? GPXUtils.GPXUtils.GetTileRange(zoom, gpx)
+                    : GPXUtils.GPXUtils.GetTileRange(zoom, fallbackBounds);
+                return fallbackRange?.ToList() ?? new List<AwesomeTiles.Tile>();
+            }
+
+            int tileCount = 1 << zoom;
+            var tiles = new List<AwesomeTiles.Tile>();
+            foreach ((int x, int y) in TileDownloadServices.GetCorridorTileCoordinates(
+                segments, zoom, TileCache.ThreeDCorridorRadiusMeters))
+            {
+                double longitude = ((x + 0.5) / tileCount) * 360.0 - 180.0;
+                double mercatorY = Math.PI - (2.0 * Math.PI * (y + 0.5) / tileCount);
+                double latitude = Math.Atan(Math.Sinh(mercatorY)) * 180.0 / Math.PI;
+                AwesomeTiles.Tile? tile = AwesomeTiles.Tile.CreateAroundLocation(latitude, longitude, zoom);
+                if (tile != null) tiles.Add(tile);
+            }
+
+            return tiles;
         }
 
         /// <returns>The number of tiles that failed to download</returns>
