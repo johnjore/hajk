@@ -813,7 +813,7 @@ namespace hajk
                 }
                 else
                 {
-                    mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
+                    mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(gpx, id);
                 }
 
                 bool satelliteDownloaded = true;
