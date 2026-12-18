@@ -3,6 +3,7 @@ using hajk.Fragments;
 using hajk.Models;
 using Serilog;
 using SharpGPX;
+using SharpGPX.GPX1_1;
 
 namespace hajk.GPX
 {
@@ -58,7 +59,8 @@ namespace hajk.GPX
         }
 
         /// <summary>
-        /// Removes the id from the references of the map tiles that cover the route or track, at every zoom level that is downloaded.
+        /// Releases the route from every rendered-map and satellite MBTiles database. Satellite providers
+        /// use their own single zoom level and the same expanded route bounds used when downloading.
         /// </summary>
         private static async Task RemoveTileReferencesAsync(int id, string gpxXml)
         {
@@ -66,46 +68,18 @@ namespace hajk.GPX
 
             try
             {
-                await Task.Run(async () =>
+                await Task.Run(() =>
                 {
                     GpxClass gpx = GpxClass.FromXml(gpxXml);
-
-                    var ranges = new List<AwesomeTiles.TileRange>();
-                    for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
+                    boundsType? routeBounds = gpx.GetBounds();
+                    if (routeBounds == null)
                     {
-                        AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(zoom, gpx);
-                        if (range == null)
-                        {
-                            Log.Warning("Menus - No tile range for zoom level {Zoom} of route or track {Id}", zoom, id);
-                            continue;
-                        }
-
-                        ranges.Add(range);
+                        Log.Warning("Menus - Unable to get the bounds of route or track {Id}; tile references were not released", id);
+                        return;
                     }
 
-                    int totalTiles = ranges.Sum(range => range.Count);
-                    int doneTiles = 0;
-                    int lastPercent = -1;
-
-                    foreach (AwesomeTiles.TileRange range in ranges)
-                    {
-                        foreach (AwesomeTiles.Tile tile in range)
-                        {
-                            await MBTilesWriter.PurgeMapTile(id, tile);
-                            doneTiles++;
-
-                            //Only update the progress bar when the percentage changes
-                            int percent = doneTiles * 100 / totalTiles;
-                            if (percent != lastPercent)
-                            {
-                                lastPercent = percent;
-                                Progressbar.UpdateProgressBar.Progress = percent;
-                                Progressbar.UpdateProgressBar.MessageBody = $"{doneTiles} of {totalTiles}";
-                            }
-                        }
-                    }
-
-                    Log.Debug("Menus - Released {Count} tiles of route or track {Id}", doneTiles, id);
+                    TileDownloadServices.ReleaseRouteReferences(id, routeBounds, SatelliteTileCache.SatelliteDatabaseZooms);
+                    Log.Debug("Menus - Released tile references for route or track {Id} from rendered and satellite databases", id);
                 });
             }
             finally

@@ -126,11 +126,12 @@
     <string name="use_mapbox_satellite">Use Mapbox Satellite</string>
     <string name="switch_to_openstreetmap">Switch to OpenStreetMap</string>
     <string name="mapbox_satellite_attribution">© Mapbox · © Maxar</string>
-    <string name="mapbox_satellite_title">Download Mapbox Satellite</string>
-    <string name="mapbox_satellite_download_summary">When enabled, Save offline map downloads satellite imagery for routes and tracks. Uses the same Mapbox token as Map Tile Sources.</string>
-    <string name="mapbox_satellite_requires_token">Mapbox Satellite downloads require a Mapbox token. Add it under Settings → Map Tile Sources → Mapbox Token.</string>
+    <string name="mapbox_satellite_title">Download satellite imagery</string>
+    <string name="mapbox_satellite_download_summary">When enabled, Save offline map downloads imagery from the selected satellite provider for routes and tracks.</string>
+    <string name="satellite_provider_configuration_missing">The selected satellite provider needs credentials. Check its settings under Satellite imagery providers.</string>
+    <string name="mapbox_satellite_requires_token">The selected satellite provider needs credentials. Check its settings under Satellite imagery providers.</string>
     <string name="downloading_satellite_tiles">Downloading satellite imagery</string>
-    <string name="satellite_tile_download_progress">Mapbox satellite imagery: {0}%</string>
+    <string name="satellite_tile_download_progress">Satellite imagery: {0}%</string>
 
     <!-- Satellite imagery provider settings -->
     <string name="satellite_imagery_category">Satellite imagery providers</string>
@@ -214,10 +215,10 @@
 <string name="creating_new_overview_image">Creating new overview image</string>
 <string name="finished_downloads_for_item">Finished downloads for \'{0}\'</string>
 <string name="finished_item_incomplete_tiles">Finished \'{0}\', but not all map tiles were downloaded</string>
-    <string name="finished_item_incomplete_satellite_tiles">Finished \'{0}\', but not all Mapbox satellite tiles were downloaded</string>
-<string name="finished_satellite_only_item">Saved Mapbox satellite imagery for \'{0}\'. OpenStreetMap tiles were not downloaded.</string>
-<string name="finished_item_incomplete_satellite_only">Finished \'{0}\', but some Mapbox satellite imagery could not be downloaded. OpenStreetMap tiles were not downloaded.</string>
-<string name="satellite_bulk_download_routes_tracks_only">Mapbox satellite imagery is downloaded for routes and tracks, not POIs.</string>
+    <string name="finished_item_incomplete_satellite_tiles">Finished '{0}', but not all satellite imagery tiles were downloaded</string>
+<string name="finished_satellite_only_item">Saved satellite imagery for '{0}'. OpenStreetMap tiles were not downloaded.</string>
+<string name="finished_item_incomplete_satellite_only">Finished '{0}', but some satellite imagery could not be downloaded. OpenStreetMap tiles were not downloaded.</string>
+<string name="satellite_bulk_download_routes_tracks_only">Satellite imagery is downloaded for routes and tracks, not POIs.</string>
 <string name="unable_to_update_route_track_not_found">Unable to update, the route or track was not found</string>
 <string name="unable_to_update_item">Unable to update \'{0}\'</string>
 <string name="failed_to_update_item">Failed to update \'{0}\'</string>

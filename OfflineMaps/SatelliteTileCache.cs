@@ -1,309 +1,393 @@
-using hajk.Models;
 using Serilog;
-using SQLite;
-using SharpGPX;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 
 namespace hajk
 {
-    /// <summary>Provider-isolated Mapbox satellite imagery cache for offline routes and the 3D viewer.</summary>
+    /// <summary>
+    /// Satellite source adapters. They contain only source identity, zoom, attribution, freshness,
+    /// authentication and request construction; tile planning and storage live in TileDownloadServices.
+    /// </summary>
     internal static class SatelliteTileCache
     {
-        // Keep satellite providers in separate MBTiles files; rendered Mapbox styles use Mapbox.mbtiles.
+        internal const string EoxDatabaseFileName = "EOXCloudless.mbtiles";
+        internal const string CopernicusDatabaseFileName = "CopernicusSentinel.mbtiles";
         internal const string MapboxDatabaseFileName = "MapboxSatellite.mbtiles";
         internal const string DownloadPreferenceKey = "DownloadMapboxSatellite";
         internal const string UseMapboxSatellitePreferenceKey = "ThreeDMapSatellite";
-        internal static bool HasMapboxToken => !string.IsNullOrWhiteSpace(GetMapboxToken());
+
+        private const string TokenEndpoint =
+            "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token";
+        private const string ProcessEndpoint = "https://sh.dataspace.copernicus.eu/process/v1";
+        private const string ProcessEvalscript =
+            "//VERSION=3\n" +
+            "function setup() { return { input: [\"B02\", \"B03\", \"B04\"], output: { id: \"default\", bands: 3 } }; }\n" +
+            "function evaluatePixel(sample) { return [2.5 * sample.B04, 2.5 * sample.B03, 2.5 * sample.B02]; }";
+
+        private static readonly SemaphoreSlim TokenLock = new(1, 1);
+        private static string? _accessToken;
+        private static string? _tokenClientId;
+        private static string? _tokenCredentialFingerprint;
+        private static DateTime _tokenExpiresUtc;
+
+        private sealed class Provider
+        {
+            internal string Name { get; init; } = string.Empty;
+            internal string DisplayName { get; init; } = string.Empty;
+            internal string DatabaseFileName { get; init; } = string.Empty;
+            internal int Zoom { get; init; }
+            internal string Attribution { get; init; } = string.Empty;
+            internal string Description { get; init; } = string.Empty;
+            internal TimeSpan? CacheLifetime { get; init; }
+            internal Func<int, int, CancellationToken, Task<HttpRequestMessage>> CreateRequestAsync { get; init; }
+                = (_, _, _) => throw new NotImplementedException();
+            internal Func<bool> IsConfigured { get; init; } = () => true;
+        }
+
+        internal static bool HasMapboxToken =>
+            !string.IsNullOrWhiteSpace(Preferences.Get(Fragment_Preferences.MapboxTokenPreferenceKey, string.Empty));
+
         internal static bool IsSatelliteOnlyOfflineSource =>
             Preferences.Get(DownloadPreferenceKey, false) &&
-            TileCache.GetBrowseSourceName().Equals(TileCache.OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase);
+            TileCache.GetBrowseSourceName().Equals(
+                TileCache.OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase);
 
-        private static string GetMapboxToken() =>
-            Preferences.Get(Fragment_Preferences.MapboxTokenPreferenceKey, string.Empty);
-        private const int MinZoom = TileCache.ThreeDDetailZoom;
-        private const int MaxZoom = TileCache.ThreeDHighZoom;
-        private const int CacheMaxAgeDays = 30;
-        private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(45) };
-        private static readonly SemaphoreSlim DownloadLimit = new(6);
-        private static readonly object DatabaseSync = new();
-
-        internal static bool IsValidJpeg(byte[]? data) =>
-            data is { Length: >= 4 } && data[0] == 0xFF && data[1] == 0xD8 &&
-            data[2] == 0xFF && data[^2] == 0xFF && data[^1] == 0xD9;
-
-        /// <summary>Removes expired imagery before it can be used by the 3D renderer.</summary>
-        internal static void PurgeExpiredTiles()
+        internal static bool HasSelectedProviderConfiguration
         {
-            string databasePath = Path.Combine(Fragment_Preferences.MapFolder, MapboxDatabaseFileName);
-            if (!File.Exists(databasePath))
-                return;
-
-            try
+            get
             {
-                using var database = new SQLiteConnection(databasePath,
-                    SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.FullMutex, true);
-                lock (DatabaseSync)
-                {
-                    int deleted = DeleteExpiredTiles(database);
-                    if (deleted > 0)
-                        Log.Information("Removed {ExpiredTileCount} expired Mapbox satellite tiles", deleted);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "Unable to remove expired Mapbox satellite tiles");
+                Provider provider = GetSelectedProvider();
+                return provider.IsConfigured();
             }
         }
 
-        private static int DeleteExpiredTiles(SQLiteConnection database) =>
-            database.Execute("DELETE FROM tiles WHERE createDate <= ?", DateTime.UtcNow.AddDays(-CacheMaxAgeDays));
+        internal static string SelectedProviderName => GetSelectedProvider().DisplayName;
 
-        private static async Task<bool> EnsureTilesAsync(
-            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
-            int zoom, Action<int>? progress = null)
+        internal static bool IsValidJpeg(byte[]? data) =>
+            TileDownloadServices.IsValidJpeg(data);
+
+        internal static IReadOnlyDictionary<string, int> SatelliteDatabaseZooms =>
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                [EoxDatabaseFileName] = 14,
+                [CopernicusDatabaseFileName] = 14,
+                [MapboxDatabaseFileName] = 16
+            };
+
+        /// <summary>Downloads the selected provider over the same expanded bounds used for elevation and rendered maps.</summary>
+        internal static async Task<bool> EnsureRouteTilesAsync(
+            boundsType expandedBounds, int routeId, Action<int>? progress = null)
         {
-            if (zoom < MinZoom || zoom > MaxZoom || routeSegments.Count == 0)
-                return false;
-
-            string token = GetMapboxToken();
-            if (string.IsNullOrWhiteSpace(token))
+            Provider provider = GetSelectedProvider();
+            if (!provider.IsConfigured())
             {
-                Log.Warning("Mapbox satellite download requires the shared Mapbox token in Map Tile Sources settings");
+                Log.Warning("Satellite downloads for {Provider} are not configured", provider.Name);
                 return false;
             }
 
-            string folder = Fragment_Preferences.MapFolder;
-            Directory.CreateDirectory(folder);
-            string databasePath = Path.Combine(folder, MapboxDatabaseFileName);
+            AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(provider.Zoom, expandedBounds);
+            string databasePath = Path.Combine(Fragment_Preferences.MapFolder, provider.DatabaseFileName);
+            // Older Mapbox satellite caches may contain z15 and z16 tiles. The provider contract
+            // is exactly one zoom per database, so remove legacy/out-of-policy rows before reuse.
+            TileDownloadServices.RemoveTilesOutsideZoom(databasePath, provider.Zoom);
+            TileDownloadPlan? plan = TileDownloadServices.PlanTiles(provider.Zoom, range);
 
-            using var database = new SQLiteConnection(databasePath,
-                SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex, true);
-            lock (DatabaseSync)
+            if (plan == null)
             {
-                database.CreateTable<MbTilesMetadata>();
-                database.CreateTable<MapTile>();
-                database.CreateIndex("satellite_tile_index", "tiles",
-                    new[] { "zoom_level", "tile_column", "tile_row" }, true);
-                string appName = Android.App.Application.Context.GetString(Resource.String.app_name);
-                foreach (var metadata in new[]
-                {
-                    new MbTilesMetadata { Name = "name", Value = appName + " Mapbox Satellite" },
-                    new MbTilesMetadata { Name = "format", Value = "jpg" },
-                    new MbTilesMetadata { Name = "bounds", Value = "-180.0,-90.0,180.0,90.0" },
-                    new MbTilesMetadata { Name = "center", Value = "0,0,15" },
-                    new MbTilesMetadata { Name = "minzoom", Value = MinZoom.ToString(CultureInfo.InvariantCulture) },
-                    new MbTilesMetadata { Name = "maxzoom", Value = MaxZoom.ToString(CultureInfo.InvariantCulture) },
-                    new MbTilesMetadata { Name = "attribution", Value = "© Mapbox © Maxar" },
-                    new MbTilesMetadata { Name = "description", Value = "Mapbox satellite imagery" },
-                    new MbTilesMetadata { Name = "type", Value = "baselayer" },
-                    new MbTilesMetadata { Name = "version", Value = "1" }
-                })
-                    database.InsertOrReplace(metadata);
-
-                int expiredTiles = DeleteExpiredTiles(database);
-                if (expiredTiles > 0)
-                    Log.Information("Removed {ExpiredTileCount} expired Mapbox satellite tiles", expiredTiles);
+                Log.Warning("No satellite tile range for {Provider} at zoom {Zoom}",
+                    provider.Name, provider.Zoom);
+                return false;
             }
 
-            var coordinates = TileCache.GetCorridorTileCoordinates(
-                routeSegments, zoom, TileCache.ThreeDCorridorRadiusMeters);
-            int cached = 0;
-            int downloaded = 0;
-            int failed = 0;
-            int completed = 0;
-            if (coordinates.Count == 0)
+            if (plan.Total == 0)
             {
                 progress?.Invoke(100);
                 return true;
             }
 
-            var tasks = coordinates.Select(async coordinate =>
+            Log.Information(
+                "Downloading {Provider} satellite imagery at zoom {Zoom}: {TileCount} tiles for route {RouteId}",
+                provider.Name, provider.Zoom, plan.Total, routeId);
+
+            var result = await TileDownloadServices.DownloadTilesAsync(
+                databasePath,
+                "jpg",
+                provider.DisplayName,
+                provider.Attribution,
+                provider.Description,
+                provider.Zoom,
+                provider.Zoom,
+                plan,
+                provider.CacheLifetime,
+                TileImageFormat.Jpeg,
+                routeId,
+                provider.CreateRequestAsync,
+                progress);
+
+            Log.Information(
+                "{Provider} satellite imagery for route {RouteId}: {Cached} cached, {Downloaded} downloaded, {Failed} failed",
+                provider.Name, routeId, result.Cached, result.Downloaded, result.Failed);
+            return result.Failed == 0;
+        }
+
+        internal static void RunDatabaseMaintenance()
+        {
+            foreach (Provider provider in GetProviders())
             {
-                await DownloadLimit.WaitAsync();
+                string path = Path.Combine(Fragment_Preferences.MapFolder, provider.DatabaseFileName);
+                if (!File.Exists(path))
+                    continue;
+
                 try
                 {
-                    int tmsY = TileCache.OsmToTms(zoom, coordinate.Y);
-                    MapTile? existing;
-                    lock (DatabaseSync)
-                    {
-                        existing = database.Query<MapTile>(
-                            "SELECT * FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?",
-                            zoom, coordinate.X, tmsY).FirstOrDefault();
-                    }
-
-                    if (existing?.TileData is { } cachedData && IsValidJpeg(cachedData) &&
-                        (DateTime.UtcNow - existing.CreateDate).TotalDays < CacheMaxAgeDays)
-                    {
-                        Interlocked.Increment(ref cached);
-                        return;
-                    }
-
-                    string url = string.Format(CultureInfo.InvariantCulture,
-                        "https://api.mapbox.com/v4/mapbox.satellite/{0}/{1}/{2}.jpg90?access_token={3}",
-                        zoom, coordinate.X, coordinate.Y, Uri.EscapeDataString(token));
-                    byte[] bytes = Array.Empty<byte>();
-                    Exception? downloadFailure = null;
-                    for (int attempt = 1; attempt <= 3; attempt++)
-                    {
-                        try
-                        {
-                            using var response = await Http.GetAsync(url);
-                            if (!response.IsSuccessStatusCode)
-                            {
-                                string body = await response.Content.ReadAsStringAsync();
-                                if (body.Length > 300) body = body[..300];
-                                var requestFailure = new HttpRequestException(
-                                    $"Mapbox returned HTTP {(int)response.StatusCode} ({response.StatusCode}): {body}",
-                                    null, response.StatusCode);
-                                if ((int)response.StatusCode != 429 && (int)response.StatusCode < 500)
-                                    throw requestFailure;
-                                downloadFailure = requestFailure;
-                            }
-                            else
-                            {
-                                bytes = await response.Content.ReadAsByteArrayAsync();
-                                if (!IsValidJpeg(bytes))
-                                    throw new InvalidDataException(
-                                        $"Mapbox returned {response.Content.Headers.ContentType} with {bytes.Length} bytes, not a JPEG tile");
-                                downloadFailure = null;
-                                break;
-                            }
-                        }
-                        catch (HttpRequestException ex) when (
-                            attempt < 3 && (ex.StatusCode == null || ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests ||
-                            (int)ex.StatusCode >= 500))
-                        {
-                            downloadFailure = ex;
-                        }
-                        catch (TaskCanceledException ex) when (attempt < 3)
-                        {
-                            downloadFailure = ex;
-                        }
-                        catch (IOException ex) when (attempt < 3)
-                        {
-                            downloadFailure = ex;
-                        }
-
-                        if (downloadFailure != null && attempt < 3)
-                            await Task.Delay(TimeSpan.FromSeconds(attempt * 2));
-                    }
-
-                    if (downloadFailure != null)
-                        throw downloadFailure;
-                    if (bytes.Length == 0)
-                        throw new InvalidDataException("Mapbox returned an empty satellite tile.");
-
-                    lock (DatabaseSync)
-                    {
-                        // Another offline-map operation may have completed this tile while
-                        // the HTTP request was in flight. Recheck before inserting so the
-                        // unique tile-coordinate index remains valid across concurrent saves.
-                        MapTile? saved = database.Query<MapTile>(
-                            "SELECT * FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?",
-                            zoom, coordinate.X, tmsY).FirstOrDefault();
-
-                        if (saved?.TileData is { } savedData && IsValidJpeg(savedData) &&
-                            (DateTime.UtcNow - saved.CreateDate).TotalDays < CacheMaxAgeDays)
-                        {
-                            Interlocked.Increment(ref cached);
-                            return;
-                        }
-
-                        var tile = saved ?? new MapTile
-                        {
-                            ZoomLevel = zoom,
-                            TileColumn = coordinate.X,
-                            TileRow = tmsY
-                        };
-                        tile.TileData = bytes;
-                        tile.CreateDate = DateTime.UtcNow;
-
-                        // Insert omits the unset auto-increment key. Update retains the
-                        // existing row ID; InsertOrReplace can overwrite another new tile.
-                        int rowsWritten = saved == null
-                            ? database.Insert(tile)
-                            : database.Update(tile);
-                        if (rowsWritten != 1)
-                            throw new IOException($"SQLite wrote {rowsWritten} rows for satellite tile {zoom}/{coordinate.X}/{coordinate.Y}.");
-
-                        MapTile? verified = database.Query<MapTile>(
-                            "SELECT * FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?",
-                            zoom, coordinate.X, tmsY).FirstOrDefault();
-                        if (verified?.TileData is not { } verifiedData || !IsValidJpeg(verifiedData))
-                            throw new IOException($"Satellite tile {zoom}/{coordinate.X}/{coordinate.Y} could not be verified after writing to MBTiles.");
-                    }
-                    Interlocked.Increment(ref downloaded);
+                    int outOfZoomRemoved = TileDownloadServices.RemoveTilesOutsideZoom(path, provider.Zoom);
+                    int expiredRemoved = provider.CacheLifetime.HasValue
+                        ? TileDownloadServices.PurgeExpiredTiles(path, provider.CacheLifetime.Value)
+                        : 0;
+                    using var connection = new SQLite.SQLiteConnection(path,
+                        SQLite.SQLiteOpenFlags.ReadWrite | SQLite.SQLiteOpenFlags.FullMutex, true);
+                    TileDownloadServices.RunMaintenance(connection, out int emptyRemoved, out int duplicatesRemoved);
+                    if (emptyRemoved + duplicatesRemoved + expiredRemoved + outOfZoomRemoved > 0)
+                        Log.Information(
+                            "Maintained {Provider} database: {Empty} empty, {Duplicates} duplicate, {Expired} expired and {OutOfZoom} out-of-zoom tiles removed",
+                            provider.DisplayName, emptyRemoved, duplicatesRemoved, expiredRemoved, outOfZoomRemoved);
                 }
                 catch (Exception ex)
                 {
-                    Interlocked.Increment(ref failed);
-                    Log.Warning(ex, "Satellite tile download failed for {Zoom}/{X}/{Y}", zoom, coordinate.X, coordinate.Y);
+                    Log.Warning(ex, "Unable to maintain satellite database '{Database}'", provider.DatabaseFileName);
                 }
-                finally
-                {
-                    DownloadLimit.Release();
-                    int completedCount = Interlocked.Increment(ref completed);
-                    try
-                    {
-                        progress?.Invoke(completedCount * 100 / coordinates.Count);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Debug(ex, "Unable to report Mapbox satellite download progress");
-                    }
-                }
-            });
-
-            await Task.WhenAll(tasks);
-            Log.Information(
-                "Satellite cache zoom {Zoom}: {TileCount} required; {Cached} fresh JPEGs reused, {Downloaded} downloaded, {Failed} failed; database {Database}",
-                zoom, coordinates.Count, cached, downloaded, failed, databasePath);
-            return failed == 0;
+            }
         }
 
-
-        /// <summary>
-        /// Downloads Mapbox satellite imagery for the 3D corridor of a saved route or track.
-        /// Mapbox imagery is stored only in MapboxSatellite.mbtiles, never in a rendered-style
-        /// provider's MBTiles database.
-        /// </summary>
-        internal static async Task<bool> EnsureRouteTilesAsync(GpxClass gpx, Action<int>? progress = null)
+        internal static Task<int> RefreshCachedTilesAsync()
         {
-            var segments = new List<List<(double Latitude, double Longitude, double? Elevation)>>();
+            Provider provider = GetSelectedProvider();
+            if (!provider.CacheLifetime.HasValue || !provider.IsConfigured())
+                return Task.FromResult(0);
 
-            foreach (var route in gpx.Routes)
+            string path = Path.Combine(Fragment_Preferences.MapFolder, provider.DatabaseFileName);
+            return TileDownloadServices.RefreshTilesAsync(
+                path,
+                provider.CacheLifetime.Value,
+                TileImageFormat.Jpeg,
+                (zoom, x, y, cancellationToken) => provider.CreateRequestAsync(x, y, cancellationToken));
+        }
+
+        /// <summary>Purges provider-expired imagery; route references do not extend a provider's license cache lifetime.</summary>
+        internal static void PurgeExpiredTiles()
+        {
+            foreach (Provider provider in GetProviders())
             {
-                var points = route.rtept.Select(point =>
-                    (Latitude: (double)point.lat, Longitude: (double)point.lon,
-                     Elevation: point.eleSpecified ? (double?)point.ele : null)).ToList();
-                if (points.Count >= 2)
-                    segments.Add(points);
+                if (!provider.CacheLifetime.HasValue)
+                    continue;
+
+                string path = Path.Combine(Fragment_Preferences.MapFolder, provider.DatabaseFileName);
+                int deleted = TileDownloadServices.PurgeExpiredTiles(path, provider.CacheLifetime.Value);
+                if (deleted > 0)
+                    Log.Information("Removed {Count} expired {Provider} satellite tiles", deleted, provider.Name);
             }
+        }
 
-            foreach (var track in gpx.Tracks)
+        private static Provider GetSelectedProvider()
+        {
+            string key = Platform.AppContext.GetString(Resource.String.Satellite_Browse_Source);
+            string selected = Preferences.Get(key, Fragment_Preferences.SatelliteBrowseSource);
+            return GetProviders().FirstOrDefault(provider =>
+                provider.Name.Equals(selected, StringComparison.OrdinalIgnoreCase)) ?? GetEoxProvider();
+        }
+
+        private static IReadOnlyList<Provider> GetProviders() =>
+        [
+            GetEoxProvider(),
+            GetCopernicusProvider(),
+            GetMapboxProvider()
+        ];
+
+        private static Provider GetEoxProvider()
+        {
+            return new Provider
             {
-                foreach (var trackSegment in track.trkseg)
+                Name = "EOX Cloudless",
+                DisplayName = "EOX Cloudless",
+                DatabaseFileName = EoxDatabaseFileName,
+                Zoom = 14,
+                Attribution = "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025; non-commercial use only)",
+                Description = "EOX Sentinel-2 cloudless 2025 satellite imagery",
+                CacheLifetime = null,
+                CreateRequestAsync = (x, y, _) =>
                 {
-                    var points = trackSegment.trkpt.Select(point =>
-                        (Latitude: (double)point.lat, Longitude: (double)point.lon,
-                         Elevation: point.eleSpecified ? (double?)point.ele : null)).ToList();
-                    if (points.Count >= 2)
-                        segments.Add(points);
+                    string url = string.Format(CultureInfo.InvariantCulture,
+                        "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/14/{0}/{1}.jpg",
+                        y, x);
+                    return Task.FromResult(new HttpRequestMessage(HttpMethod.Get, url));
                 }
-            }
 
-            if (segments.Count == 0)
+            };
+        }
+
+        private static Provider GetCopernicusProvider()
+        {
+            return new Provider
             {
-                Log.Warning("Mapbox satellite download skipped: route or track has no segments with at least two points");
-                return false;
-            }
+                Name = "Copernicus Sentinel",
+                DisplayName = "Copernicus Sentinel",
+                DatabaseFileName = CopernicusDatabaseFileName,
+                Zoom = 14,
+                Attribution = "Contains modified Copernicus Sentinel-2 data",
+                Description = "Copernicus Sentinel-2 L2A RGB satellite imagery",
+                CacheLifetime = TimeSpan.FromDays(30),
+                IsConfigured = () =>
+                    !string.IsNullOrWhiteSpace(Preferences.Get("CopernicusClientId", string.Empty)) &&
+                    !string.IsNullOrWhiteSpace(Preferences.Get("CopernicusClientSecret", string.Empty)),
+                CreateRequestAsync = CreateCopernicusProcessRequestAsync
+            };
+        }
 
-            bool zoom15Complete = await EnsureTilesAsync(segments, MinZoom,
-                percent => progress?.Invoke(percent / 2));
-            bool zoom16Complete = await EnsureTilesAsync(segments, MaxZoom,
-                percent => progress?.Invoke(50 + percent / 2));
-            progress?.Invoke(100);
-            return zoom15Complete && zoom16Complete;
+        private static Provider GetMapboxProvider()
+        {
+            return new Provider
+            {
+                Name = "Mapbox",
+                DisplayName = "Mapbox Satellite",
+                DatabaseFileName = MapboxDatabaseFileName,
+                Zoom = 16,
+                Attribution = "© Mapbox © Maxar",
+                Description = "Mapbox satellite imagery",
+                CacheLifetime = TimeSpan.FromDays(30),
+                IsConfigured = () => HasMapboxToken,
+                CreateRequestAsync = (x, y, _) =>
+                {
+                    string token = Preferences.Get(Fragment_Preferences.MapboxTokenPreferenceKey, string.Empty);
+                    string url = string.Format(CultureInfo.InvariantCulture,
+                        "https://api.mapbox.com/v4/mapbox.satellite/16/{0}/{1}.jpg90?access_token={2}",
+                        x, y, Uri.EscapeDataString(token));
+                    return Task.FromResult(new HttpRequestMessage(HttpMethod.Get, url));
+                }
+            };
+        }
+
+        private static async Task<HttpRequestMessage> CreateCopernicusProcessRequestAsync(
+            int x, int y, CancellationToken cancellationToken)
+        {
+            // Copernicus uses a Process API request for the Web Mercator tile's geographic bounding box.
+            const int zoom = 14;
+            string token = await GetCopernicusAccessTokenAsync(cancellationToken).ConfigureAwait(false);
+            var bounds = GetTileBounds(zoom, x, y);
+            DateTime now = DateTime.UtcNow;
+            var requestBody = new
+            {
+                input = new
+                {
+                    bounds = new
+                    {
+                        bbox = new[] { bounds.West, bounds.South, bounds.East, bounds.North },
+                        properties = new { crs = "http://www.opengis.net/def/crs/OGC/1.3/CRS84" }
+                    },
+                    data = new[]
+                    {
+                        new
+                        {
+                            type = "sentinel-2-l2a",
+                            dataFilter = new
+                            {
+                                timeRange = new
+                                {
+                                    from = now.AddYears(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                                    to = now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+                                },
+                                mosaickingOrder = "leastCC"
+                            }
+                        }
+                    }
+                },
+                output = new
+                {
+                    width = 256,
+                    height = 256,
+                    responses = new[]
+                    {
+                        new { identifier = "default", format = new { type = "image/jpeg" } }
+                    }
+                },
+                evalscript = ProcessEvalscript
+            };
+
+            var request = new HttpRequestMessage(HttpMethod.Post, ProcessEndpoint)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json")
+            };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            return request;
+        }
+
+        private static async Task<string> GetCopernicusAccessTokenAsync(CancellationToken cancellationToken)
+        {
+            string clientId = Preferences.Get("CopernicusClientId", string.Empty).Trim();
+            string clientSecret = Preferences.Get("CopernicusClientSecret", string.Empty);
+            if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+                throw new InvalidOperationException("Copernicus Data Space Client ID and Client Secret are required.");
+
+            string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(clientSecret)));
+            await TokenLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (!string.IsNullOrEmpty(_accessToken) &&
+                    _tokenClientId == clientId &&
+                    _tokenCredentialFingerprint == fingerprint &&
+                    DateTime.UtcNow < _tokenExpiresUtc.AddSeconds(-60))
+                    return _accessToken;
+
+                using HttpResponseMessage? response = await TileDownloadServices.SendWithRetryAsync(
+                    _ => Task.FromResult(new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
+                    {
+                        Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                        {
+                            ["grant_type"] = "client_credentials",
+                            ["client_id"] = clientId,
+                            ["client_secret"] = clientSecret
+                        })
+                    }), cancellationToken).ConfigureAwait(false);
+
+                if (response == null || !response.IsSuccessStatusCode)
+                    throw new HttpRequestException("Copernicus Data Space authentication failed.", null,
+                        response?.StatusCode);
+
+                using JsonDocument document = JsonDocument.Parse(
+                    await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+                string? accessToken = document.RootElement.TryGetProperty("access_token", out JsonElement tokenElement)
+                    ? tokenElement.GetString() : null;
+                int expiresIn = document.RootElement.TryGetProperty("expires_in", out JsonElement expiresElement)
+                    ? expiresElement.GetInt32() : 1800;
+
+                if (string.IsNullOrWhiteSpace(accessToken))
+                    throw new InvalidDataException("Copernicus Data Space did not return an access token.");
+
+                _accessToken = accessToken;
+                _tokenClientId = clientId;
+                _tokenCredentialFingerprint = fingerprint;
+                _tokenExpiresUtc = DateTime.UtcNow.AddSeconds(Math.Max(60, expiresIn));
+                return _accessToken;
+            }
+            finally
+            {
+                TokenLock.Release();
+            }
+        }
+
+        private readonly record struct TileBounds(double West, double South, double East, double North);
+
+        private static TileBounds GetTileBounds(int zoom, int x, int y)
+        {
+            double scale = Math.Pow(2, zoom);
+            double west = x / scale * 360.0 - 180.0;
+            double east = (x + 1) / scale * 360.0 - 180.0;
+            double northRadians = Math.Atan(Math.Sinh(Math.PI * (1 - 2 * y / scale)));
+            double southRadians = Math.Atan(Math.Sinh(Math.PI * (1 - 2 * (y + 1) / scale)));
+            double north = northRadians * 180.0 / Math.PI;
+            double south = southRadians * 180.0 / Math.PI;
+            return new TileBounds(west, south, east, north);
         }
 
     }

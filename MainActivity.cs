@@ -353,7 +353,7 @@ namespace hajk
 
             try
             {
-                while (TileCache.MbTileCache.SqlConn == null)
+                while (TileDownloadServices.PersistentTileCache.SqlConn == null)
                 {
                     await Task.Delay(100, timeout.Token);
                 }
@@ -843,7 +843,8 @@ namespace hajk
             {
                 try
                 {
-                    if (TileCache.MbTileCache.TryRunMaintenance(out int emptyRemoved, out int duplicatesRemoved))
+                    SatelliteTileCache.RunDatabaseMaintenance();
+                    if (TileDownloadServices.PersistentTileCache.TryRunMaintenance(out int emptyRemoved, out int duplicatesRemoved))
                     {
                         Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.database_maintenance_done), emptyRemoved, duplicatesRemoved));
                     }

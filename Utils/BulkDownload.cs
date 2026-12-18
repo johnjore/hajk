@@ -87,9 +87,9 @@ namespace hajk.Utilities
 
                 if (SatelliteTileCache.IsSatelliteOnlyOfflineSource)
                 {
-                    if (!SatelliteTileCache.HasMapboxToken)
+                    if (!SatelliteTileCache.HasSelectedProviderConfiguration)
                     {
-                        Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.mapbox_satellite_requires_token));
+                        Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.satellite_provider_configuration_missing));
                         return;
                     }
 
@@ -97,7 +97,7 @@ namespace hajk.Utilities
                     if (pois)
                     {
                         pois = false;
-                        Log.Information("BulkDownload - Skipping POI imagery: Mapbox Satellite downloads are route/track-only");
+                        Log.Information("BulkDownload - Skipping POI imagery: the selected satellite provider downloads are route/track-only");
                     }
 
                     if (!routes && !tracks)
