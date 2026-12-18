@@ -42,6 +42,14 @@ namespace hajk
             }
             await Platform.WaitForActivityAsync();
 
+            //The selected satellite provider is needed independently of the Settings screen.
+            //Initialize it once on first launch, without overwriting the user's saved choice.
+            string satelliteSourceKey = Platform.AppContext.GetString(Resource.String.Satellite_Browse_Source);
+            if (string.IsNullOrEmpty(Preferences.Get(satelliteSourceKey, string.Empty)))
+            {
+                Preferences.Set(satelliteSourceKey, Fragment_Preferences.SatelliteBrowseSource);
+            }
+
             ConfigureLogging();
 
             //Disable Mapsui logging
