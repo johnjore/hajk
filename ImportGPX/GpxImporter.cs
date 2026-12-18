@@ -203,7 +203,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "GpxImporter - The contents have a GPX namespace, but could not be parsed");
+                Log.Information(ex, "GpxImporter - The contents have a GPX namespace, but could not be parsed");
                 return null;
             }
         }
@@ -439,7 +439,7 @@ namespace hajk
                 return false;
             }
 
-            return await TileCache.GetBulkDownloadUrlTemplateAsync() != null;
+            return await OSMTileCache.GetBulkDownloadUrlTemplateAsync() != null;
         }
 
         private static async Task<bool> AskAsync(string title, string message)
@@ -551,7 +551,7 @@ namespace hajk
                         minlon = poi.Lon,
                         maxlon = poi.Lon,
                     };
-                    await DownloadRasterImageMap.DownloadMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId);
+                    await DownloadRasterImageMap.DownloadMapAsync(bounds, TileDownloadServices.PoiReferenceId);
                 }
 
                 return true;
@@ -739,10 +739,15 @@ namespace hajk
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
                 if (!await Elevation.DownloadElevationData(gpx, tileBounds))
                 {
-                    Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
+                    Log.Information("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
                 bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
+
+                // Download satellite imagery as part of the same offline-map operation.
+                bool satelliteDownloaded = await SatelliteTileCache.DownloadRouteAsync(gpx, id, tileBounds);
+                if (!satelliteDownloaded)
+                    Log.Information("GpxImporter - Satellite imagery download was incomplete for route or track {Id}", id);
 
                 //Update with elevation data
                 GPXDataRouteTrack current = record;
@@ -784,7 +789,14 @@ namespace hajk
                     await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                ShowToast(mapDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
+                if (!mapDownloaded && !satelliteDownloaded)
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_map_and_satellite), record.Name));
+                else if (!mapDownloaded)
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
+                else if (!satelliteDownloaded)
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_satellite), record.Name));
+                else
+                    ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name));
                 return true;
             }
             catch (Exception ex)
@@ -801,7 +813,7 @@ namespace hajk
         /// The same conservative bounds are used for all normal map zoom levels
         /// and the DEM download; map zoom-level behaviour is otherwise unchanged.
         /// </summary>
-        private static boundsType ExpandTileBounds(boundsType bounds)
+        internal static boundsType ExpandTileBounds(boundsType bounds)
         {
             const double terrainCorridorRadiusMeters = 3_000;
             const double zoom15TileFootprintPaddingMeters = 1_730;

@@ -108,6 +108,14 @@ namespace hajk
 
         //Tile / MapSources
         public const string TileBrowseSource = "OpenStreetMap";         //Default Tile Server
+        public const string SatelliteBrowseSource = "EOX Cloudless";   //Default satellite imagery provider
+        public const string DefaultEoxCloudlessLayer = "s2cloudless-2025";
+
+        public static readonly List<MapSource> SatelliteSources = [
+            new MapSource("EOX Cloudless", "", "", Resource.String.satellite_source_eox_cloudless),
+            new MapSource("Copernicus Sentinel", "", "", Resource.String.satellite_source_copernicus),
+            new MapSource("Mapbox", "", "", Resource.String.satellite_source_mapbox),
+        ];
 
         public static readonly List<MapSource> MapSources = [
             new MapSource("OpenStreetMap", @"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "", Resource.String.map_source_openstreetmap),
@@ -135,6 +143,8 @@ namespace hajk
             [
                 Resource.String.StadiaToken,
                 Resource.String.MapboxToken,
+                Resource.String.CopernicusClientId,
+                Resource.String.CopernicusClientSecret,
                 Resource.String.ThunderforestToken,
                 Resource.String.CustomServerURL,
                 Resource.String.CustomToken,
@@ -167,7 +177,15 @@ namespace hajk
             }
 
             //Populate the ListPreference's
-            CreateArrayList(FindPreferenceByResource(Resource.String.OSM_Browse_Source) as ListPreference);
+            CreateArrayList(FindPreferenceByResource(Resource.String.OSM_Browse_Source) as ListPreference, MapSources);
+            CreateArrayList(FindPreferenceByResource(Resource.String.Satellite_Browse_Source) as ListPreference, SatelliteSources);
+
+            //Persist the satellite default on first launch, without overwriting a user's saved choice.
+            string satelliteSourceKey = Android.App.Application.Context.GetString(Resource.String.Satellite_Browse_Source);
+            if (string.IsNullOrEmpty(Preferences.Get(satelliteSourceKey, string.Empty)))
+            {
+                Preferences.Set(satelliteSourceKey, SatelliteBrowseSource);
+            }
 
             //Set Summary to "Not Set" or "Hidden" for sensitive fields
             foreach (int keyResource in GetSensitiveKeyResources())
@@ -189,18 +207,18 @@ namespace hajk
             return string.IsNullOrEmpty(key) ? null : FindPreference(key);
         }
 
-        private static void CreateArrayList(ListPreference? lp)
+        private static void CreateArrayList(ListPreference? lp, IReadOnlyList<MapSource> sources)
         {
             if (lp == null)
             {
                 return;
             }
 
-            string[] entries = MapSources.Select(x => Android.App.Application.Context.GetString(x.DisplayNameResourceId)).ToArray();
-            string[] entryValues = MapSources.Select(x => x.Name).ToArray();
+            string[] entries = sources.Select(x => Android.App.Application.Context.GetString(x.DisplayNameResourceId)).ToArray();
+            string[] entryValues = sources.Select(x => x.Name).ToArray();
             lp.SetEntries(entries);
             lp.SetEntryValues(entryValues);
-            lp.SetDefaultValue(MapSources[0].Name);
+            lp.SetDefaultValue(sources[0].Name);
         }
 
         private static void SetSummary(EditTextPreference? etp)

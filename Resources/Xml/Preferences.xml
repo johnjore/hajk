@@ -47,6 +47,28 @@
 			app:useSimpleSummaryProvider="false" />
   </PreferenceCategory>
 
+  <PreferenceCategory android:title="@string/satellite_imagery_category">
+    <ListPreference
+            android:key="@string/Satellite_Browse_Source"
+            android:title="@string/Satellite_Browse_Source"
+            app:useSimpleSummaryProvider="true" />
+    <Preference
+            android:title="@string/satellite_mapbox_token_note"
+            android:summary="@string/satellite_mapbox_token_summary" />
+    <EditTextPreference
+            android:title="@string/CopernicusClientIdTitle"
+            android:key="@string/CopernicusClientId"
+            android:inputType="text"
+            android:summary="@string/NotSet"
+            app:useSimpleSummaryProvider="false" />
+    <EditTextPreference
+            android:title="@string/CopernicusClientSecretTitle"
+            android:key="@string/CopernicusClientSecret"
+            android:inputType="textPassword"
+            android:summary="@string/Hidden"
+            app:useSimpleSummaryProvider="false" />
+  </PreferenceCategory>
+
   <PreferenceCategory android:title="@string/general_category">
 		<SwitchPreference
 			android:title="@string/TrackRecordings"

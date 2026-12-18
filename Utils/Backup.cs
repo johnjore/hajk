@@ -298,6 +298,9 @@ namespace hajk
                     DrawTrackOnGui = Preferences.Get("DrawTrackOnGui", Fragment_Preferences.DrawTrackOnGui_b),
                     MapLockNorth = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b),
                     TileBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource),
+                    SatelliteBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.Satellite_Browse_Source), Fragment_Preferences.SatelliteBrowseSource),
+                    CopernicusClientId = Preferences.Get("CopernicusClientId", ""),
+                    CopernicusClientSecret = Preferences.Get("CopernicusClientSecret", ""),
                     CustomServerUrl = Preferences.Get("CustomServerURL", ""),
                     CustomToken = Preferences.Get("CustomToken", ""),
                     MapboxToken = Preferences.Get("MapboxToken", ""),
@@ -371,10 +374,14 @@ namespace hajk
                 string destinationFolder = Path.Combine(backupFolder, Path.GetFileName(sourceFolder));
                 Directory.CreateDirectory(destinationFolder);
 
+                //Satellite databases are separate from the active map cache. Snapshot them through SQLite while
+                //the satellite downloader is paused, rather than copying a database that may be changing.
+                SatelliteTileCache.BackupDatabases(destinationFolder);
+
                 //The active database is open and changes while the app runs, so it is backed up through its connection and not copied.
                 //Its file name starts every file that belongs to it (a journal file), and none of them may be copied with the others.
                 //When no database is open nothing is in use, and all files are copied.
-                SQLiteConnection? activeConnection = TileCache.MbTileCache.SqlConn;
+                SQLiteConnection? activeConnection = TileDownloadServices.MbTileCache.SqlConn;
                 string? activeFileName = activeConnection == null ? null : Path.GetFileName(activeConnection.DatabasePath);
 
                 if (Directory.Exists(sourceFolder))
@@ -382,7 +389,8 @@ namespace hajk
                     foreach (string file in Directory.GetFiles(sourceFolder))
                     {
                         string fileName = Path.GetFileName(file);
-                        if (activeFileName != null && fileName.StartsWith(activeFileName, StringComparison.OrdinalIgnoreCase))
+                        if ((activeFileName != null && fileName.StartsWith(activeFileName, StringComparison.OrdinalIgnoreCase))
+                            || SatelliteTileCache.IsSatelliteDatabaseFile(fileName))
                         {
                             continue;
                         }
@@ -393,7 +401,7 @@ namespace hajk
 
                 if (activeConnection != null && activeFileName != null)
                 {
-                    activeConnection.Backup(Path.Combine(destinationFolder, activeFileName));
+                    TileDownloadServices.BackupConnection(activeConnection, Path.Combine(destinationFolder, activeFileName));
                 }
                 else
                 {

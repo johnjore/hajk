@@ -286,7 +286,7 @@ namespace hajk
             {
                 string? destinationFolder = Path.GetExtension(file).ToLowerInvariant() switch
                 {
-                    TileCache.MbTilesFileExtension => mapFolder,
+                    TileDownloadServices.MbTilesFileExtension => mapFolder,
                     ".tif" or ".tiff" => elevationFolder,
                     _ => null,
                 };

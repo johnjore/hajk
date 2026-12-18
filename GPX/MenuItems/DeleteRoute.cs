@@ -69,6 +69,7 @@ namespace hajk.GPX
                 await Task.Run(async () =>
                 {
                     GpxClass gpx = GpxClass.FromXml(gpxXml);
+                    SatelliteTileCache.RemoveRouteReferences(gpx, id);
 
                     var ranges = new List<AwesomeTiles.TileRange>();
                     for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)

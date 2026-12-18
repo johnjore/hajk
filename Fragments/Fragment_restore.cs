@@ -29,7 +29,6 @@ namespace hajk.Fragments
             RestoreSelection Map,
             RestoreSelection Elevation);
 
-        private const int TileBatchSize = 500;
         private const int ProgressSettleDelayMilliseconds = 250;
 
         private bool _restoreStarted;
@@ -349,6 +348,14 @@ namespace hajk.Fragments
                     Preferences.Set(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), settings.TileBrowseSource);
                 }
 
+                if (!string.IsNullOrEmpty(settings.SatelliteBrowseSource))
+                {
+                    Preferences.Set(Platform.AppContext.GetString(Resource.String.Satellite_Browse_Source), settings.SatelliteBrowseSource);
+                }
+
+                SetText("CopernicusClientId", settings.CopernicusClientId);
+                SetText("CopernicusClientSecret", settings.CopernicusClientSecret);
+
                 //An empty value is a setting that was never set: don't clear the current one
                 if (!string.IsNullOrEmpty(settings.CustomServerUrl))
                 {
@@ -578,13 +585,14 @@ namespace hajk.Fragments
         {
             Serilog.Log.Information("Restore - Map tiles: {Choice}", choice);
 
-            string[] backupFiles = Directory.GetFiles(MapBackupFolder, "*" + TileCache.MbTilesFileExtension);
+            string[] backupFiles = Directory.GetFiles(MapBackupFolder, "*" + TileDownloadServices.MbTilesFileExtension);
             if (backupFiles.Length == 0)
             {
                 Serilog.Log.Warning("Restore - There are no map tile databases in the backup");
                 return true;
             }
 
+            using IDisposable databaseLock = TileDownloadServices.AcquireDatabaseOperationLock();
             Directory.CreateDirectory(Fragment_Preferences.MapFolder);
 
             if (choice == RestoreSelection.Overwrite)
@@ -592,14 +600,14 @@ namespace hajk.Fragments
                 //The files of the databases are replaced, so nobody can have them open. The layer is added again when the restore is done
                 await MainThread.InvokeOnMainThreadAsync(() => RemoveTileLayers());
 
-                foreach (TileCache.MbTileCache cache in TileCache.MbTileCache.OpenConnections.ToArray())
+                foreach (TileDownloadServices.MbTileCache cache in TileDownloadServices.MbTileCache.OpenConnections.ToArray())
                 {
                     cache.Dispose();
                 }
             }
 
             //The database of the tile source in use is open: it is merged through that connection
-            SQLiteConnection? active = choice == RestoreSelection.Merge ? TileCache.MbTileCache.SqlConn : null;
+            SQLiteConnection? active = choice == RestoreSelection.Merge ? TileDownloadServices.MbTileCache.SqlConn : null;
 
             bool succeeded = true;
             for (int i = 0; i < backupFiles.Length; i++)
@@ -615,17 +623,21 @@ namespace hajk.Fragments
                     if (choice == RestoreSelection.Overwrite || !File.Exists(targetFile))
                     {
                         //Nothing to merge with
-                        ReplaceFile(backupFile, targetFile);
+                        TileDownloadServices.ReplaceDatabaseFile(backupFile, targetFile);
 
                         //The tiles come with the ids of the routes and tracks in the backup
                         if (mergedGpxIds != null)
                         {
-                            RemapReferences(targetFile, mergedGpxIds);
+                            TileDownloadServices.RemapTileReferences(targetFile, mergedGpxIds);
                         }
                     }
                     else
                     {
-                        MergeTiles(backupFile, targetFile, active, mergedGpxIds, 100.0 * i / backupFiles.Length, 100.0 / backupFiles.Length);
+                        TileDownloadServices.MergeTilesFromBackup(
+                            backupFile, targetFile, active, mergedGpxIds,
+                            (processed, total) => SetProgress(
+                                100.0 * i / backupFiles.Length +
+                                100.0 / backupFiles.Length * processed / total));
                     }
                 }
                 catch (Exception ex)
@@ -636,173 +648,6 @@ namespace hajk.Fragments
             }
 
             return succeeded;
-        }
-
-        /// <summary>
-        /// Copies the file, without ever leaving a half copied database behind.
-        /// </summary>
-        private static void ReplaceFile(string sourceFile, string destinationFile)
-        {
-            string partialFile = destinationFile + ".restoring";
-            File.Copy(sourceFile, partialFile, overwrite: true);
-
-            //A leftover journal of the old database would be applied to the new one
-            foreach (string suffix in new[] { "-journal", "-wal", "-shm" })
-            {
-                File.Delete(destinationFile + suffix);
-            }
-
-            File.Move(partialFile, destinationFile, overwrite: true);
-        }
-
-        /// <summary>
-        /// Adds the tiles of the backup to the database. Tiles that are in both are only replaced if the backup has the newer one.
-        /// Either way, the tile is referenced by what used it in the backup.
-        /// </summary>
-        /// <param name="active">The connection of the tile source in use. Used if it is the database to merge with, as it is open.</param>
-        /// <param name="gpxIds">The ids in the app of the merged routes and tracks, by their id in the backup. <c>null</c> if the ids are the same.</param>
-        private static void MergeTiles(string backupFile, string targetFile, SQLiteConnection? active, Dictionary<int, int>? gpxIds, double progressStart, double progressSpan)
-        {
-            using SQLiteConnection source = OpenBackupDatabase(backupFile);
-            source.CreateTable<MapTile>();
-
-            bool targetIsActive = active != null && string.Equals(Path.GetFullPath(active.DatabasePath), Path.GetFullPath(targetFile), StringComparison.Ordinal);
-            using SQLiteConnection? ownConnection = targetIsActive ? null : new SQLiteConnection(targetFile, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.FullMutex, true);
-            SQLiteConnection target = ownConnection ?? active!;
-
-            int total = source.Table<MapTile>().Count();
-            Serilog.Log.Debug("Restore - Tiles to merge from '{File}': {Count}", Path.GetFileName(backupFile), total);
-            if (total == 0)
-            {
-                return;
-            }
-
-            var batch = new List<MapTile>(TileBatchSize);
-            int processed = 0;
-            int written = 0;
-            foreach (MapTile tile in source.Table<MapTile>())
-            {
-                batch.Add(tile);
-                if (batch.Count < TileBatchSize)
-                {
-                    continue;
-                }
-
-                written += WriteTiles(target, batch, gpxIds);
-                processed += batch.Count;
-                batch.Clear();
-
-                SetProgress(progressStart + progressSpan * processed / total);
-            }
-
-            if (batch.Count > 0)
-            {
-                written += WriteTiles(target, batch, gpxIds);
-            }
-
-            Serilog.Log.Information("Restore - Merged {Written} of {Total} tiles into '{File}'", written, total, Path.GetFileName(targetFile));
-        }
-
-        private static int WriteTiles(SQLiteConnection target, List<MapTile> tiles, Dictionary<int, int>? gpxIds)
-        {
-            int written = 0;
-
-            //The tile cache locks the connection too, so the map keeps working while the tiles are merged
-            lock (target)
-            {
-                target.RunInTransaction(() =>
-                {
-                    foreach (MapTile newTile in tiles)
-                    {
-                        List<int> backupReferences = MapReferences(newTile.Reference, gpxIds);
-
-                        MapTile? oldTile = target.Table<MapTile>().Where(x => x.ZoomLevel == newTile.ZoomLevel && x.TileColumn == newTile.TileColumn && x.TileRow == newTile.TileRow).FirstOrDefault();
-                        if (oldTile != null && oldTile.CreateDate >= newTile.CreateDate)
-                        {
-                            //Same or older tile in the backup: keep ours, but what used the one in the backup needs it too
-                            if (AddReferences(oldTile, backupReferences))
-                            {
-                                target.Update(oldTile);
-                            }
-
-                            continue;
-                        }
-
-                        //An updated tile keeps what uses it. It keeps the date it has in the backup too, as that is the age of the tile
-                        newTile.Id = oldTile?.Id ?? 0;
-                        newTile.Reference = oldTile?.Reference ?? string.Empty;
-                        AddReferences(newTile, backupReferences);
-
-                        written += MBTilesWriter.WriteTile(target, newTile);
-                    }
-                });
-            }
-
-            return written;
-        }
-
-        /// <summary>
-        /// Gets the references of a tile in the backup, as the ids they have in the app. The ids of the GPX files are replaced by the
-        /// ones of the merged routes and tracks. The id that stands for all POIs is always the same.
-        /// </summary>
-        /// <param name="gpxIds">The ids in the app by id in the backup. <c>null</c> if the ids are the same.</param>
-        private static List<int> MapReferences(string? backupReference, Dictionary<int, int>? gpxIds)
-        {
-            var mapped = new List<int>();
-            foreach (int id in TileReferences.Parse(backupReference))
-            {
-                int newId;
-                if (id == DownloadRasterImageMap.PoiReferenceId || gpxIds == null)
-                {
-                    newId = id;
-                }
-                else if (!gpxIds.TryGetValue(id, out newId))
-                {
-                    //Not a route or track in the backup, so there is nothing it can be mapped to
-                    continue;
-                }
-
-                if (!mapped.Contains(newId))
-                {
-                    mapped.Add(newId);
-                }
-            }
-
-            return mapped;
-        }
-
-        /// <returns><c>true</c> if the tile did not have all the references.</returns>
-        private static bool AddReferences(MapTile tile, List<int> references)
-        {
-            bool changed = false;
-            foreach (int id in references)
-            {
-                changed |= TileReferences.Add(tile, id);
-            }
-
-            return changed;
-        }
-
-        /// <summary>
-        /// Replaces the ids of the GPX files in the references of all the tiles of a database that came from the backup.
-        /// </summary>
-        private static void RemapReferences(string databaseFile, Dictionary<int, int> gpxIds)
-        {
-            using var connection = new SQLiteConnection(databaseFile, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.FullMutex, true);
-
-            //Most tiles are only browsed: only read the ones with a reference. The names are fixed by the MBTiles files, see MapTile
-            List<MapTile> referenced = connection.Query<MapTile>("SELECT id, reference FROM tiles WHERE reference IS NOT NULL AND reference <> ''");
-
-            connection.RunInTransaction(() =>
-            {
-                foreach (MapTile tile in referenced)
-                {
-                    List<int> mapped = MapReferences(tile.Reference, gpxIds);
-                    connection.Execute("UPDATE tiles SET reference = ? WHERE id = ?", mapped.Count == 0 ? string.Empty : TileReferences.Serialize(mapped), tile.Id);
-                }
-            });
-
-            Serilog.Log.Debug("Restore - Updated the references of {Count} tiles in '{File}'", referenced.Count, Path.GetFileName(databaseFile));
         }
 
         #endregion

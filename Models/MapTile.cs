@@ -18,11 +18,11 @@ namespace hajk.Models
         [Column("tile_column")]
         public int TileColumn { get; set; }
 
-        /// <summary>The TMS row, as required by MBTiles. Tile servers use the OSM (XYZ) row, see TileCache.OsmToTms().</summary>
+        /// <summary>The TMS row, as required by MBTiles. Tile servers use the OSM (XYZ) row, see TileDownloadServices.ToTmsRow().</summary>
         [Column("tile_row")]
         public int TileRow { get; set; }
 
-        /// <summary>The image. It is <c>null</c> when the tile was read without its data (see TileCache.MbTileCache.FindTileInfo()).</summary>
+        /// <summary>The image. It is <c>null</c> when the tile was read without its data (see TileDownloadServices.MbTileCache.FindTileInfo()).</summary>
         [Column("tile_data")]
         public byte[]? TileData { get; set; }
 

@@ -1383,7 +1383,7 @@ namespace hajk.Fragments
             Action<HashSet<(int X, int Y)>?>? selectionCaptured = null)
         {
             string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder,
-                TileCache.GetBrowseSourceName() + TileCache.MbTilesFileExtension);
+                OSMTileCache.GetBrowseSourceName() + TileDownloadServices.MbTilesFileExtension);
             if (!File.Exists(databasePath) || routeSegments.Count == 0)
             {
                 return null;

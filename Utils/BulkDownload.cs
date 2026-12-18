@@ -84,7 +84,7 @@ namespace hajk.Utilities
             try
             {
                 //Tells the user, once, why nothing is downloaded when the selected map source can't be used for downloading
-                if (await TileCache.GetBulkDownloadUrlTemplateAsync() == null)
+                if (await OSMTileCache.GetBulkDownloadUrlTemplateAsync() == null)
                 {
                     return;
                 }
@@ -181,7 +181,7 @@ namespace hajk.Utilities
                 var bounds = gpx.Waypoints.GetBounds();
 
                 //Get all missing tiles
-                if (await DownloadRasterImageMap.DownloadMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId))
+                if (await DownloadRasterImageMap.DownloadMapAsync(bounds, TileDownloadServices.PoiReferenceId))
                 {
                     succeeded++;
                 }

@@ -469,4 +469,6 @@
         <item>Transparent</item>
     </string-array>
 
+    <string name="finished_item_incomplete_satellite">Finished '{0}', but not all satellite tiles were downloaded</string>
+    <string name="finished_item_incomplete_map_and_satellite">Finished '{0}', but some map and satellite tiles were not downloaded</string>
 </resources>
