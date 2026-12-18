@@ -132,12 +132,10 @@ namespace hajk
                 GetBrowseSourceName() + MbTilesFileExtension);
             TimeSpan freshness = TimeSpan.FromDays(Fragment_Preferences.OfflineMaxAge);
 
+            var segments = TileDownloadServices.GetRouteSegments(gpx);
             for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
             {
-                TileDownloadPlan plan = TileDownloadServices.PlanCorridorTiles(
-                    zoom, TileDownloadServices.GetRouteSegments(gpx));
-                if (plan == null) continue;
-
+                TileDownloadPlan plan = TileDownloadServices.PlanCorridorTiles(zoom, segments);
                 total += plan.Total;
                 missing += TileDownloadServices.CountTilesToDownload(
                     databasePath, plan, freshness, TileImageFormat.Any, id);
