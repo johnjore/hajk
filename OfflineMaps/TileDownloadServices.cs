@@ -1290,8 +1290,7 @@ namespace hajk
             int zoom, double radiusMeters)
         {
             var result = new HashSet<(int X, int Y)>();
-            if (zoom < Fragment_Preferences.MinZoom || zoom > Fragment_Preferences.MaxZoom ||
-                segments.Count == 0 || radiusMeters < 0)
+            if (zoom < 0 || zoom > 22 || segments.Count == 0 || radiusMeters < 0)
                 return result;
 
             const double worldSize = 40075016.68557849;
