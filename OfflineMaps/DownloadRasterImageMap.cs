@@ -18,7 +18,21 @@ namespace hajk
         /// <summary>Downloads all missing/stale tiles for the bounds, and adds the id to the reference of every tile.</summary>
         /// <returns><c>true</c> if the map is complete. <c>false</c> if the tile source can't be used for downloading (the user is told why),
         /// the database is not open, or tiles could not be downloaded.</returns>
-        public static async Task<bool> DownloadMapAsync(boundsType bounds, int id)
+        public static Task<bool> DownloadMapAsync(boundsType bounds, int id) =>
+            DownloadMapAsync(
+                zoom => TileDownloadServices.PlanTiles(
+                    zoom, GPXUtils.GPXUtils.GetTileRange(zoom, bounds)), id);
+
+        /// <summary>Downloads rendered-map tiles intersecting the 3 km corridor around each GPX segment.</summary>
+        public static Task<bool> DownloadMapAsync(GpxClass gpx, int id)
+        {
+            var segments = TileDownloadServices.GetRouteSegments(gpx);
+            return DownloadMapAsync(
+                zoom => TileDownloadServices.PlanCorridorTiles(zoom, segments), id);
+        }
+
+        private static async Task<bool> DownloadMapAsync(
+            Func<int, TileDownloadPlan?> createPlan, int id)
         {
             string? urlTemplate = await GetBulkDownloadUrlTemplateAsync();
             if (urlTemplate == null) return false;
@@ -46,8 +60,7 @@ namespace hajk
                     int zoomLevels = Fragment_Preferences.MaxZoom - Fragment_Preferences.MinZoom + 1;
                     for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
                     {
-                        AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(zoom, bounds);
-                        TileDownloadPlan? plan = TileDownloadServices.PlanTiles(zoom, range);
+                        TileDownloadPlan? plan = createPlan(zoom);
                         if (plan == null) continue;
 
                         int missing = TileDownloadServices.CountTilesToDownload(
@@ -121,8 +134,8 @@ namespace hajk
 
             for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
             {
-                AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(zoom, gpx);
-                TileDownloadPlan? plan = TileDownloadServices.PlanTiles(zoom, range);
+                TileDownloadPlan plan = TileDownloadServices.PlanCorridorTiles(
+                    zoom, TileDownloadServices.GetRouteSegments(gpx));
                 if (plan == null) continue;
 
                 total += plan.Total;
