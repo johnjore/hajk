@@ -910,15 +910,6 @@ namespace hajk
         }
 
         /// <summary>
-        /// Expands route/track bounds to cover the 3 km 3D map corridor and the
-        /// surrounding zoom-15 map-tile footprints used by the terrain sampler.
-        /// The same conservative bounds are used for all normal map zoom levels
-        /// and the DEM download; map zoom-level behaviour is otherwise unchanged.
-        /// </summary>
-        private static boundsType ExpandTileBounds(boundsType bounds) =>
-            TileDownloadServices.ExpandRouteTileBounds(bounds);
-
-        /// <summary>
         /// Routes never have elevation data, so it is always looked up. A track is only looked up if one or more points have no elevation.
         /// </summary>
         private static bool NeedsElevationLookup(GPXType type, GpxClass gpx)
