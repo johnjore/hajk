@@ -76,9 +76,9 @@ namespace hajk
                 [MapboxDatabaseFileName] = 16
             };
 
-        /// <summary>Downloads the selected provider over the same expanded bounds used for elevation and rendered maps.</summary>
+        /// <summary>Downloads the selected provider's tiles intersecting the 3 km GPX corridor.</summary>
         internal static async Task<bool> EnsureRouteTilesAsync(
-            boundsType expandedBounds, int routeId, Action<int>? progress = null)
+            GpxClass gpx, int routeId, Action<int>? progress = null)
         {
             Provider provider = GetSelectedProvider();
             if (!provider.IsConfigured())
@@ -87,20 +87,12 @@ namespace hajk
                 return false;
             }
 
-            AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(provider.Zoom, expandedBounds);
+            var segments = TileDownloadServices.GetRouteSegments(gpx);
+            TileDownloadPlan plan = TileDownloadServices.PlanCorridorTiles(provider.Zoom, segments);
             string databasePath = Path.Combine(Fragment_Preferences.MapFolder, provider.DatabaseFileName);
             // Older Mapbox satellite caches may contain z15 and z16 tiles. The provider contract
             // is exactly one zoom per database, so remove legacy/out-of-policy rows before reuse.
             TileDownloadServices.RemoveTilesOutsideZoom(databasePath, provider.Zoom);
-            TileDownloadPlan? plan = TileDownloadServices.PlanTiles(provider.Zoom, range);
-
-            if (plan == null)
-            {
-                Log.Warning("No satellite tile range for {Provider} at zoom {Zoom}",
-                    provider.Name, provider.Zoom);
-                return false;
-            }
-
             if (plan.Total == 0)
             {
                 progress?.Invoke(100);
