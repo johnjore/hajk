@@ -24,9 +24,9 @@ namespace hajk.GPX
                 return;
             }
 
-            if (satelliteOnly && !SatelliteTileCache.HasMapboxToken)
+            if (satelliteOnly && !SatelliteTileCache.HasSelectedProviderConfiguration)
             {
-                ShowToast(Platform.AppContext.GetString(Resource.String.mapbox_satellite_requires_token));
+                ShowToast(Platform.AppContext.GetString(Resource.String.satellite_provider_configuration_missing));
                 return;
             }
 

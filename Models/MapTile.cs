@@ -22,7 +22,7 @@ namespace hajk.Models
         [Column("tile_row")]
         public int TileRow { get; set; }
 
-        /// <summary>The image. It is <c>null</c> when the tile was read without its data (see TileCache.MbTileCache.FindTileInfo()).</summary>
+        /// <summary>The image. It is <c>null</c> when the tile was read without its data (see TileDownloadServices.PersistentTileCache.FindTileInfo()).</summary>
         [Column("tile_data")]
         public byte[]? TileData { get; set; }
 

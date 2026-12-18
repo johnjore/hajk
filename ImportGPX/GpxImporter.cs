@@ -439,7 +439,8 @@ namespace hajk
             bool satelliteEnabled = Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false);
             bool hasRouteOrTrack = gpx.Routes.Any(route => route.rtept.Count >= 2) ||
                 gpx.Tracks.Any(track => track.trkseg.Any(segment => segment.trkpt.Count >= 2));
-            bool satelliteAvailable = satelliteEnabled && hasRouteOrTrack && SatelliteTileCache.HasMapboxToken;
+            bool satelliteAvailable = satelliteEnabled && hasRouteOrTrack &&
+                SatelliteTileCache.HasSelectedProviderConfiguration;
             bool openStreetMapSelected = TileCache.GetBrowseSourceName().Equals(
                 TileCache.OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase);
 
@@ -448,11 +449,11 @@ namespace hajk
                 if (satelliteAvailable)
                     return true;
 
-                if (satelliteEnabled && hasRouteOrTrack && !SatelliteTileCache.HasMapboxToken)
+                if (satelliteEnabled && hasRouteOrTrack)
                 {
                     await ShowMessageAsync(
                         Platform.AppContext.GetString(Resource.String.token_required_title),
-                        Platform.AppContext.GetString(Resource.String.mapbox_satellite_requires_token));
+                        Platform.AppContext.GetString(Resource.String.satellite_provider_configuration_missing));
                     return false;
                 }
             }
@@ -787,14 +788,12 @@ namespace hajk
                     return false;
                 }
 
-                //Download a 10 km buffer around the route/track for the 3D terrain view.
-                boundsType tileBounds = ExpandTileBounds(routeBounds);
-
                 //Terrain elevation is required by the 3D viewer even when the GPX already
                 //contains recorded elevations. Download DEM coverage independently from
                 //the optional lookup used to fill missing GPX point elevations.
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
-                if (!await Elevation.DownloadElevationData(gpx, tileBounds))
+                bool elevationDownloaded = await Elevation.DownloadElevationData(gpx);
+                if (!elevationDownloaded)
                 {
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
@@ -804,22 +803,25 @@ namespace hajk
                 bool mapDownloaded = true;
                 if (satelliteOnly)
                 {
-                    // OSM's usage policy does not permit bulk downloads. The selected
-                    // offline source is therefore Mapbox Satellite for this route/track.
-                    Log.Information("GpxImporter - Skipping OpenStreetMap bulk download; Mapbox Satellite is the offline imagery source");
+                    // OSM's usage policy does not permit bulk downloads. When satellite imagery
+                    // is enabled, the selected satellite provider is the offline imagery source.
+                    Log.Information("GpxImporter - Skipping OpenStreetMap bulk download; {Provider} is the satellite imagery source",
+                        SatelliteTileCache.SelectedProviderName);
                 }
                 else
                 {
-                    mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
+                    mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(gpx, id);
                 }
 
                 bool satelliteDownloaded = true;
                 if (satelliteRequested)
                 {
-                    if (!SatelliteTileCache.HasMapboxToken)
+                    if (!SatelliteTileCache.HasSelectedProviderConfiguration)
                     {
                         satelliteDownloaded = false;
-                        Log.Warning("GpxImporter - Mapbox satellite imagery was requested, but the shared Mapbox token is not configured");
+                        Log.Warning("GpxImporter - {Provider} satellite imagery was requested, but its credentials are not configured",
+                            SatelliteTileCache.SelectedProviderName);
+                        ShowToast(Platform.AppContext.GetString(Resource.String.satellite_provider_configuration_missing));
                     }
                     else
                     {
@@ -829,7 +831,7 @@ namespace hajk
                             Platform.AppContext.GetString(Resource.String.satellite_tile_download_progress), 0);
                         try
                         {
-                            satelliteDownloaded = await SatelliteTileCache.EnsureRouteTilesAsync(gpx, percent =>
+                            satelliteDownloaded = await SatelliteTileCache.EnsureRouteTilesAsync(gpx, id, percent =>
                             {
                                 Progressbar.UpdateProgressBar.Progress = percent;
                                 Progressbar.UpdateProgressBar.MessageBody = string.Format(
@@ -843,7 +845,8 @@ namespace hajk
                     }
 
                     if (!satelliteDownloaded)
-                        Log.Warning("GpxImporter - Mapbox satellite imagery is incomplete for route or track {Id}", id);
+                        Log.Warning("GpxImporter - {Provider} satellite imagery is incomplete for route or track {Id}",
+                            SatelliteTileCache.SelectedProviderName, id);
                 }
 
                 //Update with elevation data
@@ -904,41 +907,6 @@ namespace hajk
                 ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_update_item), record?.Name));
                 return false;
             }
-        }
-
-        /// <summary>
-        /// Expands route/track bounds to cover the 3 km 3D map corridor and the
-        /// surrounding zoom-15 map-tile footprints used by the terrain sampler.
-        /// The same conservative bounds are used for all normal map zoom levels
-        /// and the DEM download; map zoom-level behaviour is otherwise unchanged.
-        /// </summary>
-        private static boundsType ExpandTileBounds(boundsType bounds)
-        {
-            const double terrainCorridorRadiusMeters = 3_000;
-            const double zoom15TileFootprintPaddingMeters = 1_730;
-            const double bufferMeters = terrainCorridorRadiusMeters + zoom15TileFootprintPaddingMeters;
-            const double metersPerDegreeLatitude = 111_320;
-            const double maxMercatorLatitude = 85.05112878;
-
-            double minLatitude = (double)bounds.minlat;
-            double maxLatitude = (double)bounds.maxlat;
-            double latitudeBuffer = bufferMeters / metersPerDegreeLatitude;
-
-            minLatitude = Math.Max(-maxMercatorLatitude, minLatitude - latitudeBuffer);
-            maxLatitude = Math.Min(maxMercatorLatitude, maxLatitude + latitudeBuffer);
-
-            //Use the latitude nearest the pole for a conservative longitude buffer.
-            double limitingLatitude = Math.Max(Math.Abs(minLatitude), Math.Abs(maxLatitude));
-            double longitudeScale = Math.Max(0.01, Math.Cos(limitingLatitude * Math.PI / 180));
-            double longitudeBuffer = latitudeBuffer / longitudeScale;
-
-            return new boundsType
-            {
-                minlat = (decimal)minLatitude,
-                maxlat = (decimal)maxLatitude,
-                minlon = (decimal)Math.Max(-180, (double)bounds.minlon - longitudeBuffer),
-                maxlon = (decimal)Math.Min(180, (double)bounds.maxlon + longitudeBuffer)
-            };
         }
 
         /// <summary>

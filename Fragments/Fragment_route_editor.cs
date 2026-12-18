@@ -450,7 +450,7 @@ namespace hajk.Fragments
                     return;
                 }
 
-                bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(bounds, _routeTrack.Id);
+                bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(_gpx, _routeTrack.Id);
                 bool elevationDownloaded = await Elevation.DownloadElevationData(_gpx);
                 if (_map != null)
                 {

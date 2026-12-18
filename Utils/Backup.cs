@@ -372,50 +372,22 @@ namespace hajk
             try
             {
                 Serilog.Log.Information("Backup - Map Tiles");
-
                 string sourceFolder = Fragment_Preferences.MapFolder;
                 string destinationFolder = Path.Combine(backupFolder, Path.GetFileName(sourceFolder));
-                Directory.CreateDirectory(destinationFolder);
+                bool succeeded = TileDownloadServices.BackupDatabases(sourceFolder, destinationFolder);
+                if (!succeeded)
+                    return false;
 
-                //The active database is open and changes while the app runs, so it is backed up through its connection and not copied.
-                //Its file name starts every file that belongs to it (a journal file), and none of them may be copied with the others.
-                //When no database is open nothing is in use, and all files are copied.
-                SQLiteConnection? activeConnection = TileCache.MbTileCache.SqlConn;
-                string? activeFileName = activeConnection == null ? null : Path.GetFileName(activeConnection.DatabasePath);
-
-                if (Directory.Exists(sourceFolder))
-                {
-                    foreach (string file in Directory.GetFiles(sourceFolder))
-                    {
-                        string fileName = Path.GetFileName(file);
-                        if (activeFileName != null && fileName.StartsWith(activeFileName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-
-                        File.Copy(file, Path.Combine(destinationFolder, fileName), true);
-                    }
-                }
-
-                if (activeConnection != null && activeFileName != null)
-                {
-                    activeConnection.Backup(Path.Combine(destinationFolder, activeFileName));
-                }
-                else
-                {
-                    Serilog.Log.Information("Backup - No map tile database is open, all the files were copied");
-                }
-
-                Serilog.Log.Debug("Backup - {Count} files in the MapTiles backup folder", Directory.GetFiles(destinationFolder).Length);
+                Serilog.Log.Debug("Backup - {Count} files in the MapTiles backup folder",
+                    Directory.Exists(destinationFolder) ? Directory.GetFiles(destinationFolder).Length : 0);
+                Serilog.Log.Information("Backup - Done with the Map Tiles");
+                return true;
             }
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "Backup - Failed to create the backup of the map tile databases");
                 return false;
             }
-
-            Serilog.Log.Information("Backup - Done with the Map Tiles");
-            return true;
         }
 
         private static bool BackupElevationData(string backupFolder)

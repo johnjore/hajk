@@ -1,61 +1,37 @@
-﻿using hajk.Models;
+using hajk.Models;
 using Serilog;
 using SQLite;
 using static hajk.TileCache;
 
-//This is a partial rewrite of https://github.com/bertt/MBTiles
-
 namespace hajk
 {
     /// <summary>
-    /// Maintenance of the tile cache database: releasing the tiles of a deleted route or track, importing tiles from a map file,
-    /// and removing or refreshing stale tiles.
+    /// UI-facing compatibility facade. Provider-independent import, reference, maintenance and refresh
+    /// operations are implemented by TileDownloadServices.
     /// </summary>
     public static class MBTilesWriter
     {
-        private const int ImportBatchSize = 500;
-
-        /// <summary>
-        /// Removes the id from the references of the tile. The tile is deleted when nothing else references it.
-        /// A tile that was never downloaded is not an error.
-        /// </summary>
+        /// <summary>Releases a route/track reference from the active rendered-map database.</summary>
         public static Task PurgeMapTile(int id, AwesomeTiles.Tile tile)
         {
             try
             {
-                MbTileCache.RemoveReference(tile.Zoom, tile.X, OsmToTms(tile.Zoom, tile.Y), id);
+                TileDownloadServices.PersistentTileCache.RemoveReference(
+                    tile.Zoom, tile.X, OsmToTms(tile.Zoom, tile.Y), id);
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "MBTilesWriter - PurgeMapTile() {Id} {Zoom}/{X}/{Y}", id, tile.Zoom, tile.X, tile.Y);
+                Log.Error(ex, "MBTilesWriter - PurgeMapTile() {Id} {Zoom}/{X}/{Y}",
+                    id, tile.Zoom, tile.Y);
             }
 
             return Task.CompletedTask;
         }
 
-        /// <summary>Inserts the tile (id 0) or updates it. Returns the number of rows written.</summary>
-        public static int WriteTile(SQLiteConnection connection, MapTile mbtile)
-        {
-            if (mbtile.TileData == null)
-            {
-                return 0;
-            }
+        internal static int WriteTile(SQLiteConnection connection, MapTile tile) =>
+            TileDownloadServices.WriteTile(connection, tile);
 
-            try
-            {
-                lock (connection)
-                {
-                    return mbtile.Id == 0 ? connection.Insert(mbtile) : connection.Update(mbtile);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "MBTilesWriter - WriteTile()");
-                return 0;
-            }
-        }
-
-        /// <summary>Lets the user pick an MBTiles file and merges its tiles into the tile cache. Does not wait for the import.</summary>
+        /// <summary>Prompts the user to select an MBTiles file and merges it into the selected rendered map cache.</summary>
         public static void ImportMapTiles()
         {
             _ = ImportMapTilesAsync();
@@ -65,18 +41,19 @@ namespace hajk
         {
             try
             {
-                //No file type filter: the MIME type for .mbtiles is unknown
-                var options = new PickOptions { PickerTitle = Platform.AppContext.GetString(Resource.String.select_map_file) };
+                var options = new PickOptions
+                {
+                    PickerTitle = Platform.AppContext.GetString(Resource.String.select_map_file)
+                };
 
                 FileResult? sourceFile = await MainThread.InvokeOnMainThreadAsync(() => FilePicker.PickAsync(options));
                 if (sourceFile == null)
-                {
                     return;
-                }
 
-                string sourcePath = sourceFile.FullPath;
-                int imported = await Task.Run(() => ImportTilesFrom(sourcePath));
-                Log.Information("Imported {Count} map tiles from '{File}'", imported, sourcePath);
+                SQLiteConnection target = TileDownloadServices.PersistentTileCache.SqlConn
+                    ?? throw new InvalidOperationException("The selected map tile database is not open");
+                int imported = await Task.Run(() => TileDownloadServices.ImportTilesFrom(sourceFile.FullPath, target));
+                Log.Information("Imported {Count} map tiles from '{File}'", imported, sourceFile.FullPath);
 
                 if (imported == 0)
                 {
@@ -87,7 +64,9 @@ namespace hajk
                 await MainThread.InvokeOnMainThreadAsync(async () =>
                 {
                     var dialog = new MessageDialog(Platform.CurrentActivity);
-                    await dialog.ShowAsync(GetString(Resource.String.Done), GetString(Resource.String.MapTilesImported), Android.Resource.Attribute.DialogIcon, false, MessageDialog.MessageResult.Ok);
+                    await dialog.ShowAsync(GetString(Resource.String.Done),
+                        GetString(Resource.String.MapTilesImported), Android.Resource.Attribute.DialogIcon,
+                        false, MessageDialog.MessageResult.Ok);
                 });
             }
             catch (Exception ex)
@@ -97,100 +76,18 @@ namespace hajk
             }
         }
 
-        /// <returns>The number of tiles that were added or replaced.</returns>
-        private static int ImportTilesFrom(string sourcePath)
-        {
-            SQLiteConnection target = MbTileCache.SqlConn ?? throw new InvalidOperationException("The tile cache database is not open");
-
-            int imported = 0;
-            var batch = new List<MapTile>(ImportBatchSize);
-
-            using var source = new SQLiteConnection(sourcePath, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex, true);
-            Log.Debug("Tiles to import: {Count}", source.Table<MapTile>().Count());
-
-            foreach (MapTile newTile in source.Table<MapTile>())
-            {
-                batch.Add(newTile);
-                if (batch.Count == ImportBatchSize)
-                {
-                    imported += ImportBatch(target, batch);
-                    batch.Clear();
-                }
-            }
-
-            imported += ImportBatch(target, batch);
-            return imported;
-        }
-
-        /// <summary>Writes the tiles in a single transaction, and without blocking the tile cache for the whole import.</summary>
-        private static int ImportBatch(SQLiteConnection target, List<MapTile> batch)
-        {
-            if (batch.Count == 0)
-            {
-                return 0;
-            }
-
-            int imported = 0;
-
-            lock (target)
-            {
-                target.RunInTransaction(() =>
-                {
-                    foreach (MapTile newTile in batch)
-                    {
-                        try
-                        {
-                            //Do we already have the tile?
-                            MapTile? oldTile = MbTileCache.LookupTile(target, newTile.ZoomLevel, newTile.TileColumn, newTile.TileRow);
-                            if (oldTile != null && oldTile.CreateDate >= newTile.CreateDate)
-                            {
-                                continue;
-                            }
-
-                            //Update the existing tile (keeping its references), or insert a new one
-                            newTile.Id = oldTile?.Id ?? 0;
-                            newTile.Reference = oldTile?.Reference ?? string.Empty;
-
-                            //The tiles are imported to be used offline. A tile that looked stale would be ignored when browsing
-                            newTile.CreateDate = DateTime.UtcNow;
-
-                            imported += WriteTile(target, newTile);
-                        }
-                        catch (Exception ex)
-                        {
-                            Log.Error(ex, "Failed to import tile {Zoom}/{Column}/{Row}", newTile.ZoomLevel, newTile.TileColumn, newTile.TileRow);
-                        }
-                    }
-                });
-            }
-
-            return imported;
-        }
-
-        /// <summary>
-        /// Deletes the old tiles: stale (see <see cref="TileCache.IsStale"/>) and not referenced by any GPX or POI.
-        /// Referenced tiles are never purged, as they are needed for offline routing.
-        /// </summary>
-        /// <returns>The number of deleted tiles</returns>
+        /// <summary>Deletes stale, unreferenced tiles from the selected rendered-map database.</summary>
         public static int PurgeOldTiles()
         {
-            SQLiteConnection? connection = MbTileCache.SqlConn;
+            SQLiteConnection? connection = TileDownloadServices.PersistentTileCache.SqlConn;
             if (connection == null)
-            {
                 return 0;
-            }
 
             try
             {
-                int deleted;
-
-                lock (connection)
-                {
-                    //A single statement, so none of the tile data is read
-                    deleted = connection.Execute("DELETE FROM tiles WHERE createDate <= ? AND (reference IS NULL OR reference = '')", GetFreshnessCutoffUtc());
-                }
-
-                Log.Debug("Purged {Count} stale tiles", deleted);
+                int deleted = TileDownloadServices.PurgeOldTiles(
+                    connection, TimeSpan.FromDays(Fragment_Preferences.OfflineMaxAge));
+                Log.Debug("Purged {Count} stale map tiles", deleted);
                 return deleted;
             }
             catch (Exception ex)
@@ -200,67 +97,28 @@ namespace hajk
             }
         }
 
-        /// <summary>Downloads a fresh copy of every stale tile in the tile cache.</summary>
-        /// <returns>The number of tiles that were refreshed.</returns>
+        /// <summary>Refreshes stale tiles from the currently selected rendered-map provider.</summary>
         public static async Task<int> RefreshOldTilesAsync()
         {
             string? urlTemplate = await GetBulkDownloadUrlTemplateAsync();
             if (urlTemplate == null)
-            {
                 return 0;
-            }
 
-            //The database that is active now is the one that gets refreshed, even if the tile source is changed meanwhile
-            SQLiteConnection? connection = MbTileCache.SqlConn;
+            SQLiteConnection? connection = TileDownloadServices.PersistentTileCache.SqlConn;
             if (connection == null)
             {
                 Log.Error("MBTilesWriter - RefreshOldTilesAsync() - the tile cache database is not open");
                 return 0;
             }
 
-            int refreshed = 0;
-
-            try
-            {
-                List<(int Id, int Zoom, int Column, int TmsRow)> staleTiles = GetStaleTileKeys(connection);
-                Log.Debug("Stale tiles to refresh: {Count}", staleTiles.Count);
-
-                foreach ((int tileId, int zoom, int column, int tmsRow) in staleTiles)
-                {
-                    //The database stores the TMS row, but tile servers expect the OSM (XYZ) row
-                    string url = BuildTileUrl(urlTemplate, zoom, column, OsmToTms(zoom, tmsRow));
-                    byte[]? data = await DownloadRasterImageMap.DownloadImageAsync(url);
-                    if (data == null)
-                    {
-                        continue;
-                    }
-
-                    //Only the data and the date change, so the references of the tile are kept
-                    lock (connection)
-                    {
-                        refreshed += connection.Execute("UPDATE tiles SET tile_data = ?, createDate = ? WHERE id = ?", data, DateTime.UtcNow, tileId);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "MBTilesWriter - RefreshOldTilesAsync()");
-            }
-
-            Log.Information("Refreshed {Count} stale tiles", refreshed);
+            int refreshed = await TileDownloadServices.RefreshTilesAsync(
+                connection.DatabasePath,
+                TimeSpan.FromDays(Fragment_Preferences.OfflineMaxAge),
+                TileImageFormat.Any,
+                (zoom, x, y, _) => Task.FromResult(new HttpRequestMessage(
+                    HttpMethod.Get, TileDownloadServices.BuildTileUrl(urlTemplate, zoom, x, y))));
+            Log.Information("Refreshed {Count} stale rendered-map tiles", refreshed);
             return refreshed;
-        }
-
-        /// <summary>Gets the keys of the stale tiles. Only the keys are kept, to avoid holding all the tile data in memory.</summary>
-        private static List<(int Id, int Zoom, int Column, int TmsRow)> GetStaleTileKeys(SQLiteConnection connection)
-        {
-            lock (connection)
-            {
-                //Without the tile data
-                List<MapTile> stale = connection.Query<MapTile>("SELECT id, zoom_level, tile_column, tile_row FROM tiles WHERE createDate <= ?", GetFreshnessCutoffUtc());
-
-                return stale.Select(tile => (tile.Id, tile.ZoomLevel, tile.TileColumn, tile.TileRow)).ToList();
-            }
         }
     }
 }
