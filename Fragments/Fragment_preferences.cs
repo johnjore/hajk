@@ -179,13 +179,6 @@ namespace hajk
             CreateArrayList(FindPreferenceByResource(Resource.String.OSM_Browse_Source) as ListPreference, MapSources);
             CreateArrayList(FindPreferenceByResource(Resource.String.Satellite_Browse_Source) as ListPreference, SatelliteSources);
 
-            //Persist the satellite default on first launch, without overwriting a user's saved choice.
-            string satelliteSourceKey = Android.App.Application.Context.GetString(Resource.String.Satellite_Browse_Source);
-            if (string.IsNullOrEmpty(Preferences.Get(satelliteSourceKey, string.Empty)))
-            {
-                Preferences.Set(satelliteSourceKey, SatelliteBrowseSource);
-            }
-
             //Set Summary to "Not Set" or "Hidden" for sensitive fields
             foreach (int keyResource in GetSensitiveKeyResources())
             {
