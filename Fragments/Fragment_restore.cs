@@ -349,6 +349,14 @@ namespace hajk.Fragments
                     Preferences.Set(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), settings.TileBrowseSource);
                 }
 
+                if (!string.IsNullOrEmpty(settings.SatelliteBrowseSource))
+                {
+                    Preferences.Set(Platform.AppContext.GetString(Resource.String.Satellite_Browse_Source), settings.SatelliteBrowseSource);
+                }
+
+                SetText("CopernicusClientId", settings.CopernicusClientId);
+                SetText("CopernicusClientSecret", settings.CopernicusClientSecret);
+
                 //An empty value is a setting that was never set: don't clear the current one
                 if (!string.IsNullOrEmpty(settings.CustomServerUrl))
                 {
