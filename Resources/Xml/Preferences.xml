@@ -82,12 +82,17 @@
             app:useSimpleSummaryProvider="false" />
   </PreferenceCategory>
 
-  <PreferenceCategory android:title="@string/satellite_category">
-    <SwitchPreference
-        android:title="@string/mapbox_satellite_title"
-        android:summary="@string/mapbox_satellite_download_summary"
-        android:key="DownloadMapboxSatellite"
-        android:defaultValue="false" />
+  <PreferenceCategory android:title="@string/satellite_download_category">
+    <ListPreference
+        android:key="SatelliteDownloadPolicy"
+        android:title="@string/satellite_download_policy_title"
+        android:entries="@array/satellite_download_policy_entries"
+        android:entryValues="@array/satellite_download_policy_values"
+        android:defaultValue="never"
+        app:useSimpleSummaryProvider="true" />
+    <Preference
+        android:title="@string/satellite_download_policy_info_title"
+        android:summary="@string/satellite_download_policy_summary" />
   </PreferenceCategory>
 
   <PreferenceCategory android:title="@string/general_category">

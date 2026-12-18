@@ -744,8 +744,10 @@ namespace hajk
             string databasePath,
             TimeSpan maxAge,
             TileImageFormat format,
-            Func<int, int, int, CancellationToken, Task<HttpRequestMessage>> requestFactory)
+            Func<int, int, int, CancellationToken, Task<HttpRequestMessage>> requestFactory,
+            CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SQLiteConnection? connection = GetOpenConnection(databasePath);
             bool ownsConnection = false;
             try
@@ -769,11 +771,13 @@ namespace hajk
                 int refreshed = 0;
                 foreach (MapTile tile in stale)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     int y = OsmToTms(tile.ZoomLevel, tile.TileRow);
                     byte[]? data = await DownloadImageAsync(
-                        token => requestFactory(tile.ZoomLevel, tile.TileColumn, y, token), format)
+                        token => requestFactory(tile.ZoomLevel, tile.TileColumn, y, token), format, cancellationToken)
                         .ConfigureAwait(false);
                     if (data == null) continue;
+                    cancellationToken.ThrowIfCancellationRequested();
 
                     lock (DatabaseSync)
                     {
@@ -784,6 +788,10 @@ namespace hajk
                 }
 
                 return refreshed;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

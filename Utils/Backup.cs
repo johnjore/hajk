@@ -306,7 +306,7 @@ namespace hajk
                     CustomAttributionText = Preferences.Get("CustomAttributionText", ""),
                     CustomAttributionUrl = Preferences.Get("CustomAttributionUrl", ""),
                     MapboxToken = Preferences.Get(Fragment_Preferences.MapboxTokenPreferenceKey, ""),
-                    DownloadMapboxSatellite = Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false),
+                    SatelliteDownloadPolicy = SatelliteTileCache.GetDownloadPolicy(),
                     StadiaToken = Preferences.Get("StadiaToken", ""),
                     ThunderforestToken = Preferences.Get("ThunderforestToken", ""),
                     MapScale = Preferences.Get("mapScale", Fragment_Preferences.DefaultMapScale),
