@@ -788,14 +788,11 @@ namespace hajk
                     return false;
                 }
 
-                //Download a 10 km buffer around the route/track for the 3D terrain view.
-                boundsType tileBounds = ExpandTileBounds(routeBounds);
-
                 //Terrain elevation is required by the 3D viewer even when the GPX already
                 //contains recorded elevations. Download DEM coverage independently from
                 //the optional lookup used to fill missing GPX point elevations.
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
-                bool elevationDownloaded = await Elevation.DownloadElevationData(gpx, tileBounds);
+                bool elevationDownloaded = await Elevation.DownloadElevationData(gpx);
                 if (!elevationDownloaded)
                 {
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
