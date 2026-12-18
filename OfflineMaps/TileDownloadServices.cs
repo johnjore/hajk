@@ -1231,6 +1231,60 @@ namespace hajk
             };
         }
 
+        /// <summary>Extracts independent route and track segments for corridor-based tile planning.</summary>
+        internal static List<List<(double Latitude, double Longitude, double? Elevation)>> GetRouteSegments(GpxClass gpx)
+        {
+            var segments = new List<List<(double Latitude, double Longitude, double? Elevation)>>();
+
+            void AddSegment(IEnumerable<wptType> points)
+            {
+                var current = new List<(double Latitude, double Longitude, double? Elevation)>();
+                void Finish()
+                {
+                    if (current.Count >= 2) segments.Add(current);
+                    current = new List<(double Latitude, double Longitude, double? Elevation)>();
+                }
+
+                foreach (wptType point in points)
+                {
+                    double latitude = (double)point.lat;
+                    double longitude = (double)point.lon;
+                    if (!double.IsFinite(latitude) || !double.IsFinite(longitude) ||
+                        latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180)
+                    {
+                        Finish();
+                        continue;
+                    }
+
+                    current.Add((latitude, longitude, point.eleSpecified ? (double?)point.ele : null));
+                }
+
+                Finish();
+            }
+
+            foreach (rteType route in gpx.Routes)
+                AddSegment(route.rtept);
+
+            foreach (trkType track in gpx.Tracks)
+                foreach (trksegType segment in track.trkseg)
+                    AddSegment(segment.trkpt);
+
+            return segments;
+        }
+
+        /// <summary>Builds a deterministic tile plan for the 3 km corridor around the supplied GPX segments.</summary>
+        internal static TileDownloadPlan PlanCorridorTiles(
+            int zoom,
+            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> segments)
+        {
+            var coordinates = GetCorridorTileCoordinates(
+                segments, zoom, TileCache.ThreeDCorridorRadiusMeters)
+                .OrderBy(tile => tile.Y)
+                .ThenBy(tile => tile.X)
+                .ToList();
+            return new TileDownloadPlan(zoom, coordinates);
+        }
+
         internal static HashSet<(int X, int Y)> GetCorridorTileCoordinates(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> segments,
             int zoom, double radiusMeters)
