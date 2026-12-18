@@ -83,7 +83,7 @@ namespace hajk.Utilities
         {
             try
             {
-                bool satelliteEnabled = Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false);
+                bool satelliteEnabled = SatelliteTileCache.ShouldDownloadSatelliteTiles;
 
                 if (SatelliteTileCache.IsSatelliteOnlyOfflineSource)
                 {

@@ -436,7 +436,7 @@ namespace hajk
             if (!await AskAsync(Platform.AppContext.GetString(Resource.String.offline_map), Platform.AppContext.GetString(Resource.String.download_map_for_offline_usage_question)))
                 return false;
 
-            bool satelliteEnabled = Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false);
+            bool satelliteEnabled = SatelliteTileCache.ShouldDownloadSatelliteTiles;
             bool hasRouteOrTrack = gpx.Routes.Any(route => route.rtept.Count >= 2) ||
                 gpx.Tracks.Any(track => track.trkseg.Any(segment => segment.trkpt.Count >= 2));
             bool satelliteAvailable = satelliteEnabled && hasRouteOrTrack &&
@@ -700,10 +700,11 @@ namespace hajk
             };
             record.Id = await RouteDatabase.SaveRouteTrackAsync(record);
 
-            //The route or track is saved, so a failed download does not fail the import. The user is told about it there
-            if (downloadOfflineMap)
+            // Satellite downloads follow the user's policy independently of the explicit offline-map choice.
+            // Rendered map tiles are still downloaded only when the user requested an offline map.
+            if (downloadOfflineMap || SatelliteTileCache.ShouldDownloadSatelliteTiles)
             {
-                await UpdateRouteTrackAsync(record.Id);
+                await UpdateRouteTrackAsync(record.Id, downloadOfflineMap);
             }
 
             RefreshList(type);
@@ -764,7 +765,7 @@ namespace hajk
         /// difficulty and thumbnail. The elevation of a track is only looked up if the track does not have it already.
         /// </summary>
         /// <returns><c>true</c> if the route or track was updated.</returns>
-        public static async Task<bool> UpdateRouteTrackAsync(int id)
+        public static async Task<bool> UpdateRouteTrackAsync(int id, bool downloadMapTiles = true)
         {
             GPXDataRouteTrack? record = null;
 
@@ -801,8 +802,10 @@ namespace hajk
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
-                bool satelliteRequested = Preferences.Get(SatelliteTileCache.DownloadPreferenceKey, false);
-                bool satelliteOnly = SatelliteTileCache.IsSatelliteOnlyOfflineSource;
+                bool satelliteRequested = SatelliteTileCache.ShouldDownloadSatelliteTiles;
+                bool openStreetMapSelected = TileCache.GetBrowseSourceName().Equals(
+                    TileCache.OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase);
+                bool satelliteOnly = satelliteRequested && openStreetMapSelected;
                 bool mapDownloaded = true;
                 if (satelliteOnly)
                 {
@@ -811,7 +814,7 @@ namespace hajk
                     Log.Information("GpxImporter - Skipping OpenStreetMap bulk download; {Provider} is the satellite imagery source",
                         SatelliteTileCache.SelectedProviderName);
                 }
-                else
+                else if (downloadMapTiles)
                 {
                     mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
                 }

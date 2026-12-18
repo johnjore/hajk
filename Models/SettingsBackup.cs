@@ -10,7 +10,7 @@
         /// The version of the file layout. Raise it when a property is renamed or changes meaning: a file with another
         /// version is not restored, as the settings that are not in it would be restored as 0 or false.
         /// </summary>
-        public const int CurrentFormat = 2;
+        public const int CurrentFormat = 3;
 
         /// <summary>0 in a file that has no format, as the files made before the format was added</summary>
         public int Format { get; set; }
@@ -38,7 +38,7 @@
         public string? CustomAttributionText { get; set; }
         public string? CustomAttributionUrl { get; set; }
         public string? MapboxToken { get; set; }
-        public bool? DownloadMapboxSatellite { get; set; }
+        public string? SatelliteDownloadPolicy { get; set; }
         public string? StadiaToken { get; set; }
         public string? ThunderforestToken { get; set; }
         public long MapScale { get; set; }

@@ -122,12 +122,16 @@
     <string name="MapboxToken">MapboxToken</string>
 
     <!-- Satellite imagery providers -->
-    <string name="satellite_category">Satellite</string>
+    <string name="satellite_download_category">Satellite tile downloads</string>
+    <string name="satellite_download_policy_title">Download satellite imagery</string>
+    <string name="satellite_download_policy_info_title">About satellite downloads</string>
+    <string name="satellite_download_policy_summary">Never skips satellite downloads. Always may use mobile data. Wi-Fi only downloads when connected to Wi-Fi with internet. This setting applies to satellite imagery for routes and tracks; map tiles are downloaded only when you choose Save offline map.</string>
+    <string name="satellite_download_never">Never</string>
+    <string name="satellite_download_always">Always</string>
+    <string name="satellite_download_wifi_only">Wi-Fi only</string>
     <string name="use_mapbox_satellite">Use Mapbox Satellite</string>
     <string name="switch_to_openstreetmap">Switch to OpenStreetMap</string>
     <string name="mapbox_satellite_attribution">© Mapbox · © Maxar</string>
-    <string name="mapbox_satellite_title">Download satellite imagery</string>
-    <string name="mapbox_satellite_download_summary">When enabled, Save offline map downloads imagery from the selected satellite provider for routes and tracks.</string>
     <string name="satellite_provider_configuration_missing">The selected satellite provider needs credentials. Check its settings under Satellite imagery providers.</string>
     <string name="mapbox_satellite_requires_token">The selected satellite provider needs credentials. Check its settings under Satellite imagery providers.</string>
     <string name="downloading_satellite_tiles">Downloading satellite imagery</string>
@@ -470,4 +474,14 @@
     <string name="default_file_name">filename</string>
     <string name="export_filename">export</string>
 
+    <string-array name="satellite_download_policy_entries">
+        <item>@string/satellite_download_never</item>
+        <item>@string/satellite_download_always</item>
+        <item>@string/satellite_download_wifi_only</item>
+    </string-array>
+    <string-array name="satellite_download_policy_values">
+        <item>never</item>
+        <item>always</item>
+        <item>wifi</item>
+    </string-array>
 </resources>

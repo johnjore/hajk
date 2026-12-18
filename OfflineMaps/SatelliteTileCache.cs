@@ -1,3 +1,4 @@
+using Microsoft.Maui.Networking;
 using Serilog;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -15,7 +16,10 @@ namespace hajk
         internal const string EoxDatabaseFileName = "EOXCloudless.mbtiles";
         internal const string CopernicusDatabaseFileName = "CopernicusSentinel.mbtiles";
         internal const string MapboxDatabaseFileName = "MapboxSatellite.mbtiles";
-        internal const string DownloadPreferenceKey = "DownloadMapboxSatellite";
+        internal const string DownloadPolicyPreferenceKey = "SatelliteDownloadPolicy";
+        internal const string NeverDownloadPolicy = "never";
+        internal const string AlwaysDownloadPolicy = "always";
+        internal const string WifiOnlyDownloadPolicy = "wifi";
         internal const string UseMapboxSatellitePreferenceKey = "ThreeDMapSatellite";
 
         private const string TokenEndpoint =
@@ -50,9 +54,102 @@ namespace hajk
             !string.IsNullOrWhiteSpace(Preferences.Get(Fragment_Preferences.MapboxTokenPreferenceKey, string.Empty));
 
         internal static bool IsSatelliteOnlyOfflineSource =>
-            Preferences.Get(DownloadPreferenceKey, false) &&
+            ShouldDownloadSatelliteTiles &&
             TileCache.GetBrowseSourceName().Equals(
                 TileCache.OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Whether satellite downloads are permitted by the saved policy on the current connection.</summary>
+        internal static bool ShouldDownloadSatelliteTiles => IsDownloadAllowed(GetDownloadPolicy());
+
+        internal static string GetDownloadPolicy() =>
+            NormalizeDownloadPolicy(Preferences.Get(DownloadPolicyPreferenceKey, NeverDownloadPolicy));
+
+        internal static string NormalizeDownloadPolicy(string? policy) =>
+            policy?.Trim().ToLowerInvariant() switch
+            {
+                AlwaysDownloadPolicy => AlwaysDownloadPolicy,
+                WifiOnlyDownloadPolicy => WifiOnlyDownloadPolicy,
+                _ => NeverDownloadPolicy
+            };
+
+        private static bool IsDownloadAllowed(string policy) =>
+            policy switch
+            {
+                AlwaysDownloadPolicy => true,
+                WifiOnlyDownloadPolicy => HasWifiInternet(),
+                _ => false
+            };
+
+        private static bool HasWifiInternet()
+        {
+            try
+            {
+                IConnectivity connectivity = Connectivity.Current;
+                return HasWifiInternet(connectivity.NetworkAccess, connectivity.ConnectionProfiles);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Unable to determine Wi-Fi connectivity; skipping Wi-Fi-only satellite downloads");
+                return false;
+            }
+        }
+
+        private static bool HasWifiInternet(
+            NetworkAccess networkAccess,
+            IEnumerable<ConnectionProfile> connectionProfiles) =>
+            networkAccess == NetworkAccess.Internet &&
+            connectionProfiles.Contains(ConnectionProfile.WiFi);
+
+        /// <summary>Cancels an active Wi-Fi-only download if Wi-Fi internet connectivity is lost.</summary>
+        private sealed class DownloadSession : IDisposable
+        {
+            private readonly CancellationTokenSource _cancellation = new();
+            private IConnectivity? _connectivity;
+            private EventHandler<ConnectivityChangedEventArgs>? _connectivityChanged;
+
+            internal CancellationToken Token => _cancellation.Token;
+
+            internal DownloadSession(bool wifiOnly)
+            {
+                if (!wifiOnly)
+                    return;
+
+                try
+                {
+                    IConnectivity connectivity = Connectivity.Current;
+                    _connectivity = connectivity;
+                    EventHandler<ConnectivityChangedEventArgs> handler = (_, args) =>
+                    {
+                        if (!HasWifiInternet(args.NetworkAccess, args.ConnectionProfiles))
+                        {
+                            try { _cancellation.Cancel(); }
+                            catch (ObjectDisposedException) { }
+                        }
+                    };
+                    _connectivityChanged = handler;
+                    connectivity.ConnectivityChanged += handler;
+
+                    if (!HasWifiInternet(connectivity.NetworkAccess, connectivity.ConnectionProfiles))
+                        _cancellation.Cancel();
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "Unable to monitor Wi-Fi connectivity; cancelling satellite downloads");
+                    try { _cancellation.Cancel(); }
+                    catch (ObjectDisposedException) { }
+                }
+            }
+
+            public void Dispose()
+            {
+                IConnectivity? connectivity = _connectivity;
+                EventHandler<ConnectivityChangedEventArgs>? handler = _connectivityChanged;
+                if (connectivity != null && handler != null)
+                    connectivity.ConnectivityChanged -= handler;
+
+                _cancellation.Dispose();
+            }
+        }
 
         internal static bool HasSelectedProviderConfiguration
         {
@@ -80,6 +177,15 @@ namespace hajk
         internal static async Task<bool> EnsureRouteTilesAsync(
             boundsType expandedBounds, int routeId, Action<int>? progress = null)
         {
+            string policy = GetDownloadPolicy();
+            if (!IsDownloadAllowed(policy))
+            {
+                Log.Information("Skipping satellite download because policy {Policy} does not permit downloads on this connection", policy);
+                progress?.Invoke(100);
+                return true;
+            }
+
+            using var downloadSession = new DownloadSession(policy == WifiOnlyDownloadPolicy);
             Provider provider = GetSelectedProvider();
             if (!provider.IsConfigured())
             {
@@ -124,7 +230,8 @@ namespace hajk
                 TileImageFormat.Jpeg,
                 routeId,
                 provider.CreateRequestAsync,
-                progress);
+                progress,
+                cancellationToken: downloadSession.Token);
 
             Log.Information(
                 "{Provider} satellite imagery for route {RouteId}: {Cached} cached, {Downloaded} downloaded, {Failed} failed",
@@ -161,18 +268,27 @@ namespace hajk
             }
         }
 
-        internal static Task<int> RefreshCachedTilesAsync()
+        internal static async Task<int> RefreshCachedTilesAsync()
         {
+            string policy = GetDownloadPolicy();
+            if (!IsDownloadAllowed(policy))
+            {
+                Log.Debug("Skipping satellite cache refresh because policy {Policy} does not permit downloads on this connection", policy);
+                return 0;
+            }
+
             Provider provider = GetSelectedProvider();
             if (!provider.CacheLifetime.HasValue || !provider.IsConfigured())
-                return Task.FromResult(0);
+                return 0;
 
+            using var downloadSession = new DownloadSession(policy == WifiOnlyDownloadPolicy);
             string path = Path.Combine(Fragment_Preferences.MapFolder, provider.DatabaseFileName);
-            return TileDownloadServices.RefreshTilesAsync(
+            return await TileDownloadServices.RefreshTilesAsync(
                 path,
                 provider.CacheLifetime.Value,
                 TileImageFormat.Jpeg,
-                (zoom, x, y, cancellationToken) => provider.CreateRequestAsync(x, y, cancellationToken));
+                (zoom, x, y, cancellationToken) => provider.CreateRequestAsync(x, y, cancellationToken),
+                downloadSession.Token);
         }
 
         /// <summary>Purges provider-expired imagery; route references do not extend a provider's license cache lifetime.</summary>
