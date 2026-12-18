@@ -834,7 +834,7 @@ namespace hajk
                             Platform.AppContext.GetString(Resource.String.satellite_tile_download_progress), 0);
                         try
                         {
-                            satelliteDownloaded = await SatelliteTileCache.EnsureRouteTilesAsync(tileBounds, id, percent =>
+                            satelliteDownloaded = await SatelliteTileCache.EnsureRouteTilesAsync(gpx, id, percent =>
                             {
                                 Progressbar.UpdateProgressBar.Progress = percent;
                                 Progressbar.UpdateProgressBar.MessageBody = string.Format(
