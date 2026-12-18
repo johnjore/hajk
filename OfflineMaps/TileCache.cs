@@ -30,6 +30,9 @@ namespace hajk
     {
         internal const string OpenStreetMapSourceName = "OpenStreetMap";
         internal const string CustomSourceName = "Custom";
+        internal const string MapboxSourceName = "Mapbox";
+        internal const string ThunderforestSourceName = "Thunderforest";
+        internal const string StadiaMapsSourceName = "Stadia Maps";
 
         internal const string MbTilesFileExtension = ".mbtiles";
         private const string TileFormat = "png";
@@ -243,7 +246,7 @@ namespace hajk
                     serverNodes,
                     name: server.DisplayName,
                     persistentCache: persistentCache,
-                    attribution: GetAttribution(server),
+                    attribution: MapAttribution.GetTileSourceCredit(server.SourceName),
                     configureHttpRequestMessage: r => r.Headers.TryAddWithoutValidation("User-Agent", userAgent));
             }
             catch (Exception ex)
@@ -251,38 +254,6 @@ namespace hajk
                 Log.Error(ex, "TileCache - CreateTileSource()");
                 return null;
             }
-        }
-
-        /// <summary>Attribution supplied to BruTile and rendered by Mapsui on the map.</summary>
-        private static Attribution GetAttribution(TileServerLookup server)
-        {
-            if (server.SourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
-                return new Attribution("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright");
-
-            if (server.SourceName.Equals("Mapbox", StringComparison.OrdinalIgnoreCase))
-            {
-                // Mapbox requires a logo and separate linked credits, rendered by MapAttribution.
-                return new Attribution();
-            }
-
-            if (server.SourceName.Equals("Thunderforest", StringComparison.OrdinalIgnoreCase))
-                return new Attribution("Maps © Thunderforest", "https://www.thunderforest.com/");
-
-            if (server.SourceName.Equals("Stadia Maps", StringComparison.OrdinalIgnoreCase))
-                return new Attribution("© Stadia Maps", "https://stadiamaps.com/attribution/");
-
-            if (server.SourceName.Equals(CustomSourceName, StringComparison.OrdinalIgnoreCase))
-            {
-                string text = Preferences.Get("CustomAttributionText", string.Empty).Trim();
-                string url = Preferences.Get("CustomAttributionUrl", string.Empty).Trim();
-                if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
-                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-                    url = string.Empty;
-
-                return new Attribution(text, url);
-            }
-
-            return new Attribution();
         }
 
         private static void EnsureMapFolderExists()

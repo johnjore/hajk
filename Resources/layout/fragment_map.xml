@@ -9,6 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- The logo and the credits that Mapbox requires. Shown by MapboxAttribution when the map uses Mapbox -->
     <ImageView
         android:id="@+id/mapboxLogo"
         android:layout_width="115dp"
@@ -18,11 +19,11 @@
         android:layout_marginStart="8dp"
         android:layout_marginBottom="38dp"
         android:src="@drawable/mapbox_logo"
-        android:contentDescription="Mapbox"
+        android:contentDescription="@string/mapbox_logo_description"
         android:visibility="gone" />
 
     <TextView
-        android:id="@+id/mapAttribution"
+        android:id="@+id/mapboxCredits"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentEnd="true"

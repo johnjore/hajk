@@ -356,8 +356,8 @@ namespace hajk.Fragments
                 }
 
                 SetText("CustomToken", settings.CustomToken);
-                SetText("CustomAttributionText", settings.CustomAttributionText);
-                SetText("CustomAttributionUrl", settings.CustomAttributionUrl);
+                SetText(MapAttribution.CustomAttributionTextKey, settings.CustomAttributionText);
+                SetText(MapAttribution.CustomAttributionUrlKey, settings.CustomAttributionUrl);
                 SetText("StadiaToken", settings.StadiaToken);
                 SetText("MapboxToken", settings.MapboxToken);
                 SetText("ThunderforestToken", settings.ThunderforestToken);

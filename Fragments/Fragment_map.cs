@@ -47,7 +47,6 @@ namespace hajk.Fragments
 
         //Shows where north is on the map. Turned with the map, and turns the map to north when tapped
         private Android.Widget.ImageView? _northIndicator;
-        private Android.Views.View? _mapAttributionRoot;
         private static Android.Widget.ImageView? _mainNorthIndicator;
         private Mapsui.Navigator? _northNavigator;
         private float _northRotation;
@@ -92,11 +91,6 @@ namespace hajk.Fragments
 
                 RestoreViewport(map);
                 SetUpNorthIndicator(view, map);
-                if (TileCache.GetBrowseSourceName().Equals("Mapbox", StringComparison.OrdinalIgnoreCase))
-                {
-                    _mapAttributionRoot = view;
-                    MapAttribution.ApplyMap(view, map.Navigator.Viewport);
-                }
 
                 _viewLifetime = new CancellationTokenSource();
 
@@ -130,7 +124,6 @@ namespace hajk.Fragments
         {
             SaveViewport();
             TearDownNorthIndicator();
-            _mapAttributionRoot = null;
 
             CancelPendingSingleTap();
 
@@ -246,13 +239,6 @@ namespace hajk.Fragments
         private void OnMapViewportChanged(object sender, ViewportChangedEventArgs e)
         {
             //Also raised for every pan and zoom, and not necessarily from the UI thread
-            Android.Views.View? attributionRoot = _mapAttributionRoot;
-            if (attributionRoot != null)
-            {
-                Mapsui.Viewport viewport = e.Viewport;
-                attributionRoot.Post(() => MapAttribution.ApplyMap(attributionRoot, viewport));
-            }
-
             float rotation = NorthRotation(e.Viewport);
             if (rotation == _northRotation)
             {
