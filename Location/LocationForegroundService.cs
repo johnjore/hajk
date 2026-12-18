@@ -23,6 +23,9 @@ namespace hajk
         private static volatile Android.Locations.Location? _currentLocation;
         private static volatile bool _isStarted;
 
+        /// <summary>Raised on the main thread whenever a new location fix arrives.</summary>
+        public static event Action<Android.Locations.Location>? LocationUpdated;
+
         private string? _activeProvider;
 
         /// <summary>True while the service is running.</summary>
@@ -275,6 +278,8 @@ namespace hajk
 
             Serilog.Log.Debug("LocationForegroundService - Location: {Latitude:0.00000}, {Longitude:0.00000}", location.Latitude, location.Longitude);
             _currentLocation = location;
+            try { LocationUpdated?.Invoke(location); }
+            catch (Exception ex) { Serilog.Log.Error(ex, "LocationForegroundService - A location update subscriber failed"); }
 
             RecordTrack.OnLocationChanged(location);
             LocationUpdater.UpdateLocationMarker(Preferences.Get("TrackLocation", false), location);
