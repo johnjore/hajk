@@ -78,6 +78,8 @@ namespace hajk.Fragments
 
         private Prepared3DData? _prepared;
         private int _preflightRunning;
+        private double _sceneOriginX, _sceneOriginY, _fallbackElevation;
+        private bool _webViewReady;
 
         public static Fragment_gpx_3d Create(int routeId)
         {
@@ -96,6 +98,7 @@ namespace hajk.Fragments
                 return null;
             }
 
+            LocationForegroundService.LocationUpdated += OnLocationUpdated;
             _webView = view.FindViewById<Android.Webkit.WebView>(Resource.Id.gpx3dWebView);
             if (_webView != null)
             {
@@ -530,6 +533,9 @@ namespace hajk.Fragments
                     double fallbackElevation = validTerrainHeights[validTerrainHeights.Length / 2];
                     double originX = (minX + maxX) / 2;
                     double originY = (minY + maxY) / 2;
+                    _sceneOriginX = originX;
+                    _sceneOriginY = originY;
+                    _fallbackElevation = fallbackElevation;
                     double[] localXCoordinates = xCoordinates.Select(x => x - originX).ToArray();
                     double[] localZCoordinates = zCoordinates.Select(y => y - originY).ToArray();
 
@@ -674,8 +680,11 @@ namespace hajk.Fragments
                     stageTimer.Restart();
                     CorridorMapTileSet? corridorMapTiles = prepared.CorridorMapTiles;
                     Serilog.Log.Information("Fragment_gpx_3d PERF - Reused pre-flight map corridor tile set");
+                    Android.Locations.Location? currentGps = LocationForegroundService.GetLocation();
                     var data = new
                     {
+                        gpsPosition = currentGps == null ? null : CreateGpsPosition(currentGps, originX, originY, fallbackElevation),
+                        gpsIconDataUri = GetDogIconDataUri(),
                         gridWidth = xCoordinates.Length,
                         gridHeight = zCoordinates.Length,
                         xCoordinates = xCoordinates.Select(x => x - (minX + maxX) / 2).ToArray(),
@@ -715,6 +724,8 @@ namespace hajk.Fragments
                     Android.Widget.ProgressBar? progress = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dProgress);
                     var tileClient = new WebViewClientWithProgress(() =>
                     {
+                        _webViewReady = true;
+                        UpdateGpsMarker(LocationForegroundService.GetLocation());
                         LogMemoryDiagnostics("WebView document loaded; map atlases may still be uploading");
                         if (progress != null) progress.Visibility = ViewStates.Gone;
                     }, tileImages);
@@ -1848,8 +1859,36 @@ namespace hajk.Fragments
             ParentFragmentManager?.PopBackStack();
         }
 
+        private static object CreateGpsPosition(Android.Locations.Location location, double originX, double originY, double fallbackElevation)
+        {
+            var (x, y) = SphericalMercator.FromLonLat(location.Longitude, location.Latitude);
+            return new { x = x - originX, z = y - originY, elevation = location.HasAltitude ? location.Altitude : fallbackElevation };
+        }
+
+        private static string GetDogIconDataUri()
+        {
+            using Stream? stream = typeof(Fragment_gpx_3d).Assembly.GetManifestResourceStream("hajk.Images.Dog.png");
+            if (stream == null) return string.Empty;
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            return "data:image/png;base64," + Convert.ToBase64String(memory.ToArray());
+        }
+
+        private void OnLocationUpdated(Android.Locations.Location location) => UpdateGpsMarker(location);
+
+        private void UpdateGpsMarker(Android.Locations.Location? location)
+        {
+            Android.Webkit.WebView? webView = _webView;
+            if (!_webViewReady || webView == null || !IsAdded) return;
+            if (location == null) { webView.Post(() => webView.EvaluateJavascript("window.updateGpsPosition(null);", null)); return; }
+            string json = JsonSerializer.Serialize(CreateGpsPosition(location, _sceneOriginX, _sceneOriginY, _fallbackElevation));
+            webView.Post(() => { if (IsAdded && _webView == webView) webView.EvaluateJavascript("window.updateGpsPosition(" + json + ");", null); });
+        }
+
         public override void OnDestroyView()
         {
+            LocationForegroundService.LocationUpdated -= OnLocationUpdated;
+            _webViewReady = false;
             if (_webView != null)
             {
                 _webView.LoadUrl("about:blank");
@@ -1870,6 +1909,7 @@ namespace hajk.Fragments
 <style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;font-family:sans-serif}
 #scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#gpsMarker{position:absolute;display:none;width:42px;height:42px;object-fit:contain;pointer-events:none;z-index:3;transform:translate(-50%,-100%);filter:drop-shadow(0 1px 2px #263238)}
 #rendering{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#dce8efdd;z-index:5}
 #rendering.hidden{display:none}
 #rendering .spinner{width:42px;height:42px;border:4px solid #9aabb5;border-top-color:#1565c0;border-radius:50%;animation:spin .8s linear infinite}
@@ -1880,6 +1920,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 </head>
 <body>
 <canvas id="scene"></canvas>
+<img id="gpsMarker" alt="Current GPS position">
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
 <script>
@@ -1888,6 +1929,10 @@ const data=__GPX_DATA__;
 const canvas=document.getElementById('scene');
 const fatalElement=document.getElementById('fatal');
 const loadingElement=document.getElementById('rendering');
+const gpsMarkerElement=document.getElementById('gpsMarker');
+const gpsIconDataUri=data.gpsIconDataUri||'';
+gpsMarkerElement.src=gpsIconDataUri;
+let gpsPosition=data.gpsPosition||null;
 const gl=canvas.getContext('webgl',{alpha:false,antialias:true,depth:true,stencil:false,preserveDrawingBuffer:false,powerPreference:'high-performance'})||
          canvas.getContext('experimental-webgl');
 function showFatal(message){fatalElement.textContent=message;fatalElement.classList.add('visible');loadingElement.classList.add('hidden');}
@@ -2454,6 +2499,20 @@ function initializeViewer(){
  const poiLabelPages=buildPoiLabelPages();
  const overlayBuildMs=performance.now()-jsInitStart-terrainBuildMs-terrainMeshBuildMs-routeBufferBuildMs;
 
+ function updateGpsMarkerOverlay(){
+  if(!gpsPosition||!gpsIconDataUri){gpsMarkerElement.style.display='none';return;}
+  const sampled=sampleTerrainVertex(gpsPosition.x,gpsPosition.z);
+  const elevation=sampled?sampled[0]+5:(Number.isFinite(gpsPosition.elevation)?gpsPosition.elevation:baseHeight);
+  const c=Math.cos(yaw),s=Math.sin(yaw),xx=gpsPosition.x*c-gpsPosition.z*s,zz=gpsPosition.x*s+gpsPosition.z*c;
+  const vertical=(elevation-baseHeight)*1.5;
+  const screenY=vertical*Math.cos(pitch)+zz*Math.sin(pitch);
+  const ndcX=xx*viewScale*zoom*2/canvas.width+2*panX/canvas.width;
+  const ndcY=screenY*viewScale*zoom*2/canvas.height-2*panY/canvas.height;
+  gpsMarkerElement.style.left=((ndcX+1)*canvas.clientWidth/2)+'px';
+  gpsMarkerElement.style.top=((1-ndcY)*canvas.clientHeight/2)+'px';
+  gpsMarkerElement.style.display='block';
+ }
+ window.updateGpsPosition=function(position){gpsPosition=position;scheduleDraw();};
  function draw(){
   framePending=false;
   const w=canvas.width,h=canvas.height;
@@ -2540,6 +2599,7 @@ function initializeViewer(){
    gl.disable(gl.BLEND);
   }
   gl.depthMask(true);
+  updateGpsMarkerOverlay();
  }
  function hexToRgba(hex){
   const value=parseInt(hex.replace('#',''),16);
