@@ -261,7 +261,7 @@
             android:layout_height="35dp"
             android:layout_weight="1"
             android:textSize="14dp"
-            android:text="Add POI"
+            android:text="@string/gps_poi_add_button"
             android:typeface="sans"
             android:background="#ff0986be"
             android:textColor="#ffffffff"

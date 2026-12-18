@@ -108,7 +108,7 @@ namespace hajk
             //Progress bar
             _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.downloading_elevation_tiles));
             Progressbar.UpdateProgressBar.Progress = 0;
-            Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {tiles.Count}";
+            Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneCount, tiles.Count);
 
             try
             {
@@ -127,7 +127,7 @@ namespace hajk
 
                     //Update progress bar
                     Progressbar.UpdateProgressBar.Progress = (int)Math.Floor((decimal)(doneCount + failedCount) * 100 / tiles.Count);
-                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount + failedCount} of {tiles.Count}";
+                    Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneCount + failedCount, tiles.Count);
                 }
             }
             catch (Exception ex)
@@ -299,7 +299,7 @@ namespace hajk
             {
                 _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.looking_up_elevation_data));
                 Progressbar.UpdateProgressBar.Progress = 0;
-                Progressbar.UpdateProgressBar.MessageBody = $"0 of {points.Count}";
+                Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), 0, points.Count);
             });
 
             //Only update the progress bar when the percentage changes
@@ -311,7 +311,7 @@ namespace hajk
                 {
                     lastPercent = percent;
                     Progressbar.UpdateProgressBar.Progress = percent;
-                    Progressbar.UpdateProgressBar.MessageBody = $"{doneCount} of {points.Count}";
+                    Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneCount, points.Count);
                 }
             }
 

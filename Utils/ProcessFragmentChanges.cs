@@ -15,6 +15,8 @@ namespace hajk
     /// </summary>
     internal static class ProcessFragmentChanges
     {
+        private static readonly string[] PagesOverList = [Fragment_Preferences.Fragment_RouteEditor, Fragment_Preferences.Fragment_3DViewer];
+
         /// <summary>
         /// The list that is shown instead of the map, or <c>null</c> if the map is shown.
         /// </summary>
@@ -48,6 +50,7 @@ namespace hajk
         /// </summary>
         public static void ShowMap(FragmentActivity activity)
         {
+            ClosePagesOverList(activity.SupportFragmentManager);
             RemoveListFragment(activity.SupportFragmentManager);
             SetMapVisible(activity, true);
             UpdateNavigationMenu(activity, null);
@@ -65,6 +68,8 @@ namespace hajk
                 return;
             }
 
+            ClosePagesOverList(fragmentManager);
+
             //The list that is removed saves its scroll position for the list it shows when it pauses. So it must be gone before the type changes
             RemoveListFragment(fragmentManager);
 
@@ -76,6 +81,33 @@ namespace hajk
 
             SetMapVisible(activity, false);
             UpdateNavigationMenu(activity, type);
+        }
+
+        /// <summary>
+        /// Is the route editor or the 3D viewer open over the list?
+        /// </summary>
+        public static bool IsPageOverListShown(FragmentManager? fragmentManager)
+        {
+            return PagesOverList.Any(tag => fragmentManager?.FindFragmentByTag(tag) != null);
+        }
+
+        //The pages have a back stack entry of the same name as their tag. Without this they would stay on top of the
+        //map, or of the other list, when a drawer entry is tapped while they are open
+        private static void ClosePagesOverList(FragmentManager? fragmentManager)
+        {
+            if (fragmentManager == null)
+            {
+                return;
+            }
+
+            foreach (string tag in PagesOverList)
+            {
+                if (fragmentManager.FindFragmentByTag(tag) != null)
+                {
+                    //Also closes anything that was opened after the page
+                    fragmentManager.PopBackStackImmediate(tag, FragmentManager.PopBackStackInclusive);
+                }
+            }
         }
 
         private static void RemoveListFragment(FragmentManager? fragmentManager)
@@ -104,6 +136,16 @@ namespace hajk
             {
                 mapControl.Visibility = state;
             }
+
+            SetMapButtonsVisible(activity, visible);
+        }
+
+        /// <summary>
+        /// Shows or hides the buttons that only make sense on the map.
+        /// </summary>
+        public static void SetMapButtonsVisible(FragmentActivity activity, bool visible)
+        {
+            ViewStates state = visible ? ViewStates.Visible : ViewStates.Invisible;
 
             foreach (int buttonId in new[] { Resource.Id.fabCompass, Resource.Id.fabCamera })
             {

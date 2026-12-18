@@ -69,16 +69,21 @@ namespace hajk.Data
             }
         }
 
-        public static string FileVersion(string path)
+        /// <summary>
+        /// Removes the entries made for another version of the route database. Their key can never be asked for again.
+        /// </summary>
+        public static void RemoveStale(string routeDatabaseVersion)
         {
-            try
+            lock (Sync)
             {
-                var info = new FileInfo(path);
-                return info.Exists ? $"{info.Length}:{info.LastWriteTimeUtc.Ticks}" : "missing";
-            }
-            catch
-            {
-                return "unavailable";
+                try
+                {
+                    Open().Execute($"DELETE FROM {nameof(CacheRow)} WHERE instr(Key, ?) = 0", $"|{routeDatabaseVersion}|");
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "3D preflight cache clean-up failed");
+                }
             }
         }
     }

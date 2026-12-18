@@ -88,11 +88,11 @@
         <RadioButton android:id="@+id/rb_RT_Overwrite"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Overwrite"/>
+            android:text="@string/Overwrite"/>
         <RadioButton android:id="@+id/rb_RT_Skip"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Skip"/>
+            android:text="@string/restore_skip"/>
     </RadioGroup>
 
     <TextView
@@ -122,16 +122,16 @@
         <RadioButton android:id="@+id/rb_POI_Merge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Merge"
+            android:text="@string/restore_merge"
             android:checked="true" />
         <RadioButton android:id="@+id/rb_POI_Overwrite"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Overwrite"/>
+            android:text="@string/Overwrite"/>
         <RadioButton android:id="@+id/rb_POI_Skip"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Skip"/>
+            android:text="@string/restore_skip"/>
     </RadioGroup>
 
     <TextView
@@ -161,16 +161,16 @@
         <RadioButton android:id="@+id/rb_Map_Merge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Merge"
+            android:text="@string/restore_merge"
             android:checked="true" />
         <RadioButton android:id="@+id/rb_Map_Overwrite"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Overwrite"/>
+            android:text="@string/Overwrite"/>
         <RadioButton android:id="@+id/rb_Map_Skip"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Skip"/>
+            android:text="@string/restore_skip"/>
     </RadioGroup>
 
     <TextView
@@ -202,16 +202,16 @@
         <RadioButton android:id="@+id/rb_Elevation_Merge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Merge"
+            android:text="@string/restore_merge"
             android:checked="true" />
         <RadioButton android:id="@+id/rb_Elevation_Overwrite"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Overwrite"/>
+            android:text="@string/Overwrite"/>
         <RadioButton android:id="@+id/rb_Elevation_Skip"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Skip"/>
+            android:text="@string/restore_skip"/>
     </RadioGroup>
 
         <Button

@@ -100,7 +100,7 @@ namespace hajk.GPX
                             {
                                 lastPercent = percent;
                                 Progressbar.UpdateProgressBar.Progress = percent;
-                                Progressbar.UpdateProgressBar.MessageBody = $"{doneTiles} of {totalTiles}";
+                                Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneTiles, totalTiles);
                             }
                         }
                     }

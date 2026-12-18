@@ -18,6 +18,8 @@ namespace hajk
         public const string Fragment_Map = "Fragment_Map";
         public const string Fragment_GPX = "Fragment_GPX";
         public const string Fragment_Settings = "Fragment_Settings";
+        public const string Fragment_RouteEditor = "route-editor";      //Page that is open over the route/track list
+        public const string Fragment_3DViewer = "gpx-3d";               //Page that is open over the route/track list
         public const string Fragment_Dialog = "dialog";                 //Tag of the dialog that is shown on top of the screen
         public const string Fragment_PosInfo = "Fragment_posinfo";      //Tag of the panel with information about the tapped route or track
 
