@@ -121,6 +121,19 @@
     <string name="MapboxTokenTitle">Mapbox Token</string>
     <string name="MapboxToken">MapboxToken</string>
 
+    <!-- Satellite imagery provider settings -->
+    <string name="satellite_imagery_category">Satellite imagery providers</string>
+    <string name="Satellite_Browse_Source">Satellite imagery source</string>
+    <string name="satellite_source_eox_cloudless">EOX Cloudless</string>
+    <string name="satellite_source_copernicus">Copernicus Sentinel</string>
+    <string name="satellite_source_mapbox">Mapbox Satellite</string>
+    <string name="CopernicusClientId">CopernicusClientId</string>
+    <string name="CopernicusClientIdTitle">Copernicus Data Space Client ID</string>
+    <string name="CopernicusClientSecret">CopernicusClientSecret</string>
+    <string name="CopernicusClientSecretTitle">Copernicus Data Space Client Secret</string>
+    <string name="satellite_mapbox_token_note">Mapbox token</string>
+    <string name="satellite_mapbox_token_summary">Uses the same Mapbox token configured under Map Tile Sources.</string>
+
     <!-- Thunderforest -->
     <string name="ThunderforestTokenTitle">Thunderforest Token</string>
     <string name="ThunderforestToken">ThunderforestToken</string>
