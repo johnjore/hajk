@@ -366,7 +366,7 @@ namespace hajk
                     Log.Error("TileSource is null");
 
                     //Without a tile layer there is nothing to give credit for
-                    Fragments.MapboxAttribution.Update(false);
+                    MapboxAttribution.Update(false);
                     return;
                 }
 

@@ -1,5 +1,4 @@
 ﻿using BruTile;
-using hajk.Fragments;
 using Mapsui.Extensions;
 using Mapsui.Tiling.Layers;
 using Mapsui.Widgets.ButtonWidgets;

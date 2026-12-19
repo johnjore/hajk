@@ -6,7 +6,7 @@ using Android.Widget;
 using Mapsui.Projections;
 using Serilog;
 
-namespace hajk.Fragments
+namespace hajk
 {
     /// <summary>
     /// The logo and the credits that Mapbox requires on its maps. They are views over the map, because the logo is
@@ -29,7 +29,7 @@ namespace hajk.Fragments
         internal static void Update(bool show)
         {
             //The map control and the Mapbox views are in the same layout
-            if (Fragment_map.MapControl?.Parent is not Android.Views.View root)
+            if (Fragments.Fragment_map.MapControl?.Parent is not Android.Views.View root)
             {
                 return;
             }
@@ -87,7 +87,7 @@ namespace hajk.Fragments
             {
                 try
                 {
-                    using var intent = new Intent(Intent.ActionView, Android.Net.Uri.Parse(GetFeedbackUrl(Fragment_map.Map.Navigator.Viewport)));
+                    using var intent = new Intent(Intent.ActionView, Android.Net.Uri.Parse(GetFeedbackUrl(Fragments.Fragment_map.Map.Navigator.Viewport)));
                     widget.Context?.StartActivity(intent);
                 }
                 catch (Exception ex)
