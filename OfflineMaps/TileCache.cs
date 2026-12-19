@@ -30,6 +30,9 @@ namespace hajk
     {
         internal const string OpenStreetMapSourceName = "OpenStreetMap";
         internal const string CustomSourceName = "Custom";
+        internal const string MapboxSourceName = "Mapbox";
+        internal const string ThunderforestSourceName = "Thunderforest";
+        internal const string StadiaMapsSourceName = "Stadia Maps";
 
         internal const string MbTilesFileExtension = ".mbtiles";
         private const string TileFormat = "png";
@@ -234,21 +237,16 @@ namespace hajk
                 var schema = new GlobalSphericalMercator(Fragment_Preferences.MinZoom, Fragment_Preferences.MaxZoom);
                 string userAgent = server.DisplayName + UserAgentSuffix;
 
-                if (server.SourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return new HttpTileSource(schema,
-                        server.UrlTemplate,
-                        new[] { "a", "b", "c" },
-                        name: server.DisplayName,
-                        persistentCache: persistentCache,
-                        attribution: new Attribution("(c) " + server.DisplayName + " contributors", "https://www.openstreetmap.org/copyright"),
-                        configureHttpRequestMessage: r => r.Headers.TryAddWithoutValidation("User-Agent", userAgent));
-                }
+                IEnumerable<string>? serverNodes = server.SourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase)
+                    ? new[] { "a", "b", "c" }
+                    : null;
 
                 return new HttpTileSource(schema,
                     server.UrlTemplate,
+                    serverNodes,
                     name: server.DisplayName,
                     persistentCache: persistentCache,
+                    attribution: MapAttribution.GetTileSourceCredit(server.SourceName),
                     configureHttpRequestMessage: r => r.Headers.TryAddWithoutValidation("User-Agent", userAgent));
             }
             catch (Exception ex)

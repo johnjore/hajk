@@ -135,6 +135,22 @@
     <string name="CustomServerURL">"CustomServerURL"</string>
     <string name="CustomTokenTitle">Custom Token</string>
     <string name="CustomToken">CustomToken</string>
+    <string name="CustomAttributionTextTitle">Custom map attribution</string>
+    <string name="CustomAttributionTextHint">Attribution text required by your tile provider</string>
+    <string name="CustomAttributionText">CustomAttributionText</string>
+    <string name="CustomAttributionUrlTitle">Custom attribution URL</string>
+    <string name="CustomAttributionUrlHint">https://provider.example.com/attribution</string>
+    <string name="CustomAttributionUrl">CustomAttributionUrl</string>
+
+    <!-- Credits that the tile providers require on the map -->
+    <string name="credit_openstreetmap">© OpenStreetMap contributors</string>
+    <string name="credit_openstreetmap_data">Data © OpenStreetMap contributors</string>
+    <string name="credit_openmaptiles">© OpenMapTiles</string>
+    <string name="credit_thunderforest">Maps © Thunderforest</string>
+    <string name="credit_stadia_maps">© Stadia Maps</string>
+    <string name="credit_mapbox">© Mapbox</string>
+    <string name="credit_mapbox_improve_map">Improve this map</string>
+    <string name="mapbox_logo_description">Mapbox</string>
   <!-- Map Tile provider End -->
 
   <!--Shenandoah's Hiking Difficulty Scale-->

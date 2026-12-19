@@ -364,14 +364,20 @@ namespace hajk
                 if (tileSource == null)
                 {
                     Log.Error("TileSource is null");
+
+                    //Without a tile layer there is nothing to give credit for
+                    Fragments.MapboxAttribution.Update(false);
                     return;
                 }
 
+                Mapsui.Map map = Fragments.Fragment_map.Map;
                 var tileLayer = new TileLayer(tileSource)
                 {
                     Name = Fragment_Preferences.TileLayerName,
                 };
-                Fragments.Fragment_map.Map.Layers.Insert(0, tileLayer);
+
+                MapAttribution.Apply(map, tileLayer, GetBrowseSourceName());
+                map.Layers.Insert(0, tileLayer);
             }
             catch (Exception ex)
             {

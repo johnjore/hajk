@@ -9,6 +9,33 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- The logo and the credits that Mapbox requires. Shown by MapboxAttribution when the map uses Mapbox -->
+    <ImageView
+        android:id="@+id/mapboxLogo"
+        android:layout_width="115dp"
+        android:layout_height="30dp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="8dp"
+        android:layout_marginBottom="38dp"
+        android:src="@drawable/mapbox_logo"
+        android:contentDescription="@string/mapbox_logo_description"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/mapboxCredits"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentBottom="true"
+        android:layout_margin="8dp"
+        android:padding="4dp"
+        android:textColor="#202124"
+        android:textSize="11sp"
+        android:background="#DDFFFFFF"
+        android:linksClickable="true"
+        android:visibility="gone" />
+
     <!-- Where north is on the map. This is not where the compass button points: the map can be rotated, the compass is the phone -->
     <ImageView
         android:id="@+id/mapNorth"
