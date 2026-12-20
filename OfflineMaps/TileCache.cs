@@ -52,6 +52,12 @@ namespace hajk
             return Preferences.Get(GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
         }
 
+        /// <summary>Whether <paramref name="sourceName"/> is the name of the provider <paramref name="expected"/>. The case does not matter.</summary>
+        internal static bool IsSource(string sourceName, string expected)
+        {
+            return sourceName.Equals(expected, StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>Flips the Y coordinate between the OSM (XYZ) and TMS schemes. The operation is its own inverse.</summary>
         internal static int OsmToTms(int zoom, int row)
         {
@@ -88,7 +94,7 @@ namespace hajk
         {
             string sourceName = GetBrowseSourceName();
 
-            var mapSource = Fragment_Preferences.MapSources.FirstOrDefault(x => x.Name.Equals(sourceName, StringComparison.OrdinalIgnoreCase));
+            var mapSource = Fragment_Preferences.MapSources.FirstOrDefault(x => IsSource(x.Name, sourceName));
             if (mapSource == null)
             {
                 return new TileServerLookup(TileServerStatus.UnknownSource, sourceName, sourceName, string.Empty);
@@ -97,11 +103,11 @@ namespace hajk
             string displayName = mapSource.DisplayNameResourceId != 0 ? GetString(mapSource.DisplayNameResourceId) : mapSource.Name;
 
             string urlTemplate;
-            if (sourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
+            if (IsSource(sourceName, OpenStreetMapSourceName))
             {
                 urlTemplate = mapSource.BaseUrl;
             }
-            else if (sourceName.Equals(CustomSourceName, StringComparison.OrdinalIgnoreCase))
+            else if (IsSource(sourceName, CustomSourceName))
             {
                 //For the custom source, BaseUrl and Token are the preference keys holding the user's values
                 string url = Preferences.Get(mapSource.BaseUrl, string.Empty);
@@ -178,7 +184,7 @@ namespace hajk
                 return null;
             }
 
-            if (server.SourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase))
+            if (IsSource(server.SourceName, OpenStreetMapSourceName))
             {
                 Log.Warning("Can't use OpenStreetMap as a bulk download server");
                 await ShowTileServerMessageAsync(Platform.AppContext.GetString(Resource.String.download_not_possible_title), Platform.AppContext.GetString(Resource.String.openstreetmap_bulk_download_message));
@@ -195,7 +201,7 @@ namespace hajk
         internal static bool IsCustomServerHost(string host)
         {
             TileServerLookup server = ResolveTileServer();
-            if (server.Status != TileServerStatus.Available || !server.SourceName.Equals(CustomSourceName, StringComparison.OrdinalIgnoreCase))
+            if (server.Status != TileServerStatus.Available || !IsSource(server.SourceName, CustomSourceName))
             {
                 return false;
             }
@@ -237,7 +243,7 @@ namespace hajk
                 var schema = new GlobalSphericalMercator(Fragment_Preferences.MinZoom, Fragment_Preferences.MaxZoom);
                 string userAgent = server.DisplayName + UserAgentSuffix;
 
-                IEnumerable<string>? serverNodes = server.SourceName.Equals(OpenStreetMapSourceName, StringComparison.OrdinalIgnoreCase)
+                IEnumerable<string>? serverNodes = IsSource(server.SourceName, OpenStreetMapSourceName)
                     ? new[] { "a", "b", "c" }
                     : null;
 

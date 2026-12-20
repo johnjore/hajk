@@ -44,7 +44,7 @@ namespace hajk
         /// </summary>
         internal static Attribution GetTileSourceCredit(string sourceName)
         {
-            if (IsSource(sourceName, TileCache.MapboxSourceName))
+            if (TileCache.IsSource(sourceName, TileCache.MapboxSourceName))
             {
                 return new Attribution();
             }
@@ -68,7 +68,7 @@ namespace hajk
             tileLayer.Attribution.Text = string.Empty;
             tileLayer.Attribution.Url = null;
 
-            Update(GetCredits(sourceName), IsSource(sourceName, TileCache.MapboxSourceName));
+            Update(GetCredits(sourceName), TileCache.IsSource(sourceName, TileCache.MapboxSourceName));
         }
 
         /// <summary>Removes the credits and the logo of Mapbox from the map.</summary>
@@ -79,17 +79,17 @@ namespace hajk
 
         private static MapCredit[] GetCredits(string sourceName)
         {
-            if (IsSource(sourceName, TileCache.OpenStreetMapSourceName))
+            if (TileCache.IsSource(sourceName, TileCache.OpenStreetMapSourceName))
             {
                 return [MapCredit.Link(TileCache.GetString(Resource.String.credit_openstreetmap), OpenStreetMapCopyrightUrl)];
             }
 
-            if (IsSource(sourceName, TileCache.MapboxSourceName))
+            if (TileCache.IsSource(sourceName, TileCache.MapboxSourceName))
             {
                 return MapboxAttribution.GetCredits();
             }
 
-            if (IsSource(sourceName, TileCache.ThunderforestSourceName))
+            if (TileCache.IsSource(sourceName, TileCache.ThunderforestSourceName))
             {
                 return
                 [
@@ -98,7 +98,7 @@ namespace hajk
                 ];
             }
 
-            if (IsSource(sourceName, TileCache.StadiaMapsSourceName))
+            if (TileCache.IsSource(sourceName, TileCache.StadiaMapsSourceName))
             {
                 return
                 [
@@ -108,7 +108,7 @@ namespace hajk
                 ];
             }
 
-            if (IsSource(sourceName, TileCache.CustomSourceName))
+            if (TileCache.IsSource(sourceName, TileCache.CustomSourceName))
             {
                 return GetCustomCredits();
             }
@@ -200,11 +200,6 @@ namespace hajk
         {
             return Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
                 && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
-        }
-
-        private static bool IsSource(string sourceName, string expected)
-        {
-            return sourceName.Equals(expected, StringComparison.OrdinalIgnoreCase);
         }
     }
 }
