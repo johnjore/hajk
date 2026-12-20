@@ -118,6 +118,15 @@
     <string name="OSM_Browse_Source">"Tile Source"</string>
     <string name="set_default_map">Set as default map</string>
     <string name="set_default_satellite">Set as default satellite imagery</string>
+    <!-- The keys of the "Set as default" checkboxes. They do not store anything themselves, see Preferences.xml -->
+    <string name="DefaultMap_OpenStreetMap">DefaultMap_OpenStreetMap</string>
+    <string name="DefaultMap_Mapbox">DefaultMap_Mapbox</string>
+    <string name="DefaultMap_Thunderforest">DefaultMap_Thunderforest</string>
+    <string name="DefaultMap_StadiaMaps">DefaultMap_StadiaMaps</string>
+    <string name="DefaultMap_Custom">DefaultMap_Custom</string>
+    <string name="DefaultSatellite_EOXCloudless">DefaultSatellite_EOXCloudless</string>
+    <string name="DefaultSatellite_CopernicusSentinel">DefaultSatellite_CopernicusSentinel</string>
+    <string name="DefaultSatellite_Mapbox">DefaultSatellite_Mapbox</string>
 
     <!-- Mapbox -->
     <string name="MapboxTokenTitle">Mapbox Token</string>
@@ -127,7 +136,6 @@
     <string name="Satellite_Browse_Source">Satellite imagery source</string>
     <string name="satellite_source_eox_cloudless">EOX Cloudless</string>
     <string name="satellite_source_copernicus">Copernicus Sentinel</string>
-    <string name="satellite_source_mapbox">Mapbox Satellite</string>
     <string name="CopernicusClientId">CopernicusClientId</string>
     <string name="CopernicusClientIdTitle">Copernicus Data Space Client ID</string>
     <string name="CopernicusClientSecret">CopernicusClientSecret</string>

@@ -107,25 +107,21 @@ namespace hajk
         public const string ACTION_MAIN_ACTIVITY = "walkabout.action.MAIN_ACTIVITY";
 
         //Tile / MapSources
-        public const string TileBrowseSource = "OpenStreetMap";         //Default Tile Server
-        public const string SatelliteBrowseSource = "EOX Cloudless";    //Default satellite imagery provider
-
-        //The keys of the "Set as default" checkboxes in Preferences.xml: the prefix and the name of the provider, without spaces
-        private const string DefaultMapKeyPrefix = "DefaultMap_";
-        private const string DefaultSatelliteKeyPrefix = "DefaultSatellite_";
+        public const string TileBrowseSource = TileCache.OpenStreetMapSourceName;   //Default Tile Server
+        public const string SatelliteBrowseSource = "EOX Cloudless";                //Default satellite imagery provider
 
         public static readonly List<MapSource> SatelliteSources = [
-            new MapSource(SatelliteBrowseSource, "", "", Resource.String.satellite_source_eox_cloudless),
-            new MapSource("Copernicus Sentinel", "", "", Resource.String.satellite_source_copernicus),
-            new MapSource("Mapbox", "", "", Resource.String.satellite_source_mapbox),
+            new MapSource(SatelliteBrowseSource, "", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_EOXCloudless, DisplayNameResourceId: Resource.String.satellite_source_eox_cloudless),
+            new MapSource("Copernicus Sentinel", "", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_CopernicusSentinel, DisplayNameResourceId: Resource.String.satellite_source_copernicus),
+            new MapSource(TileCache.MapboxSourceName, "", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_Mapbox, DisplayNameResourceId: Resource.String.map_source_mapbox),
         ];
 
         public static readonly List<MapSource> MapSources = [
-            new MapSource("OpenStreetMap", @"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "", Resource.String.map_source_openstreetmap),
-            new MapSource("Mapbox", @"https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}?access_token=", "MapboxToken", Resource.String.map_source_mapbox),
-            new MapSource("Thunderforest", @"https://tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=", "ThunderforestToken", Resource.String.map_source_thunderforest),
-            new MapSource("Stadia Maps", @"https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}.png?api_key=" , "StadiaToken", Resource.String.map_source_stadia_maps),
-            new MapSource("Custom", "CustomServerURL", "CustomToken", Resource.String.map_source_custom),
+            new MapSource(TileCache.OpenStreetMapSourceName, @"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "", DefaultKeyResourceId: Resource.String.DefaultMap_OpenStreetMap, DisplayNameResourceId: Resource.String.map_source_openstreetmap),
+            new MapSource(TileCache.MapboxSourceName, @"https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}?access_token=", "MapboxToken", DefaultKeyResourceId: Resource.String.DefaultMap_Mapbox, DisplayNameResourceId: Resource.String.map_source_mapbox),
+            new MapSource(TileCache.ThunderforestSourceName, @"https://tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=", "ThunderforestToken", DefaultKeyResourceId: Resource.String.DefaultMap_Thunderforest, DisplayNameResourceId: Resource.String.map_source_thunderforest),
+            new MapSource(TileCache.StadiaMapsSourceName, @"https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}.png?api_key=", "StadiaToken", DefaultKeyResourceId: Resource.String.DefaultMap_StadiaMaps, DisplayNameResourceId: Resource.String.map_source_stadia_maps),
+            new MapSource(TileCache.CustomSourceName, "CustomServerURL", "CustomToken", DefaultKeyResourceId: Resource.String.DefaultMap_Custom, DisplayNameResourceId: Resource.String.map_source_custom),
         ];
 
         //Rogaining
@@ -180,8 +176,8 @@ namespace hajk
             }
 
             //The "Set as default" checkboxes of the map and satellite imagery providers
-            SetUpDefaultSourceCheckBoxes(Resource.String.OSM_Browse_Source, DefaultMapKeyPrefix, MapSources);
-            SetUpDefaultSourceCheckBoxes(Resource.String.Satellite_Browse_Source, DefaultSatelliteKeyPrefix, SatelliteSources);
+            SetUpDefaultSourceCheckBoxes(Resource.String.OSM_Browse_Source, MapSources);
+            SetUpDefaultSourceCheckBoxes(Resource.String.Satellite_Browse_Source, SatelliteSources);
 
             //Set Summary to "Not Set" or "Hidden" for sensitive fields
             foreach (int keyResource in GetSensitiveKeyResources())
@@ -208,7 +204,7 @@ namespace hajk
         /// default. The checkboxes do not store anything themselves (they are not persistent, see Preferences.xml). The
         /// setting <paramref name="settingKeyResource"/> holds the name of the default provider, as it did before.
         /// </summary>
-        private void SetUpDefaultSourceCheckBoxes(int settingKeyResource, string checkBoxKeyPrefix, IReadOnlyList<MapSource> sources)
+        private void SetUpDefaultSourceCheckBoxes(int settingKeyResource, IReadOnlyList<MapSource> sources)
         {
             string settingKey = GetString(settingKeyResource);
             string defaultSource = Preferences.Get(settingKey, sources[0].Name);
@@ -216,11 +212,9 @@ namespace hajk
             var checkBoxes = new List<CheckBoxPreference>();
             foreach (MapSource source in sources)
             {
-                //The key of the checkbox of a provider is the prefix and the name of the provider, without spaces
-                string checkBoxKey = checkBoxKeyPrefix + source.Name.Replace(" ", string.Empty);
-                if (FindPreference(checkBoxKey) is not CheckBoxPreference checkBox)
+                if (FindPreferenceByResource(source.DefaultKeyResourceId) is not CheckBoxPreference checkBox)
                 {
-                    Log.Error("Fragment_Preferences - There is no checkbox '{Key}' to set '{Source}' as the default", checkBoxKey, source.Name);
+                    Log.Error("Fragment_Preferences - There is no checkbox to set '{Source}' as the default", source.Name);
                     continue;
                 }
 

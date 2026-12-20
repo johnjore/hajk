@@ -5,18 +5,18 @@
 	
   <PreferenceCategory android:title="@string/map_source_openstreetmap">
     <CheckBoxPreference
-      android:key="DefaultMap_OpenStreetMap"
+      android:key="@string/DefaultMap_OpenStreetMap"
       android:title="@string/set_default_map"
       android:persistent="false" />
   </PreferenceCategory>
 
   <PreferenceCategory android:title="@string/map_source_mapbox">
     <CheckBoxPreference
-      android:key="DefaultMap_Mapbox"
+      android:key="@string/DefaultMap_Mapbox"
       android:title="@string/set_default_map"
       android:persistent="false" />
     <CheckBoxPreference
-      android:key="DefaultSatellite_Mapbox"
+      android:key="@string/DefaultSatellite_Mapbox"
       android:title="@string/set_default_satellite"
       android:persistent="false" />
     <EditTextPreference
@@ -29,7 +29,7 @@
 
   <PreferenceCategory android:title="@string/map_source_thunderforest">
     <CheckBoxPreference
-      android:key="DefaultMap_Thunderforest"
+      android:key="@string/DefaultMap_Thunderforest"
       android:title="@string/set_default_map"
       android:persistent="false" />
     <EditTextPreference
@@ -42,7 +42,7 @@
 
   <PreferenceCategory android:title="@string/map_source_stadia_maps">
     <CheckBoxPreference
-      android:key="DefaultMap_StadiaMaps"
+      android:key="@string/DefaultMap_StadiaMaps"
       android:title="@string/set_default_map"
       android:persistent="false" />
     <EditTextPreference
@@ -55,7 +55,7 @@
 
   <PreferenceCategory android:title="@string/map_source_custom">
     <CheckBoxPreference
-      android:key="DefaultMap_Custom"
+      android:key="@string/DefaultMap_Custom"
       android:title="@string/set_default_map"
       android:persistent="false" />
     <EditTextPreference
@@ -88,14 +88,14 @@
 
   <PreferenceCategory android:title="@string/satellite_source_eox_cloudless">
     <CheckBoxPreference
-      android:key="DefaultSatellite_EOXCloudless"
+      android:key="@string/DefaultSatellite_EOXCloudless"
       android:title="@string/set_default_satellite"
       android:persistent="false" />
   </PreferenceCategory>
 
   <PreferenceCategory android:title="@string/satellite_source_copernicus">
     <CheckBoxPreference
-      android:key="DefaultSatellite_CopernicusSentinel"
+      android:key="@string/DefaultSatellite_CopernicusSentinel"
       android:title="@string/set_default_satellite"
       android:persistent="false" />
     <EditTextPreference
