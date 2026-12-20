@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- The logo and the credits that Mapbox requires. Shown by MapboxAttribution when the map uses Mapbox -->
+    <!-- The logo that Mapbox requires. Shown by MapboxAttribution when the map uses Mapbox -->
     <ImageView
         android:id="@+id/mapboxLogo"
         android:layout_width="115dp"
@@ -22,17 +22,17 @@
         android:contentDescription="@string/mapbox_logo_description"
         android:visibility="gone" />
 
+    <!-- The credits that the tile provider requires, in one line. Shown by MapAttribution -->
     <TextView
-        android:id="@+id/mapboxCredits"
+        android:id="@+id/mapCredits"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentEnd="true"
         android:layout_alignParentBottom="true"
-        android:layout_margin="8dp"
+        android:layout_margin="4dp"
         android:padding="4dp"
         android:textColor="#202124"
-        android:textSize="11sp"
-        android:background="#DDFFFFFF"
+        android:textSize="10sp"
         android:linksClickable="true"
         android:visibility="gone" />
 

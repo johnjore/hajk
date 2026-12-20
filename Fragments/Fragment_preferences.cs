@@ -107,21 +107,21 @@ namespace hajk
         public const string ACTION_MAIN_ACTIVITY = "walkabout.action.MAIN_ACTIVITY";
 
         //Tile / MapSources
-        public const string TileBrowseSource = "OpenStreetMap";         //Default Tile Server
-        public const string SatelliteBrowseSource = "EOX Cloudless";    //Default satellite imagery provider
+        public const string TileBrowseSource = TileCache.OpenStreetMapSourceName;   //Default Tile Server
+        public const string SatelliteBrowseSource = "EOX Cloudless";                //Default satellite imagery provider
 
         public static readonly List<MapSource> SatelliteSources = [
-            new MapSource(SatelliteBrowseSource, "", "", Resource.String.satellite_source_eox_cloudless),
-            new MapSource("Copernicus Sentinel", "", "", Resource.String.satellite_source_copernicus),
-            new MapSource("Mapbox", "", "", Resource.String.satellite_source_mapbox),
+            new MapSource(SatelliteBrowseSource, "", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_EOXCloudless, DisplayNameResourceId: Resource.String.satellite_source_eox_cloudless),
+            new MapSource("Copernicus Sentinel", "", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_CopernicusSentinel, DisplayNameResourceId: Resource.String.satellite_source_copernicus),
+            new MapSource(TileCache.MapboxSourceName, "", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_Mapbox, DisplayNameResourceId: Resource.String.map_source_mapbox),
         ];
 
         public static readonly List<MapSource> MapSources = [
-            new MapSource("OpenStreetMap", @"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "", Resource.String.map_source_openstreetmap),
-            new MapSource("Mapbox", @"https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}?access_token=", "MapboxToken", Resource.String.map_source_mapbox),
-            new MapSource("Thunderforest", @"https://tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=", "ThunderforestToken", Resource.String.map_source_thunderforest),
-            new MapSource("Stadia Maps", @"https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}.png?api_key=" , "StadiaToken", Resource.String.map_source_stadia_maps),
-            new MapSource("Custom", "CustomServerURL", "CustomToken", Resource.String.map_source_custom),
+            new MapSource(TileCache.OpenStreetMapSourceName, @"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "", DefaultKeyResourceId: Resource.String.DefaultMap_OpenStreetMap, DisplayNameResourceId: Resource.String.map_source_openstreetmap),
+            new MapSource(TileCache.MapboxSourceName, @"https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}?access_token=", "MapboxToken", DefaultKeyResourceId: Resource.String.DefaultMap_Mapbox, DisplayNameResourceId: Resource.String.map_source_mapbox),
+            new MapSource(TileCache.ThunderforestSourceName, @"https://tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=", "ThunderforestToken", DefaultKeyResourceId: Resource.String.DefaultMap_Thunderforest, DisplayNameResourceId: Resource.String.map_source_thunderforest),
+            new MapSource(TileCache.StadiaMapsSourceName, @"https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}.png?api_key=", "StadiaToken", DefaultKeyResourceId: Resource.String.DefaultMap_StadiaMaps, DisplayNameResourceId: Resource.String.map_source_stadia_maps),
+            new MapSource(TileCache.CustomSourceName, "CustomServerURL", "CustomToken", DefaultKeyResourceId: Resource.String.DefaultMap_Custom, DisplayNameResourceId: Resource.String.map_source_custom),
         ];
 
         //Rogaining
@@ -175,9 +175,9 @@ namespace hajk
                 };
             }
 
-            //Populate the ListPreference's
-            CreateArrayList(FindPreferenceByResource(Resource.String.OSM_Browse_Source) as ListPreference, MapSources);
-            CreateArrayList(FindPreferenceByResource(Resource.String.Satellite_Browse_Source) as ListPreference, SatelliteSources);
+            //The "Set as default" checkboxes of the map and satellite imagery providers
+            SetUpDefaultSourceCheckBoxes(Resource.String.OSM_Browse_Source, MapSources);
+            SetUpDefaultSourceCheckBoxes(Resource.String.Satellite_Browse_Source, SatelliteSources);
 
             //Set Summary to "Not Set" or "Hidden" for sensitive fields
             foreach (int keyResource in GetSensitiveKeyResources())
@@ -199,18 +199,46 @@ namespace hajk
             return string.IsNullOrEmpty(key) ? null : FindPreference(key);
         }
 
-        private static void CreateArrayList(ListPreference? lp, IReadOnlyList<MapSource> sources)
+        /// <summary>
+        /// Makes the "Set as default" checkboxes of a list of providers work like radio buttons: exactly one is ticked, the
+        /// default. The checkboxes do not store anything themselves (they are not persistent, see Preferences.xml). The
+        /// setting <paramref name="settingKeyResource"/> holds the name of the default provider, as it did before.
+        /// </summary>
+        private void SetUpDefaultSourceCheckBoxes(int settingKeyResource, IReadOnlyList<MapSource> sources)
         {
-            if (lp == null)
-            {
-                return;
-            }
+            string settingKey = GetString(settingKeyResource);
+            string defaultSource = Preferences.Get(settingKey, sources[0].Name);
 
-            string[] entries = sources.Select(x => Android.App.Application.Context.GetString(x.DisplayNameResourceId)).ToArray();
-            string[] entryValues = sources.Select(x => x.Name).ToArray();
-            lp.SetEntries(entries);
-            lp.SetEntryValues(entryValues);
-            lp.SetDefaultValue(sources[0].Name);
+            var checkBoxes = new List<CheckBoxPreference>();
+            foreach (MapSource source in sources)
+            {
+                if (FindPreferenceByResource(source.DefaultKeyResourceId) is not CheckBoxPreference checkBox)
+                {
+                    Log.Error("Fragment_Preferences - There is no checkbox to set '{Source}' as the default", source.Name);
+                    continue;
+                }
+
+                checkBox.Checked = source.Name == defaultSource;
+                checkBoxes.Add(checkBox);
+
+                checkBox.PreferenceChange += (sender, e) =>
+                {
+                    //One provider is always the default. The one that is ticked can't be unticked, tick another one instead
+                    if (checkBox.Checked)
+                    {
+                        e.Handled = false;
+                        return;
+                    }
+
+                    Preferences.Set(settingKey, source.Name);
+                    foreach (CheckBoxPreference other in checkBoxes.Where(x => x != checkBox))
+                    {
+                        other.Checked = false;
+                    }
+
+                    e.Handled = true;
+                };
+            }
         }
 
         private static void SetSummary(EditTextPreference? etp)

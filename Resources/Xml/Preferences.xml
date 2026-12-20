@@ -3,33 +3,61 @@
 	xmlns:android="http://schemas.android.com/apk/res/android" 
 	xmlns:app="http://schemas.android.com/apk/res-auto">
 	
-  <PreferenceCategory android:title="@string/MapTileSources">
-    <ListPreference
-			android:key="@string/OSM_Browse_Source"
-			android:title="@string/OSM_Browse_Source"
-			app:useSimpleSummaryProvider="true" />
+  <PreferenceCategory android:title="@string/map_source_openstreetmap">
+    <CheckBoxPreference
+      android:key="@string/DefaultMap_OpenStreetMap"
+      android:title="@string/set_default_map"
+      android:persistent="false" />
+  </PreferenceCategory>
 
+  <PreferenceCategory android:title="@string/map_source_mapbox">
+    <CheckBoxPreference
+      android:key="@string/DefaultMap_Mapbox"
+      android:title="@string/set_default_map"
+      android:persistent="false" />
+    <CheckBoxPreference
+      android:key="@string/DefaultSatellite_Mapbox"
+      android:title="@string/set_default_satellite"
+      android:persistent="false" />
     <EditTextPreference
 			android:title="@string/MapboxTokenTitle"
 			android:key="@string/MapboxToken"
 			android:inputType="textPassword"
 			android:summary="@string/Hidden"
 			app:useSimpleSummaryProvider="false" />
+  </PreferenceCategory>
 
+  <PreferenceCategory android:title="@string/map_source_thunderforest">
+    <CheckBoxPreference
+      android:key="@string/DefaultMap_Thunderforest"
+      android:title="@string/set_default_map"
+      android:persistent="false" />
     <EditTextPreference
 			android:title="@string/ThunderforestTokenTitle"
 			android:key="@string/ThunderforestToken"
 			android:inputType="textPassword"
 			android:summary="@string/Hidden"
 			app:useSimpleSummaryProvider="false" />
+  </PreferenceCategory>
 
+  <PreferenceCategory android:title="@string/map_source_stadia_maps">
+    <CheckBoxPreference
+      android:key="@string/DefaultMap_StadiaMaps"
+      android:title="@string/set_default_map"
+      android:persistent="false" />
     <EditTextPreference
 			android:title="@string/StadiaTokenTitle"
 			android:key="@string/StadiaToken"
 			android:inputType="textPassword"
 			android:summary="@string/Hidden"
 			app:useSimpleSummaryProvider="false" />
+  </PreferenceCategory>
 
+  <PreferenceCategory android:title="@string/map_source_custom">
+    <CheckBoxPreference
+      android:key="@string/DefaultMap_Custom"
+      android:title="@string/set_default_map"
+      android:persistent="false" />
     <EditTextPreference
 			android:title="@string/CustomServerTitle"
 			android:key="@string/CustomServerURL"
@@ -38,20 +66,17 @@
 			android:hint="@string/CustomServerHint"
 			app:defaultValue="@string/CustomServerHint"
 			app:useSimpleSummaryProvider="false" />
-
     <EditTextPreference
 			android:title="@string/CustomTokenTitle"
 			android:key="@string/CustomToken"
 			android:inputType="textPassword"
 			android:summary="@string/Hidden"
 			app:useSimpleSummaryProvider="false" />
-
     <EditTextPreference
 			android:title="@string/CustomAttributionTextTitle"
 			android:key="@string/CustomAttributionText"
 			android:summary="@string/CustomAttributionTextHint"
 			app:useSimpleSummaryProvider="false" />
-
     <EditTextPreference
 			android:title="@string/CustomAttributionUrlTitle"
 			android:key="@string/CustomAttributionUrl"
@@ -61,14 +86,18 @@
 			app:useSimpleSummaryProvider="false" />
   </PreferenceCategory>
 
-  <PreferenceCategory android:title="@string/satellite_imagery_category">
-    <ListPreference
-            android:key="@string/Satellite_Browse_Source"
-            android:title="@string/Satellite_Browse_Source"
-            app:useSimpleSummaryProvider="true" />
-    <Preference
-            android:title="@string/satellite_mapbox_token_note"
-            android:summary="@string/satellite_mapbox_token_summary" />
+  <PreferenceCategory android:title="@string/satellite_source_eox_cloudless">
+    <CheckBoxPreference
+      android:key="@string/DefaultSatellite_EOXCloudless"
+      android:title="@string/set_default_satellite"
+      android:persistent="false" />
+  </PreferenceCategory>
+
+  <PreferenceCategory android:title="@string/satellite_source_copernicus">
+    <CheckBoxPreference
+      android:key="@string/DefaultSatellite_CopernicusSentinel"
+      android:title="@string/set_default_satellite"
+      android:persistent="false" />
     <EditTextPreference
             android:title="@string/CopernicusClientIdTitle"
             android:key="@string/CopernicusClientId"

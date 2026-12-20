@@ -297,7 +297,7 @@ namespace hajk
                     DrawTracksOnGui = Preferences.Get("DrawTracksOnGui", Fragment_Preferences.DrawTracksOnGui_b),
                     DrawTrackOnGui = Preferences.Get("DrawTrackOnGui", Fragment_Preferences.DrawTrackOnGui_b),
                     MapLockNorth = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b),
-                    TileBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource),
+                    TileBrowseSource = TileCache.GetBrowseSourceName(),
                     SatelliteBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.Satellite_Browse_Source), Fragment_Preferences.SatelliteBrowseSource),
                     CopernicusClientId = Preferences.Get("CopernicusClientId", ""),
                     CopernicusClientSecret = Preferences.Get("CopernicusClientSecret", ""),

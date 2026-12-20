@@ -182,7 +182,7 @@ namespace hajk.Fragments
 
             try
             {
-                string tileSourceBefore = GetTileSourcePreference();
+                string tileSourceBefore = TileCache.GetBrowseSourceName();
 
                 if (plan.Settings != RestoreSelection.Skip && !RestorePreferences())
                 {
@@ -214,7 +214,7 @@ namespace hajk.Fragments
                 }
 
                 //The map tiles are closed when they are overwritten, and a restored preference can select another tile source
-                bool tileSourceChanged = !string.Equals(tileSourceBefore, GetTileSourcePreference(), StringComparison.Ordinal);
+                bool tileSourceChanged = !string.Equals(tileSourceBefore, TileCache.GetBrowseSourceName(), StringComparison.Ordinal);
                 if (plan.Map == RestoreSelection.Overwrite || tileSourceChanged)
                 {
                     await ReloadTileLayerAsync();
@@ -280,11 +280,6 @@ namespace hajk.Fragments
         #endregion
 
         #region Preferences
-
-        private static string GetTileSourcePreference()
-        {
-            return Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
-        }
 
         //The settings screen stores numbers as text
         private static void SetNumber(string key, int value)

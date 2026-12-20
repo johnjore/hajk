@@ -14,8 +14,7 @@ namespace hajk.GPX
             Log.Information("Menus - Download and save the offline map of '{Name}' / '{Id}'", vh.Name?.Text, id);
 
             //OpenStreetMap does not allow bulk downloads
-            string tileBrowseSource = Preferences.Get(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
-            if (tileBrowseSource.Equals("OpenStreetMap", StringComparison.OrdinalIgnoreCase))
+            if (TileCache.IsSource(TileCache.GetBrowseSourceName(), TileCache.OpenStreetMapSourceName))
             {
                 Log.Warning("Menus - Can't use OSM as a bulkdownload server");
                 ShowToast(Platform.AppContext.GetString(Resource.String.cannot_download_openstreetmap));
