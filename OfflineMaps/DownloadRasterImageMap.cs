@@ -366,7 +366,7 @@ namespace hajk
                     Log.Error("TileSource is null");
 
                     //Without a tile layer there is nothing to give credit for
-                    MapboxAttribution.Update(false);
+                    MapAttribution.Hide();
                     return;
                 }
 
@@ -376,7 +376,7 @@ namespace hajk
                     Name = Fragment_Preferences.TileLayerName,
                 };
 
-                MapAttribution.Apply(map, tileLayer, GetBrowseSourceName());
+                MapAttribution.Apply(tileLayer, GetBrowseSourceName());
                 map.Layers.Insert(0, tileLayer);
             }
             catch (Exception ex)

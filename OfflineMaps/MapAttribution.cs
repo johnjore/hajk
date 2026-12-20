@@ -1,17 +1,31 @@
-﻿using BruTile;
-using Mapsui.Extensions;
+﻿using Android.Content;
+using Android.Text;
+using Android.Text.Method;
+using Android.Text.Style;
+using Android.Widget;
+using BruTile;
 using Mapsui.Tiling.Layers;
-using Mapsui.Widgets.ButtonWidgets;
+using Serilog;
 
 namespace hajk
 {
-    /// <summary>A credit that a tile provider requires on the map, and the page it links to.</summary>
-    internal readonly record struct MapCredit(string Text, string Url);
+    /// <summary>
+    /// A credit that a tile provider requires on the map. <paramref name="GetUrl"/> gives the page that the credit links
+    /// to when it is tapped, or is null if the credit has no link.
+    /// </summary>
+    internal readonly record struct MapCredit(string Text, Func<string>? GetUrl)
+    {
+        internal static MapCredit Link(string text, string url)
+        {
+            return new MapCredit(text, () => url);
+        }
+    }
 
     /// <summary>
-    /// The credits that the tile providers require on the map. Mapsui shows one linked credit with a tile layer,
-    /// the one in the tile source. Anything else a provider requires is a hyperlink widget on the map, except for
-    /// Mapbox: its logo is an image, which Mapsui can't show, so Mapbox has views of its own (see MapboxAttribution).
+    /// The credits that the tile providers require on the map. They are shown in one line in the bottom right corner,
+    /// for every provider. Mapsui can't do that: it shows one credit with a tile layer, and a credit has one link only.
+    /// So the credits are a view over the map, and the credit of the tile layer is switched off. Mapbox also requires
+    /// its logo, an image, which MapboxAttribution shows.
     /// </summary>
     internal static class MapAttribution
     {
@@ -22,117 +36,164 @@ namespace hajk
         private const string ThunderforestUrl = "https://www.thunderforest.com/";
         private const string StadiaMapsUrl = "https://stadiamaps.com/attribution/";
         private const string OpenMapTilesUrl = "https://openmaptiles.org/";
-
-        //Distance between the credits and the edge of the map, and the height one credit takes (text, padding and a gap)
-        private const double CreditMargin = 8;
-        private const double CreditHeight = 22;
+        private const string CreditSeparator = " · ";
 
         /// <summary>
-        /// A credit of the provider besides the one of the tile layer. The map has as many of these as the provider
-        /// with the most credits needs, and they are reused when the tile layer is loaded again.
+        /// The credit that goes in the tile source. Mapsui shows it with every tile layer made from the tile source,
+        /// as it can only show one: the first credit of the provider. Mapbox has none, MapboxAttribution shows its credits.
         /// </summary>
-        private sealed class SupplementaryCreditWidget : HyperlinkWidget
+        internal static Attribution GetTileSourceCredit(string sourceName)
         {
+            if (IsSource(sourceName, TileCache.MapboxSourceName))
+            {
+                return new Attribution();
+            }
+
+            MapCredit[] credits = GetCredits(sourceName);
+            if (credits.Length == 0)
+            {
+                return new Attribution();
+            }
+
+            return new Attribution(credits[0].Text, credits[0].GetUrl?.Invoke() ?? string.Empty);
         }
 
-        /// <summary>The credit that goes in the tile source, which Mapsui shows with the tile layer.</summary>
-        internal static Attribution GetTileSourceCredit(string sourceName)
+        /// <summary>
+        /// Shows the credits of the tile source in one line on the map, and the logo of Mapbox if the map uses Mapbox.
+        /// The credit of the tile layer itself is switched off, as it is one of the credits in the line.
+        /// </summary>
+        internal static void Apply(TileLayer tileLayer, string sourceName)
+        {
+            //Mapsui draws a credit without a text as nothing, and ignores taps on a credit without an address
+            tileLayer.Attribution.Text = string.Empty;
+            tileLayer.Attribution.Url = null;
+
+            Update(GetCredits(sourceName), IsSource(sourceName, TileCache.MapboxSourceName));
+        }
+
+        /// <summary>Removes the credits and the logo of Mapbox from the map.</summary>
+        internal static void Hide()
+        {
+            Update([], false);
+        }
+
+        private static MapCredit[] GetCredits(string sourceName)
         {
             if (IsSource(sourceName, TileCache.OpenStreetMapSourceName))
             {
-                return new Attribution(TileCache.GetString(Resource.String.credit_openstreetmap), OpenStreetMapCopyrightUrl);
+                return [MapCredit.Link(TileCache.GetString(Resource.String.credit_openstreetmap), OpenStreetMapCopyrightUrl)];
+            }
+
+            if (IsSource(sourceName, TileCache.MapboxSourceName))
+            {
+                return MapboxAttribution.GetCredits();
             }
 
             if (IsSource(sourceName, TileCache.ThunderforestSourceName))
             {
-                return new Attribution(TileCache.GetString(Resource.String.credit_thunderforest), ThunderforestUrl);
-            }
-
-            if (IsSource(sourceName, TileCache.StadiaMapsSourceName))
-            {
-                return new Attribution(TileCache.GetString(Resource.String.credit_stadia_maps), StadiaMapsUrl);
-            }
-
-            if (IsSource(sourceName, TileCache.CustomSourceName))
-            {
-                return GetCustomCredit();
-            }
-
-            //Mapbox has no credit in the tile source: MapboxAttribution shows its logo and credits
-            return new Attribution();
-        }
-
-        /// <summary>
-        /// Shows the credits of the tile source on the map: the credit of the tile layer, the other credits of the
-        /// provider, and the logo and credits of Mapbox, or none of Mapbox's if the map doesn't use Mapbox.
-        /// </summary>
-        internal static void Apply(Mapsui.Map map, TileLayer tileLayer, string sourceName)
-        {
-            tileLayer.Attribution.Margin = new Mapsui.MRect(CreditMargin);
-
-            if (string.IsNullOrEmpty(tileLayer.Attribution.Url))
-            {
-                //Mapsui opens the address of a credit when it is tapped. An empty one opens an empty "Open with" dialog, none is ignored
-                tileLayer.Attribution.Url = null;
-            }
-
-            ShowSupplementaryCredits(map, GetSupplementaryCredits(sourceName));
-            MapboxAttribution.Update(IsSource(sourceName, TileCache.MapboxSourceName));
-        }
-
-        private static MapCredit[] GetSupplementaryCredits(string sourceName)
-        {
-            if (IsSource(sourceName, TileCache.ThunderforestSourceName))
-            {
-                return [new MapCredit(TileCache.GetString(Resource.String.credit_openstreetmap_data), OpenStreetMapCopyrightUrl)];
+                return
+                [
+                    MapCredit.Link(TileCache.GetString(Resource.String.credit_thunderforest), ThunderforestUrl),
+                    MapCredit.Link(TileCache.GetString(Resource.String.credit_openstreetmap_data), OpenStreetMapCopyrightUrl),
+                ];
             }
 
             if (IsSource(sourceName, TileCache.StadiaMapsSourceName))
             {
                 return
                 [
-                    new MapCredit(TileCache.GetString(Resource.String.credit_openmaptiles), OpenMapTilesUrl),
-                    new MapCredit(TileCache.GetString(Resource.String.credit_openstreetmap), OpenStreetMapCopyrightUrl),
+                    MapCredit.Link(TileCache.GetString(Resource.String.credit_stadia_maps), StadiaMapsUrl),
+                    MapCredit.Link(TileCache.GetString(Resource.String.credit_openmaptiles), OpenMapTilesUrl),
+                    MapCredit.Link(TileCache.GetString(Resource.String.credit_openstreetmap), OpenStreetMapCopyrightUrl),
                 ];
+            }
+
+            if (IsSource(sourceName, TileCache.CustomSourceName))
+            {
+                return GetCustomCredits();
             }
 
             return [];
         }
 
-        /// <summary>
-        /// Mapsui keeps the widgets of a map in a queue, nothing can be taken out of it. So the widgets stay on the
-        /// map, and the ones that are not needed are emptied and switched off. Both are needed: Mapsui draws a
-        /// widget that is switched off, and only ignores its taps.
-        /// </summary>
-        private static void ShowSupplementaryCredits(Mapsui.Map map, MapCredit[] credits)
-        {
-            List<SupplementaryCreditWidget> widgets = map.Widgets.OfType<SupplementaryCreditWidget>().ToList();
-            while (widgets.Count < credits.Length)
-            {
-                var widget = new SupplementaryCreditWidget();
-                map.Widgets.Add(widget);
-                widgets.Add(widget);
-            }
-
-            for (int i = 0; i < widgets.Count; i++)
-            {
-                bool used = i < credits.Length;
-
-                //Right and bottom is where Mapsui puts a widget unless told otherwise, as it does with the credit of the tile layer. Stacked above it
-                widgets[i].Enabled = used;
-                widgets[i].Text = used ? credits[i].Text : string.Empty;
-                widgets[i].Url = used ? credits[i].Url : null;
-                widgets[i].Margin = new Mapsui.MRect(CreditMargin, CreditMargin + (i + 1) * CreditHeight);
-            }
-        }
-
         /// <summary>The credit that the user entered for the Custom tile server. The address is only kept if it is a web address.</summary>
-        private static Attribution GetCustomCredit()
+        private static MapCredit[] GetCustomCredits()
         {
             string text = Preferences.Get(CustomAttributionTextKey, string.Empty).Trim();
             string url = Preferences.Get(CustomAttributionUrlKey, string.Empty).Trim();
+            if (text.Length == 0)
+            {
+                return [];
+            }
 
-            return new Attribution(text, IsWebAddress(url) ? url : string.Empty);
+            return [IsWebAddress(url) ? MapCredit.Link(text, url) : new MapCredit(text, null)];
+        }
+
+        /// <summary>
+        /// Shows the credits and the logo, or hides them. They are in the layout of the map, so nothing is
+        /// shown (or hidden) while the map has no view.
+        /// </summary>
+        private static void Update(MapCredit[] credits, bool showMapboxLogo)
+        {
+            //The map control and the credits are in the same layout
+            if (Fragments.Fragment_map.MapControl?.Parent is not Android.Views.View root)
+            {
+                return;
+            }
+
+            TextView? creditsView = root.FindViewById<TextView>(Resource.Id.mapCredits);
+            if (creditsView == null)
+            {
+                Log.Error("MapAttribution - The layout of the map has no credits");
+                return;
+            }
+
+            MapboxAttribution.ShowLogo(root, showMapboxLogo);
+
+            creditsView.Visibility = credits.Length > 0 ? Android.Views.ViewStates.Visible : Android.Views.ViewStates.Gone;
+            creditsView.TextFormatted = BuildCredits(credits);
+            creditsView.MovementMethod = LinkMovementMethod.Instance;
+        }
+
+        private static SpannableString BuildCredits(MapCredit[] credits)
+        {
+            var text = new SpannableString(string.Join(CreditSeparator, credits.Select(x => x.Text)));
+            int start = 0;
+            foreach (MapCredit credit in credits)
+            {
+                if (credit.GetUrl != null)
+                {
+                    text.SetSpan(new CreditSpan(credit.GetUrl), start, start + credit.Text.Length, SpanTypes.ExclusiveExclusive);
+                }
+
+                start += credit.Text.Length + CreditSeparator.Length;
+            }
+
+            return text;
+        }
+
+        /// <summary>A credit that opens its page when it is tapped. The page is asked for then, it can depend on what the map shows.</summary>
+        private sealed class CreditSpan : ClickableSpan
+        {
+            private readonly Func<string> _getUrl;
+
+            internal CreditSpan(Func<string> getUrl)
+            {
+                _getUrl = getUrl;
+            }
+
+            public override void OnClick(Android.Views.View widget)
+            {
+                try
+                {
+                    using var intent = new Intent(Intent.ActionView, Android.Net.Uri.Parse(_getUrl()));
+                    widget.Context?.StartActivity(intent);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "MapAttribution - Failed to open the page of a credit");
+                }
+            }
         }
 
         private static bool IsWebAddress(string url)
