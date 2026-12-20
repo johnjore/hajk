@@ -705,8 +705,9 @@ namespace hajk
         /// Downloads the elevation data and map tiles for a route or track, and updates its ascent, descent, travel time,
         /// difficulty and thumbnail. The elevation of a track is only looked up if the track does not have it already.
         /// </summary>
+        /// <param name="downloadSatellite">Also download the tiles of the satellite imagery provider selected in the preferences.</param>
         /// <returns><c>true</c> if the route or track was updated.</returns>
-        public static async Task<bool> UpdateRouteTrackAsync(int id)
+        public static async Task<bool> UpdateRouteTrackAsync(int id, bool downloadSatellite = false)
         {
             GPXDataRouteTrack? record = null;
 
@@ -743,6 +744,7 @@ namespace hajk
                 }
 
                 bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
+                bool satelliteDownloaded = !downloadSatellite || await DownloadRasterImageMap.DownloadSatelliteMapAsync(tileBounds, id);
 
                 //Update with elevation data
                 GPXDataRouteTrack current = record;
@@ -784,7 +786,7 @@ namespace hajk
                     await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                ShowToast(mapDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
+                ShowToast(mapDownloaded && satelliteDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
                 return true;
             }
             catch (Exception ex)

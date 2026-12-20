@@ -6,7 +6,7 @@ namespace hajk.GPX
     internal static partial class Menus
     {
         /// <summary>
-        /// Downloads the map tiles and elevation data of a route or track, and updates its ascent, descent, travel time, difficulty and thumbnail.
+        /// Downloads the map tiles, satellite tiles and elevation data of a route or track, and updates its ascent, descent, travel time, difficulty and thumbnail.
         /// </summary>
         public static async Task DownloadAndSaveOfflineMap(GPXViewHolder vh)
         {
@@ -22,7 +22,7 @@ namespace hajk.GPX
             }
 
             //It tells the user what went wrong, if anything did
-            if (await GpxImporter.UpdateRouteTrackAsync(id))
+            if (await GpxImporter.UpdateRouteTrackAsync(id, downloadSatellite: true))
             {
                 Fragment_gpx.mAdapter?.UpdateItems(Fragment_gpx.GPXDisplay);
             }

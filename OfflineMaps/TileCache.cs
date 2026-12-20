@@ -21,10 +21,11 @@ namespace hajk
     }
 
     /// <summary>
-    /// The tile source selected in the preferences. <paramref name="DisplayName"/> and <paramref name="UrlTemplate"/>
-    /// are only meaningful when <paramref name="Status"/> is <see cref="TileServerStatus.Available"/>.
+    /// The tile source selected in the preferences. <paramref name="DisplayName"/>, <paramref name="UrlTemplate"/> and
+    /// <paramref name="MaxZoom"/> are only meaningful when <paramref name="Status"/> is <see cref="TileServerStatus.Available"/>.
+    /// For Copernicus Sentinel, <paramref name="UrlTemplate"/> is the URL that the requests for tiles are posted to.
     /// </summary>
-    internal readonly record struct TileServerLookup(TileServerStatus Status, string SourceName, string DisplayName, string UrlTemplate);
+    internal readonly record struct TileServerLookup(TileServerStatus Status, string SourceName, string DisplayName, string UrlTemplate, int MaxZoom = Fragment_Preferences.MaxZoom);
 
     internal static class TileCache
     {
@@ -33,9 +34,15 @@ namespace hajk
         internal const string MapboxSourceName = "Mapbox";
         internal const string ThunderforestSourceName = "Thunderforest";
         internal const string StadiaMapsSourceName = "Stadia Maps";
+        internal const string CopernicusSourceName = "Copernicus Sentinel";
 
         internal const string MbTilesFileExtension = ".mbtiles";
+
+        //A satellite provider can also have a map (Mapbox). Their tiles are at the same positions, so they can't share a database
+        private const string SatelliteDatabaseSuffix = " Satellite";
         private const string TileFormat = "png";
+        private const string SatelliteTileFormat = "jpg";
+        private const string OpenStreetMapAttribution = "(c) OpenStreetMap contributors https://www.openstreetmap.org/copyright";
         private const string UserAgentSuffix = " in Mapsui (walkabout)";
         private const string ApplicationIdPragma = "PRAGMA application_id=0x4d504258;";
 
@@ -50,6 +57,11 @@ namespace hajk
         internal static string GetBrowseSourceName()
         {
             return Preferences.Get(GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
+        }
+
+        internal static string GetSatelliteSourceName()
+        {
+            return Preferences.Get(GetString(Resource.String.Satellite_Browse_Source), Fragment_Preferences.SatelliteBrowseSource);
         }
 
         /// <summary>Whether <paramref name="sourceName"/> is the name of the provider <paramref name="expected"/>. The case does not matter.</summary>
@@ -92,9 +104,18 @@ namespace hajk
         /// <summary>Resolves a tile source into a URL template. It is the tile source selected in the preferences, unless a name is given.</summary>
         internal static TileServerLookup ResolveTileServer(string? sourceName = null)
         {
-            sourceName ??= GetBrowseSourceName();
+            return ResolveSource(Fragment_Preferences.MapSources, sourceName ?? GetBrowseSourceName());
+        }
 
-            var mapSource = Fragment_Preferences.MapSources.FirstOrDefault(x => IsSource(x.Name, sourceName));
+        /// <summary>Resolves the satellite imagery provider selected in the preferences into what is needed to download its tiles.</summary>
+        internal static TileServerLookup ResolveSatelliteTileServer()
+        {
+            return ResolveSource(Fragment_Preferences.SatelliteSources, GetSatelliteSourceName());
+        }
+
+        private static TileServerLookup ResolveSource(IReadOnlyList<MapSource> sources, string sourceName)
+        {
+            var mapSource = sources.FirstOrDefault(x => IsSource(x.Name, sourceName));
             if (mapSource == null)
             {
                 return new TileServerLookup(TileServerStatus.UnknownSource, sourceName, sourceName, string.Empty);
@@ -103,11 +124,7 @@ namespace hajk
             string displayName = mapSource.DisplayNameResourceId != 0 ? GetString(mapSource.DisplayNameResourceId) : mapSource.Name;
 
             string urlTemplate;
-            if (IsSource(sourceName, OpenStreetMapSourceName))
-            {
-                urlTemplate = mapSource.BaseUrl;
-            }
-            else if (IsSource(sourceName, CustomSourceName))
+            if (IsSource(sourceName, CustomSourceName))
             {
                 //For the custom source, BaseUrl and Token are the preference keys holding the user's values
                 string url = Preferences.Get(mapSource.BaseUrl, string.Empty);
@@ -120,6 +137,21 @@ namespace hajk
 
                 urlTemplate = url + token;
             }
+            else if (IsSource(sourceName, CopernicusSourceName))
+            {
+                //Signs in with a client ID and a client secret, there is no token in the URL
+                if (!CopernicusTiles.HasCredentials)
+                {
+                    return new TileServerLookup(TileServerStatus.TokenRequired, sourceName, displayName, string.Empty);
+                }
+
+                urlTemplate = mapSource.BaseUrl;
+            }
+            else if (string.IsNullOrEmpty(mapSource.Token))
+            {
+                //OpenStreetMap and EOX Cloudless
+                urlTemplate = mapSource.BaseUrl;
+            }
             else //Mapbox || Thunderforest || Stadia Maps
             {
                 string token = Preferences.Get(mapSource.Token, string.Empty);
@@ -131,7 +163,7 @@ namespace hajk
                 urlTemplate = mapSource.BaseUrl + token;
             }
 
-            return new TileServerLookup(TileServerStatus.Available, sourceName, displayName, urlTemplate);
+            return new TileServerLookup(TileServerStatus.Available, sourceName, displayName, urlTemplate, mapSource.MaxZoom);
         }
 
         /// <summary>
@@ -279,6 +311,19 @@ namespace hajk
             }
         }
 
+        /// <summary>
+        /// Opens the offline database of a satellite imagery provider, and creates it if needed. It is a database of its own: tiles of
+        /// different providers, or of a map and the satellite imagery of the same provider, are never mixed in a database.
+        /// It is not the database that the map shows tiles from. The caller disposes it.
+        /// </summary>
+        internal static SQLiteConnection? OpenSatelliteDatabase(string sourceName)
+        {
+            EnsureMapFolderExists();
+
+            string databasePath = Path.Combine(Fragment_Preferences.MapFolder, sourceName + SatelliteDatabaseSuffix + MbTilesFileExtension);
+            return OpenOrCreateDatabase(databasePath, SatelliteTileFormat, attribution: null);
+        }
+
         private static void EnsureMapFolderExists()
         {
             try
@@ -291,7 +336,8 @@ namespace hajk
             }
         }
 
-        public static SQLiteConnection? OpenOrCreateDatabase(string? filename, string? format)
+        /// <param name="attribution">The attribution of the tiles. Null: the database has none.</param>
+        public static SQLiteConnection? OpenOrCreateDatabase(string? filename, string? format, string? attribution = OpenStreetMapAttribution)
         {
             if (string.IsNullOrEmpty(filename))
             {
@@ -324,11 +370,15 @@ namespace hajk
                     new MbTilesMetadata { Name = "minzoom", Value = minZoom },
                     new MbTilesMetadata { Name = "maxzoom", Value = maxZoom },
                     //MAY
-                    new MbTilesMetadata { Name = "attribution", Value = "(c) OpenStreetMap contributors https://www.openstreetmap.org/copyright" },
                     new MbTilesMetadata { Name = "description", Value = "Offline database for " + appName },
                     new MbTilesMetadata { Name = "type", Value = "baselayer" },
                     new MbTilesMetadata { Name = "version", Value = "1" }
                 };
+
+                if (attribution != null)
+                {
+                    metaList.Add(new MbTilesMetadata { Name = "attribution", Value = attribution });
+                }
 
                 foreach (var meta in metaList)
                 {
@@ -592,7 +642,7 @@ namespace hajk
 
             #endregion
 
-            #region Reading and writing tiles of the active database
+            #region Reading and writing tiles
 
             /// <summary>Gets the tile from the active database. <paramref name="tmsRow"/> is the TMS row, as stored.</summary>
             public static MapTile? FindTile(int zoomLevel, int tileColumn, int tmsRow)
@@ -609,30 +659,18 @@ namespace hajk
                 }
             }
 
-            /// <summary>Gets the tile from the active database without its data (<see cref="MapTile.TileData"/> is <c>null</c>).</summary>
-            public static MapTile? FindTileInfo(int zoomLevel, int tileColumn, int tmsRow)
+            /// <summary>Gets the tile from the database without its data (<see cref="MapTile.TileData"/> is <c>null</c>).</summary>
+            public static MapTile? FindTileInfo(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow)
             {
-                SQLiteConnection? connection = SqlConn;
-                if (connection == null)
-                {
-                    return null;
-                }
-
                 lock (connection)
                 {
                     return LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);
                 }
             }
 
-            /// <summary>Checks if the active database holds the tile, created after <paramref name="freshAfterUtc"/>. Does not load the tile data.</summary>
-            public static bool HasFreshTile(int zoomLevel, int tileColumn, int tmsRow, DateTime freshAfterUtc)
+            /// <summary>Checks if the database holds the tile, created after <paramref name="freshAfterUtc"/>. Does not load the tile data.</summary>
+            public static bool HasFreshTile(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow, DateTime freshAfterUtc)
             {
-                SQLiteConnection? connection = SqlConn;
-                if (connection == null)
-                {
-                    return false;
-                }
-
                 lock (connection)
                 {
                     return connection.Table<MapTile>().Count(x => x.ZoomLevel == zoomLevel && x.TileColumn == tileColumn && x.TileRow == tmsRow && x.CreateDate > freshAfterUtc) > 0;
@@ -656,17 +694,11 @@ namespace hajk
             }
 
             /// <summary>
-            /// Adds the id to the references of a tile that is already in the active database. The tile data is not touched.
+            /// Adds the id to the references of a tile that is already in the database. The tile data is not touched.
             /// </summary>
             /// <returns><c>false</c> if there is no such tile.</returns>
-            public static bool AddReference(int zoomLevel, int tileColumn, int tmsRow, int id)
+            public static bool AddReference(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow, int id)
             {
-                SQLiteConnection? connection = SqlConn;
-                if (connection == null)
-                {
-                    return false;
-                }
-
                 //Reading and writing the references is done under one lock, so a reference added by another download is never lost
                 lock (connection)
                 {
@@ -686,18 +718,12 @@ namespace hajk
             }
 
             /// <summary>
-            /// Stores a downloaded tile in the active database, replacing the data of the tile that is there (if any),
+            /// Stores a downloaded tile in the database, replacing the data of the tile that is there (if any),
             /// and adds the id to its references.
             /// </summary>
-            /// <returns><c>false</c> if no database is open.</returns>
-            public static bool SaveDownloadedTile(int zoomLevel, int tileColumn, int tmsRow, byte[] data, int id)
+            /// <returns><c>false</c> if the tile could not be written.</returns>
+            public static bool SaveDownloadedTile(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow, byte[] data, int id)
             {
-                SQLiteConnection? connection = SqlConn;
-                if (connection == null)
-                {
-                    return false;
-                }
-
                 lock (connection)
                 {
                     MapTile? tile = LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);
