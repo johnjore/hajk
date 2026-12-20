@@ -89,10 +89,10 @@ namespace hajk
 
         #region Tile source resolution
 
-        /// <summary>Resolves the tile source selected in the preferences into a URL template.</summary>
-        internal static TileServerLookup ResolveTileServer()
+        /// <summary>Resolves a tile source into a URL template. It is the tile source selected in the preferences, unless a name is given.</summary>
+        internal static TileServerLookup ResolveTileServer(string? sourceName = null)
         {
-            string sourceName = GetBrowseSourceName();
+            sourceName ??= GetBrowseSourceName();
 
             var mapSource = Fragment_Preferences.MapSources.FirstOrDefault(x => IsSource(x.Name, sourceName));
             if (mapSource == null)
@@ -132,6 +132,21 @@ namespace hajk
             }
 
             return new TileServerLookup(TileServerStatus.Available, sourceName, displayName, urlTemplate);
+        }
+
+        /// <summary>
+        /// The tile server that the map shows: the selected one, or OpenStreetMap while the selected one can't be used,
+        /// because it has no token or server address yet. OpenStreetMap needs neither. The setting is not changed, so the
+        /// selected one is shown as soon as it works.
+        /// </summary>
+        internal static TileServerLookup ResolveBrowseTileServer()
+        {
+            return OrOpenStreetMap(ResolveTileServer());
+        }
+
+        private static TileServerLookup OrOpenStreetMap(TileServerLookup selected)
+        {
+            return selected.Status == TileServerStatus.Available ? selected : ResolveTileServer(OpenStreetMapSourceName);
         }
 
         /// <summary>Tells the user (or the log) why the tile source can't be used.</summary>
@@ -218,12 +233,14 @@ namespace hajk
             {
                 EnsureMapFolderExists();
 
-                TileServerLookup server = ResolveTileServer();
-                if (server.Status != TileServerStatus.Available)
+                //The selected tile source might not work yet. Tell the user why, and show OpenStreetMap meanwhile
+                TileServerLookup selected = ResolveTileServer();
+                if (selected.Status != TileServerStatus.Available)
                 {
-                    _ = ReportUnavailableTileServerAsync(server);
-                    return null;
+                    _ = ReportUnavailableTileServerAsync(selected);
                 }
+
+                TileServerLookup server = OrOpenStreetMap(selected);
 
                 string databasePath = Path.Combine(Fragment_Preferences.MapFolder, server.SourceName + MbTilesFileExtension);
                 var cache = new MbTileCache(databasePath, TileFormat);

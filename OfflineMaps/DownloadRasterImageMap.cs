@@ -376,7 +376,7 @@ namespace hajk
                     Name = Fragment_Preferences.TileLayerName,
                 };
 
-                MapAttribution.Apply(tileLayer, GetBrowseSourceName());
+                MapAttribution.Apply(tileLayer, ResolveBrowseTileServer().SourceName);
                 map.Layers.Insert(0, tileLayer);
             }
             catch (Exception ex)

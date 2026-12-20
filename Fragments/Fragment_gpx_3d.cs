@@ -1382,8 +1382,9 @@ namespace hajk.Fragments
             IReadOnlyCollection<(int X, int Y)>? cachedSelection = null,
             Action<HashSet<(int X, int Y)>?>? selectionCaptured = null)
         {
+            //The cache of the tile source that the map shows
             string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder,
-                TileCache.GetBrowseSourceName() + TileCache.MbTilesFileExtension);
+                TileCache.ResolveBrowseTileServer().SourceName + TileCache.MbTilesFileExtension);
             if (!File.Exists(databasePath) || routeSegments.Count == 0)
             {
                 return null;
