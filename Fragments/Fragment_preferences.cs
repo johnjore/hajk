@@ -110,6 +110,10 @@ namespace hajk
         public const string TileBrowseSource = "OpenStreetMap";         //Default Tile Server
         public const string SatelliteBrowseSource = "EOX Cloudless";    //Default satellite imagery provider
 
+        //The keys of the "Set as default" checkboxes in Preferences.xml: the prefix and the name of the provider, without spaces
+        private const string DefaultMapKeyPrefix = "DefaultMap_";
+        private const string DefaultSatelliteKeyPrefix = "DefaultSatellite_";
+
         public static readonly List<MapSource> SatelliteSources = [
             new MapSource(SatelliteBrowseSource, "", "", Resource.String.satellite_source_eox_cloudless),
             new MapSource("Copernicus Sentinel", "", "", Resource.String.satellite_source_copernicus),
@@ -175,9 +179,9 @@ namespace hajk
                 };
             }
 
-            //Populate the ListPreference's
-            CreateArrayList(FindPreferenceByResource(Resource.String.OSM_Browse_Source) as ListPreference, MapSources);
-            CreateArrayList(FindPreferenceByResource(Resource.String.Satellite_Browse_Source) as ListPreference, SatelliteSources);
+            //The "Set as default" checkboxes of the map and satellite imagery providers
+            SetUpDefaultSourceCheckBoxes(Resource.String.OSM_Browse_Source, DefaultMapKeyPrefix, MapSources);
+            SetUpDefaultSourceCheckBoxes(Resource.String.Satellite_Browse_Source, DefaultSatelliteKeyPrefix, SatelliteSources);
 
             //Set Summary to "Not Set" or "Hidden" for sensitive fields
             foreach (int keyResource in GetSensitiveKeyResources())
@@ -199,18 +203,48 @@ namespace hajk
             return string.IsNullOrEmpty(key) ? null : FindPreference(key);
         }
 
-        private static void CreateArrayList(ListPreference? lp, IReadOnlyList<MapSource> sources)
+        /// <summary>
+        /// Makes the "Set as default" checkboxes of a list of providers work like radio buttons: exactly one is ticked, the
+        /// default. The checkboxes do not store anything themselves (they are not persistent, see Preferences.xml). The
+        /// setting <paramref name="settingKeyResource"/> holds the name of the default provider, as it did before.
+        /// </summary>
+        private void SetUpDefaultSourceCheckBoxes(int settingKeyResource, string checkBoxKeyPrefix, IReadOnlyList<MapSource> sources)
         {
-            if (lp == null)
-            {
-                return;
-            }
+            string settingKey = GetString(settingKeyResource);
+            string defaultSource = Preferences.Get(settingKey, sources[0].Name);
 
-            string[] entries = sources.Select(x => Android.App.Application.Context.GetString(x.DisplayNameResourceId)).ToArray();
-            string[] entryValues = sources.Select(x => x.Name).ToArray();
-            lp.SetEntries(entries);
-            lp.SetEntryValues(entryValues);
-            lp.SetDefaultValue(sources[0].Name);
+            var checkBoxes = new List<CheckBoxPreference>();
+            foreach (MapSource source in sources)
+            {
+                //The key of the checkbox of a provider is the prefix and the name of the provider, without spaces
+                string checkBoxKey = checkBoxKeyPrefix + source.Name.Replace(" ", string.Empty);
+                if (FindPreference(checkBoxKey) is not CheckBoxPreference checkBox)
+                {
+                    Log.Error("Fragment_Preferences - There is no checkbox '{Key}' to set '{Source}' as the default", checkBoxKey, source.Name);
+                    continue;
+                }
+
+                checkBox.Checked = source.Name == defaultSource;
+                checkBoxes.Add(checkBox);
+
+                checkBox.PreferenceChange += (sender, e) =>
+                {
+                    //One provider is always the default. The one that is ticked can't be unticked, tick another one instead
+                    if (checkBox.Checked)
+                    {
+                        e.Handled = false;
+                        return;
+                    }
+
+                    Preferences.Set(settingKey, source.Name);
+                    foreach (CheckBoxPreference other in checkBoxes.Where(x => x != checkBox))
+                    {
+                        other.Checked = false;
+                    }
+
+                    e.Handled = true;
+                };
+            }
         }
 
         private static void SetSummary(EditTextPreference? etp)

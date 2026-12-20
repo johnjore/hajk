@@ -114,15 +114,16 @@
 	<string name="BackupFolderTitle">"Backup Folder"</string>
   	
     <!-- Map Tile provider Start -->
-    <string name="MapTileSources">"Map Tile Sources"</string>
+    <!-- OSM_Browse_Source and Satellite_Browse_Source are the keys of the settings that hold the name of the default source. They are not shown -->
     <string name="OSM_Browse_Source">"Tile Source"</string>
+    <string name="set_default_map">Set as default map</string>
+    <string name="set_default_satellite">Set as default satellite imagery</string>
 
     <!-- Mapbox -->
     <string name="MapboxTokenTitle">Mapbox Token</string>
     <string name="MapboxToken">MapboxToken</string>
 
     <!-- Satellite imagery provider settings -->
-    <string name="satellite_imagery_category">Satellite imagery providers</string>
     <string name="Satellite_Browse_Source">Satellite imagery source</string>
     <string name="satellite_source_eox_cloudless">EOX Cloudless</string>
     <string name="satellite_source_copernicus">Copernicus Sentinel</string>
@@ -131,8 +132,6 @@
     <string name="CopernicusClientIdTitle">Copernicus Data Space Client ID</string>
     <string name="CopernicusClientSecret">CopernicusClientSecret</string>
     <string name="CopernicusClientSecretTitle">Copernicus Data Space Client Secret</string>
-    <string name="satellite_mapbox_token_note">Mapbox token</string>
-    <string name="satellite_mapbox_token_summary">Uses the same Mapbox token configured under Map Tile Sources.</string>
 
     <!-- Thunderforest -->
     <string name="ThunderforestTokenTitle">Thunderforest Token</string>
