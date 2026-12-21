@@ -569,7 +569,8 @@ namespace hajk.Fragments
                     return;
                 }
 
-                bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(bounds, _routeTrack.Id);
+                TileCache.ReportSkippedMapTiles();
+                bool tilesDownloaded = await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, _routeTrack.Id);
                 bool elevationDownloaded = await Elevation.DownloadElevationData(gpx);
 
                 if (!viewDestroyed.IsCancellationRequested)
@@ -582,7 +583,7 @@ namespace hajk.Fragments
                     await UpdateTileStatusAsync(view, viewDestroyed);
                 }
 
-                bool complete = mapDownloaded && elevationDownloaded;
+                bool complete = tilesDownloaded && elevationDownloaded;
                 Utils.Misc.ShowToast(
                     Platform.AppContext.GetString(complete ? Resource.String.tiles_up_to_date : Resource.String.tile_download_failed),
                     complete ? ToastLength.Short : ToastLength.Long);

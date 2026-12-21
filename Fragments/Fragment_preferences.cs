@@ -108,12 +108,13 @@ namespace hajk
 
         //Tile / MapSources
         public const string TileBrowseSource = TileCache.OpenStreetMapSourceName;   //Default Tile Server
-        public const string SatelliteBrowseSource = "EOX Cloudless";                //Default satellite imagery provider
+        public const string SatelliteBrowseSource = TileCache.EoxCloudlessSourceName;                //Default satellite imagery provider
 
         public static readonly List<MapSource> SatelliteSources = [
-            new MapSource(SatelliteBrowseSource, "", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_EOXCloudless, DisplayNameResourceId: Resource.String.satellite_source_eox_cloudless),
-            new MapSource("Copernicus Sentinel", "", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_CopernicusSentinel, DisplayNameResourceId: Resource.String.satellite_source_copernicus),
-            new MapSource(TileCache.MapboxSourceName, "", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_Mapbox, DisplayNameResourceId: Resource.String.map_source_mapbox),
+            //EOX has tiles up to zoom level 14, and a new layer every year. Sentinel-2 has a resolution of 10 m, which is what zoom level 14 shows
+            new MapSource(TileCache.EoxCloudlessSourceName, @"https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_EOXCloudless, DisplayNameResourceId: Resource.String.satellite_source_eox_cloudless, MaxZoom: 14),
+            new MapSource(TileCache.CopernicusSourceName, @"https://sh.dataspace.copernicus.eu/api/v1/process", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_CopernicusSentinel, DisplayNameResourceId: Resource.String.satellite_source_copernicus, MaxZoom: 14),
+            new MapSource(TileCache.MapboxSourceName, @"https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.jpg90?access_token=", "MapboxToken", DefaultKeyResourceId: Resource.String.DefaultSatellite_Mapbox, DisplayNameResourceId: Resource.String.map_source_mapbox),
         ];
 
         public static readonly List<MapSource> MapSources = [

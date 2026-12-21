@@ -11,9 +11,10 @@ namespace hajk
 {
     /// <summary>
     /// A credit that a tile provider requires on the map. <paramref name="GetUrl"/> gives the page that the credit links
-    /// to when it is tapped, or is null if the credit has no link.
+    /// to when it is tapped, or is null if the credit has no link. <paramref name="IsAttribution"/> is false for a link that
+    /// is shown with the credits but is not one, like the feedback link of Mapbox.
     /// </summary>
-    internal readonly record struct MapCredit(string Text, Func<string>? GetUrl)
+    internal readonly record struct MapCredit(string Text, Func<string>? GetUrl, bool IsAttribution = true)
     {
         internal static MapCredit Link(string text, string url)
         {
@@ -36,6 +37,8 @@ namespace hajk
         private const string ThunderforestUrl = "https://www.thunderforest.com/";
         private const string StadiaMapsUrl = "https://stadiamaps.com/attribution/";
         private const string OpenMapTilesUrl = "https://openmaptiles.org/";
+        private const string EoxCloudlessUrl = "https://cloudless.eox.at";
+        private const string MaxarUrl = "https://www.maxar.com/";
         private const string CreditSeparator = " · ";
 
         /// <summary>
@@ -69,6 +72,19 @@ namespace hajk
             tileLayer.Attribution.Url = null;
 
             Update(GetCredits(sourceName), TileCache.IsSource(sourceName, TileCache.MapboxSourceName));
+        }
+
+        /// <summary>The credits of the tile source as the attribution of its offline database. Null if it has none.</summary>
+        internal static string? GetDatabaseAttribution(string sourceName)
+        {
+            return ToDatabaseAttribution(GetCredits(sourceName));
+        }
+
+        /// <summary>The credits of the satellite imagery of a provider as the attribution of its offline database. Null if it has none.</summary>
+        /// <param name="oldestTileUtc">When the oldest tile of the provider was downloaded. Null if there are no tiles.</param>
+        internal static string? GetSatelliteDatabaseAttribution(string sourceName, DateTime? oldestTileUtc)
+        {
+            return ToDatabaseAttribution(GetSatelliteCredits(sourceName, oldestTileUtc));
         }
 
         /// <summary>Removes the credits and the logo of Mapbox from the map.</summary>
@@ -114,6 +130,38 @@ namespace hajk
             }
 
             return [];
+        }
+
+        /// <summary>The credits of the satellite imagery of a provider. The one of Copernicus Sentinel has the years of its data.</summary>
+        private static MapCredit[] GetSatelliteCredits(string sourceName, DateTime? oldestTileUtc)
+        {
+            if (TileCache.IsSource(sourceName, TileCache.EoxCloudlessSourceName))
+            {
+                return [MapCredit.Link(TileCache.GetString(Resource.String.credit_eox_cloudless), EoxCloudlessUrl)];
+            }
+
+            if (TileCache.IsSource(sourceName, TileCache.CopernicusSourceName))
+            {
+                string years = CopernicusTiles.GetDataYears(oldestTileUtc);
+                return [new MapCredit(string.Format(TileCache.GetString(Resource.String.credit_copernicus_sentinel), years), null)];
+            }
+
+            if (TileCache.IsSource(sourceName, TileCache.MapboxSourceName))
+            {
+                return [.. MapboxAttribution.GetCredits(), MapCredit.Link(TileCache.GetString(Resource.String.credit_maxar), MaxarUrl)];
+            }
+
+            return [];
+        }
+
+        /// <summary>The credits in one line, each followed by its address. Null if there is no credit.</summary>
+        private static string? ToDatabaseAttribution(MapCredit[] credits)
+        {
+            string[] attributions = [.. credits
+                .Where(credit => credit.IsAttribution)
+                .Select(credit => credit.GetUrl == null ? credit.Text : $"{credit.Text} {credit.GetUrl()}")];
+
+            return attributions.Length == 0 ? null : string.Join(CreditSeparator, attributions);
         }
 
         /// <summary>The credit that the user entered for the Custom tile server. The address is only kept if it is a web address.</summary>

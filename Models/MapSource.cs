@@ -4,8 +4,9 @@
     /// A tile server that can be selected as the map source in the preferences.
     /// </summary>
     /// <param name="Name">The name shown in the preferences. It is also the name of the offline tile database (<c>Name</c>.mbtiles).</param>
-    /// <param name="BaseUrl">The tile URL with the {z}/{x}/{y} placeholders, without the token. For the Custom source it is the name of the preference that holds the URL.</param>
-    /// <param name="Token">The token that is added after <paramref name="BaseUrl"/>. For Mapbox, Thunderforest, Stadia Maps and Custom it is the name of the preference that holds the token.</param>
+    /// <param name="BaseUrl">The tile URL with the {z}/{x}/{y} placeholders, without the token. For the Custom source it is the name of the preference that holds the URL. For Copernicus Sentinel it is the URL that the requests for tiles are posted to.</param>
+    /// <param name="Token">The token that is added after <paramref name="BaseUrl"/>. For Mapbox, Thunderforest, Stadia Maps and Custom it is the name of the preference that holds the token. Empty if the source needs no token.</param>
     /// <param name="DefaultKeyResourceId">The string resource with the key of the "Set as default" checkbox of the source in Preferences.xml.</param>
-    public sealed record MapSource(string Name, string BaseUrl, string Token, int DefaultKeyResourceId, int DisplayNameResourceId = 0);
+    /// <param name="MaxZoom">The highest zoom level that the source has tiles for. Higher zoom levels are not downloaded from it.</param>
+    public sealed record MapSource(string Name, string BaseUrl, string Token, int DefaultKeyResourceId, int DisplayNameResourceId = 0, int MaxZoom = Fragment_Preferences.MaxZoom);
 }

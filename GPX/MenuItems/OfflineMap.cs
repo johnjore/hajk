@@ -6,20 +6,15 @@ namespace hajk.GPX
     internal static partial class Menus
     {
         /// <summary>
-        /// Downloads the map tiles and elevation data of a route or track, and updates its ascent, descent, travel time, difficulty and thumbnail.
+        /// Downloads the map tiles, satellite tiles and elevation data of a route or track, and updates its ascent, descent, travel time, difficulty and thumbnail.
         /// </summary>
         public static async Task DownloadAndSaveOfflineMap(GPXViewHolder vh)
         {
             int id = vh.Id;
             Log.Information("Menus - Download and save the offline map of '{Name}' / '{Id}'", vh.Name?.Text, id);
 
-            //OpenStreetMap does not allow bulk downloads
-            if (TileCache.IsSource(TileCache.GetBrowseSourceName(), TileCache.OpenStreetMapSourceName))
-            {
-                Log.Warning("Menus - Can't use OSM as a bulkdownload server");
-                ShowToast(Platform.AppContext.GetString(Resource.String.cannot_download_openstreetmap));
-                return;
-            }
+            //OpenStreetMap does not allow bulk downloads: its map tiles are skipped, the satellite tiles and elevation data are downloaded
+            TileCache.ReportSkippedMapTiles();
 
             //It tells the user what went wrong, if anything did
             if (await GpxImporter.UpdateRouteTrackAsync(id))
