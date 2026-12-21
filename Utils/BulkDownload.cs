@@ -1,6 +1,7 @@
 ﻿using Android.App;
 using hajk.Data;
 using hajk.Models;
+using hajk.Progressbar;
 using Serilog;
 using SharpGPX;
 
@@ -89,32 +90,39 @@ namespace hajk.Utilities
                     return;
                 }
 
-                int succeeded = 0;
-                int failed = 0;
-
+                //The GPX and thumbnail are not needed to find the ids, and are large
+                List<GPXDataRouteTrack> routesAndTracks = [];
                 if (routes)
                 {
-                    (int routesSucceeded, int routesFailed) = await UpdateRoutesOrTracksAsync(Models.GPXType.Route);
-                    succeeded += routesSucceeded;
-                    failed += routesFailed;
+                    routesAndTracks.AddRange(await RouteDatabase.GetSummariesAsync(Models.GPXType.Route));
                 }
 
                 if (tracks)
                 {
-                    (int tracksSucceeded, int tracksFailed) = await UpdateRoutesOrTracksAsync(Models.GPXType.Track);
-                    succeeded += tracksSucceeded;
-                    failed += tracksFailed;
+                    routesAndTracks.AddRange(await RouteDatabase.GetSummariesAsync(Models.GPXType.Track));
                 }
 
-                if (pois)
+                List<GPXDataPOI> poiList = pois ? await POIDatabase.GetAllPOIsAsync() : [];
+
+                int succeeded;
+                int failed;
+                bool cancelled;
+
+                //One view shows the progress of all items, until the last is done
+                using (OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(OfflineMapProgress.AllSteps))
                 {
-                    (int poisSucceeded, int poisFailed) = await DownloadPoisAsync();
-                    succeeded += poisSucceeded;
-                    failed += poisFailed;
+                    (succeeded, failed) = await DownloadAsync(routesAndTracks, poiList, progress);
+                    cancelled = progress.IsCancelled;
                 }
 
-                Log.Information("BulkDownload - Done: {Succeeded} succeeded, {Failed} failed", succeeded, failed);
-                Utils.Misc.ShowToast(failed == 0 ? string.Format(Platform.AppContext.GetString(Resource.String.bulk_download_completed), succeeded) : string.Format(Platform.AppContext.GetString(Resource.String.bulk_download_completed_with_failures), succeeded, failed));
+                Log.Information("BulkDownload - Done: {Succeeded} succeeded, {Failed} failed, cancelled: {Cancelled}", succeeded, failed, cancelled);
+
+                string message = cancelled
+                    ? Platform.AppContext.GetString(Resource.String.bulk_download_cancelled)
+                    : failed == 0
+                        ? string.Format(Platform.AppContext.GetString(Resource.String.bulk_download_completed), succeeded)
+                        : string.Format(Platform.AppContext.GetString(Resource.String.bulk_download_completed_with_failures), succeeded, failed);
+                Utils.Misc.ShowToast(message);
             }
             catch (Exception ex)
             {
@@ -124,28 +132,53 @@ namespace hajk.Utilities
         }
 
         /// <summary>
-        /// Updates the elevation data, map tiles, satellite tiles and thumbnail of every route or track.
+        /// Updates the elevation data, map tiles, satellite tiles and thumbnail of every route and track, and downloads those of every POI.
+        /// Stops when the user cancels. A cancelled item is not counted as failed.
         /// </summary>
-        private static async Task<(int Succeeded, int Failed)> UpdateRoutesOrTracksAsync(Models.GPXType type)
+        private static async Task<(int Succeeded, int Failed)> DownloadAsync(List<GPXDataRouteTrack> routesAndTracks, List<GPXDataPOI> pois, OfflineMapProgress progress)
         {
+            int total = routesAndTracks.Count + pois.Count;
+            int position = 0;
             int succeeded = 0;
             int failed = 0;
 
-            //The GPX and thumbnail are not needed to find the ids, and are large
-            List<GPXDataRouteTrack> items = await RouteDatabase.GetSummariesAsync(type);
-
-            foreach (GPXDataRouteTrack item in items)
+            foreach (GPXDataRouteTrack item in routesAndTracks)
             {
+                if (progress.IsCancelled)
+                {
+                    break;
+                }
+
+                progress.SetPosition(Resource.String.offline_map_route_position, ++position, total);
                 Log.Information("BulkDownload - Processing '{Name}'", item.Name);
 
-                if (await GpxImporter.UpdateRouteTrackAsync(item.Id))
+                if (await GpxImporter.UpdateRouteTrackAsync(item.Id, progress))
                 {
                     succeeded++;
                 }
-                else
+                else if (!progress.IsCancelled)
                 {
                     failed++;
                     Log.Warning("BulkDownload - Failed to update '{Name}'", item.Name);
+                }
+            }
+
+            foreach (GPXDataPOI poi in pois)
+            {
+                if (progress.IsCancelled)
+                {
+                    break;
+                }
+
+                progress.SetPosition(Resource.String.offline_map_poi_position, ++position, total);
+
+                if (await DownloadPoiAsync(poi, progress))
+                {
+                    succeeded++;
+                }
+                else if (!progress.IsCancelled)
+                {
+                    failed++;
                 }
             }
 
@@ -153,45 +186,29 @@ namespace hajk.Utilities
         }
 
         /// <summary>
-        /// Downloads the elevation data, map tiles and satellite tiles around every POI.
+        /// Downloads the elevation data, map tiles and satellite tiles around a POI.
         /// </summary>
-        private static async Task<(int Succeeded, int Failed)> DownloadPoisAsync()
+        private static async Task<bool> DownloadPoiAsync(GPXDataPOI poi, OfflineMapProgress progress)
         {
-            int succeeded = 0;
-            int failed = 0;
+            Log.Debug("BulkDownload - Processing POI '{Name}'", poi.Name);
+            progress.StartItem(poi.Name);
 
-            List<GPXDataPOI> pois = await POIDatabase.GetAllPOIsAsync();
-
-            foreach (GPXDataPOI poi in pois)
+            GpxClass gpx = new()
             {
-                Log.Debug("BulkDownload - Processing POI '{Name}'", poi.Name);
-
-                GpxClass gpx = new()
+                Waypoints = [new()
                 {
-                    Waypoints = [new()
-                    {
-                        lat = poi.Lat,
-                        lon = poi.Lon,
-                    }]
-                };
+                    lat = poi.Lat,
+                    lon = poi.Lon,
+                }]
+            };
 
-                //Download elevation data
-                await Elevation.DownloadElevationData(gpx);
+            //Download elevation data
+            await Elevation.DownloadElevationData(gpx, progress);
 
-                var bounds = gpx.Waypoints.GetBounds();
+            var bounds = gpx.Waypoints.GetBounds();
 
-                //Get all missing tiles
-                if (await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId))
-                {
-                    succeeded++;
-                }
-                else
-                {
-                    failed++;
-                }
-            }
-
-            return (succeeded, failed);
+            //Get all missing tiles
+            return !progress.IsCancelled && await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId, progress);
         }
     }
 }

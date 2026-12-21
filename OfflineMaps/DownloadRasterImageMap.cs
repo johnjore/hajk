@@ -1,5 +1,6 @@
 ﻿using Dasync.Collections;
 using hajk.Models;
+using hajk.Progressbar;
 using Mapsui.Tiling.Layers;
 using Serilog;
 using SharpGPX;
@@ -43,45 +44,57 @@ namespace hajk
         /// <param name="Database">The database that the tiles are saved in. It holds the tiles of one provider only.</param>
         /// <param name="CreateRequest">Creates the request for a tile.</param>
         /// <param name="MaxZoom">The highest zoom level that is downloaded.</param>
-        /// <param name="TitleResourceId">The string resource with the title of the progress dialog.</param>
+        /// <param name="Step">The step of the progress view that shows this download.</param>
         /// <param name="FailedResourceId">The string resource with the message about the tiles that failed. It has the number of tiles as {0}.</param>
         /// <param name="IsValidTile">Checks the downloaded data before it is saved. Null: the data is not checked.</param>
-        private sealed record TileDownloadTarget(SQLiteConnection Database, TileRequestFactory CreateRequest, int MaxZoom, int TitleResourceId, int FailedResourceId, Func<byte[], bool>? IsValidTile = null);
+        private sealed record TileDownloadTarget(SQLiteConnection Database, TileRequestFactory CreateRequest, int MaxZoom, DownloadStep Step, int FailedResourceId, Func<byte[], bool>? IsValidTile = null);
 
         /// <summary>Downloads all missing/stale tiles of the map source selected in the preferences for the bounds, and adds the id to the reference of every tile.</summary>
         /// <returns><c>true</c> if the map is complete. <c>false</c> if the tile source can't be used for downloading (the user is told why),
-        /// the database is not open, or tiles could not be downloaded.</returns>
-        public static async Task<bool> DownloadMapAsync(boundsType bounds, int id)
+        /// the database is not open, tiles could not be downloaded, or the user cancelled.</returns>
+        public static Task<bool> DownloadMapAsync(boundsType bounds, int id, OfflineMapProgress progress)
         {
-            string? urlTemplate = await GetBulkDownloadUrlTemplateAsync();
-            if (urlTemplate == null)
+            return RunStepAsync(progress, DownloadStep.Navigation, async () =>
             {
-                return false;
-            }
+                string? urlTemplate = await GetBulkDownloadUrlTemplateAsync();
+                if (urlTemplate == null)
+                {
+                    return false;
+                }
 
-            //Nothing can be saved without the database, so don't download anything. The tiles are saved in this database even if the
-            //tile source is changed meanwhile, as they must not end up in the database of another provider
-            SQLiteConnection? database = MbTileCache.SqlConn;
-            if (database == null)
-            {
-                Log.Error("DownloadRasterImageMap - The tile cache database is not open, the map for {Id} is not downloaded", id);
-                Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.map_tile_db_not_open_download));
-                return false;
-            }
+                //Nothing can be saved without the database, so don't download anything. The tiles are saved in this database even if the
+                //tile source is changed meanwhile, as they must not end up in the database of another provider
+                SQLiteConnection? database = MbTileCache.SqlConn;
+                if (database == null)
+                {
+                    Log.Error("DownloadRasterImageMap - The tile cache database is not open, the map for {Id} is not downloaded", id);
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.map_tile_db_not_open_download));
+                    return false;
+                }
 
-            return await DownloadMapTilesAsync(new TileDownloadTarget(database, CreateGetRequestFactory(urlTemplate), Fragment_Preferences.MaxZoom,
-                Resource.String.DownloadTiles, Resource.String.failed_to_download_map_tiles), bounds, id);
+                return await DownloadMapTilesAsync(new TileDownloadTarget(database, CreateGetRequestFactory(urlTemplate), Fragment_Preferences.MaxZoom,
+                    DownloadStep.Navigation, Resource.String.failed_to_download_map_tiles), bounds, id, progress);
+            });
         }
 
         /// <summary>
         /// Downloads the tiles of an offline map for the bounds: the map tiles and the satellite tiles. The map tiles are skipped if
         /// OpenStreetMap is the map source, as it does not allow bulk downloads (<see cref="ReportSkippedMapTiles"/> tells the user).
         /// </summary>
-        /// <returns><c>true</c> if all the tiles that are downloaded are complete.</returns>
-        public static async Task<bool> DownloadOfflineMapAsync(boundsType bounds, int id)
+        /// <returns><c>true</c> if all the tiles that are downloaded are complete. <c>false</c> if the user cancelled.</returns>
+        public static async Task<bool> DownloadOfflineMapAsync(boundsType bounds, int id, OfflineMapProgress progress)
         {
-            bool mapDownloaded = IsOpenStreetMapSelected() || await DownloadMapAsync(bounds, id);
-            bool satelliteDownloaded = await DownloadSatelliteMapAsync(bounds, id);
+            bool mapDownloaded = true;
+            if (IsOpenStreetMapSelected())
+            {
+                progress.End(DownloadStep.Navigation, StepOutcome.Skipped);
+            }
+            else
+            {
+                mapDownloaded = await DownloadMapAsync(bounds, id, progress);
+            }
+
+            bool satelliteDownloaded = !progress.IsCancelled && await DownloadSatelliteMapAsync(bounds, id, progress);
 
             return mapDownloaded && satelliteDownloaded;
         }
@@ -107,26 +120,40 @@ namespace hajk
         /// to the reference of every tile. The tiles are saved in the database of that provider.
         /// </summary>
         /// <returns><c>true</c> if the satellite map is complete. <c>false</c> if the provider can't be used for downloading (the user is told why),
-        /// the database can't be opened, or tiles could not be downloaded.</returns>
-        public static async Task<bool> DownloadSatelliteMapAsync(boundsType bounds, int id)
+        /// the database can't be opened, tiles could not be downloaded, or the user cancelled.</returns>
+        public static Task<bool> DownloadSatelliteMapAsync(boundsType bounds, int id, OfflineMapProgress progress)
         {
-            SatelliteDownload? satellite = await PrepareSatelliteDownloadAsync();
-            if (satellite == null)
+            return RunStepAsync(progress, DownloadStep.Satellite, async () =>
             {
-                return false;
-            }
+                SatelliteDownload? satellite = await PrepareSatelliteDownloadAsync();
+                if (satellite == null)
+                {
+                    return false;
+                }
 
-            using SQLiteConnection? database = OpenSatelliteDatabase(satellite.Server.SourceName);
-            if (database == null)
-            {
-                Log.Error("DownloadRasterImageMap - The satellite database of '{Source}' is not open, the satellite map for {Id} is not downloaded", satellite.Server.SourceName, id);
-                Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.map_tile_db_not_open_download));
-                return false;
-            }
+                using SQLiteConnection? database = OpenSatelliteDatabase(satellite.Server.SourceName);
+                if (database == null)
+                {
+                    Log.Error("DownloadRasterImageMap - The satellite database of '{Source}' is not open, the satellite map for {Id} is not downloaded", satellite.Server.SourceName, id);
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.map_tile_db_not_open_download));
+                    return false;
+                }
 
-            //All satellite imagery providers deliver JPEG images
-            return await DownloadMapTilesAsync(new TileDownloadTarget(database, satellite.CreateRequest, satellite.Server.MaxZoom,
-                Resource.String.DownloadSatelliteTiles, Resource.String.failed_to_download_satellite_tiles, IsJpeg), bounds, id);
+                //All satellite imagery providers deliver JPEG images
+                return await DownloadMapTilesAsync(new TileDownloadTarget(database, satellite.CreateRequest, satellite.Server.MaxZoom,
+                    DownloadStep.Satellite, Resource.String.failed_to_download_satellite_tiles, IsJpeg), bounds, id, progress);
+            });
+        }
+
+        /// <summary>Runs a step of the progress view, and shows how it ended.</summary>
+        private static async Task<bool> RunStepAsync(OfflineMapProgress progress, DownloadStep step, Func<Task<bool>> download)
+        {
+            progress.Start(step);
+
+            bool succeeded = await download();
+            progress.End(step, succeeded ? StepOutcome.Done : StepOutcome.Failed);
+
+            return succeeded;
         }
 
         /// <summary>
@@ -159,29 +186,31 @@ namespace hajk
 
         /// <summary>Downloads the missing/stale tiles for the bounds into the target, and shows the progress.</summary>
         /// <returns><c>true</c> if the map is complete.</returns>
-        private static async Task<bool> DownloadMapTilesAsync(TileDownloadTarget target, boundsType bounds, int id)
+        private static async Task<bool> DownloadMapTilesAsync(TileDownloadTarget target, boundsType bounds, int id, OfflineMapProgress progress)
         {
-            bool progressVisible = false;
-
             try
             {
-                var progress = new TileProgress(showMissingCount: true);
-                ShowProgress(TileCache.GetString(target.TitleResourceId), progress.InitialMessage);
-                progressVisible = true;
+                var tileProgress = new TileProgress(showMissingCount: true, (percent, message) => progress.Report(target.Step, percent, message));
 
                 //Count required tiles to download. Done off the calling thread, as this is a database lookup per tile
-                var work = await Task.Run(() => PlanZoomLevels(zoom => GPXUtils.GPXUtils.GetTileRange(zoom, bounds), target.MaxZoom, progress, target.Database));
+                var work = await Task.Run(() => PlanZoomLevels(zoom => GPXUtils.GPXUtils.GetTileRange(zoom, bounds), target.MaxZoom, tileProgress, target.Database, progress.CancellationToken));
                 if (work.Count == 0)
                 {
                     Log.Information("No tiles to download for {Id}", id);
-                    return true;
+                    return !progress.IsCancelled;
                 }
 
                 //Download missing tiles
                 int failedDownloads = 0;
                 foreach ((int zoom, AwesomeTiles.TileRange range) in work)
                 {
-                    failedDownloads += await DownloadTilesAsync(range, zoom, target, id, progress);
+                    failedDownloads += await DownloadTilesAsync(range, zoom, target, id, tileProgress, progress.CancellationToken);
+                }
+
+                if (progress.IsCancelled)
+                {
+                    Log.Information("Downloading tiles for {Id} is cancelled", id);
+                    return false;
                 }
 
                 Log.Debug("Done downloading tiles for {Id}", id);
@@ -198,13 +227,6 @@ namespace hajk
             {
                 Log.Error(ex, "DownloadRasterImageMap - DownloadMapTilesAsync()");
                 return false;
-            }
-            finally
-            {
-                if (progressVisible)
-                {
-                    Progressbar.UpdateProgressBar.Dismiss();
-                }
             }
         }
 
@@ -271,12 +293,13 @@ namespace hajk
 
         /// <summary>Gets the tile range for every zoom level up to <paramref name="maxZoom"/>, and adds up the number of tiles to process.</summary>
         /// <param name="database">The database to count the missing tiles in. Null: the missing tiles are not counted.</param>
-        private static List<(int Zoom, AwesomeTiles.TileRange Range)> PlanZoomLevels(Func<int, AwesomeTiles.TileRange?> getRange, int maxZoom, TileProgress progress, SQLiteConnection? database)
+        /// <param name="cancellationToken">Counting stops when it is cancelled.</param>
+        private static List<(int Zoom, AwesomeTiles.TileRange Range)> PlanZoomLevels(Func<int, AwesomeTiles.TileRange?> getRange, int maxZoom, TileProgress progress, SQLiteConnection? database, CancellationToken cancellationToken)
         {
             var work = new List<(int Zoom, AwesomeTiles.TileRange Range)>();
             int zoomLevels = maxZoom - Fragment_Preferences.MinZoom + 1;
 
-            for (int zoom = Fragment_Preferences.MinZoom; zoom <= maxZoom; zoom++)
+            for (int zoom = Fragment_Preferences.MinZoom; zoom <= maxZoom && !cancellationToken.IsCancellationRequested; zoom++)
             {
                 AwesomeTiles.TileRange? range = getRange(zoom);
                 if (range == null)
@@ -310,7 +333,7 @@ namespace hajk
         }
 
         /// <returns>The number of tiles that could not be downloaded</returns>
-        private static async Task<int> DownloadTilesAsync(AwesomeTiles.TileRange range, int zoom, TileDownloadTarget target, int id, TileProgress progress)
+        private static async Task<int> DownloadTilesAsync(AwesomeTiles.TileRange range, int zoom, TileDownloadTarget target, int id, TileProgress progress, CancellationToken cancellationToken)
         {
             int failedDownloads = 0;
 
@@ -318,11 +341,17 @@ namespace hajk
             {
                 await range.ParallelForEachAsync(async tile =>
                 {
+                    //The tiles that are left are not downloaded
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     bool wasMissing = false;
 
                     try
                     {
-                        (bool tileWasMissing, bool failed) = await ProcessTileAsync(zoom, tile.X, tile.Y, target, id);
+                        (bool tileWasMissing, bool failed) = await ProcessTileAsync(zoom, tile.X, tile.Y, target, id, cancellationToken);
                         wasMissing = tileWasMissing;
 
                         if (failed)
@@ -349,7 +378,7 @@ namespace hajk
         }
 
         /// <summary>Downloads the tile when it is missing or stale, and makes sure it references the id.</summary>
-        private static async Task<(bool WasMissing, bool Failed)> ProcessTileAsync(int zoom, int x, int y, TileDownloadTarget target, int id)
+        private static async Task<(bool WasMissing, bool Failed)> ProcessTileAsync(int zoom, int x, int y, TileDownloadTarget target, int id, CancellationToken cancellationToken)
         {
             int tmsY = OsmToTms(zoom, y);
 
@@ -361,7 +390,7 @@ namespace hajk
                 return (WasMissing: false, Failed: false);
             }
 
-            byte[]? data = await DownloadWithRetryAsync(() => target.CreateRequest(zoom, x, y));
+            byte[]? data = await DownloadWithRetryAsync(() => target.CreateRequest(zoom, x, y), cancellationToken);
             if (data == null)
             {
                 return (WasMissing: true, Failed: true);
@@ -385,19 +414,19 @@ namespace hajk
         }
 
         /// <summary>Downloads the data, and tries again if that may help. The request is created for every attempt.</summary>
-        /// <returns>The data, or <c>null</c> if it could not be downloaded.</returns>
-        internal static async Task<byte[]?> DownloadWithRetryAsync(Func<Task<HttpRequestMessage>> createRequest)
+        /// <returns>The data, or <c>null</c> if it could not be downloaded or the download was cancelled.</returns>
+        internal static async Task<byte[]?> DownloadWithRetryAsync(Func<Task<HttpRequestMessage>> createRequest, CancellationToken cancellationToken)
         {
             for (int attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
             {
-                (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(createRequest);
+                (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(createRequest, cancellationToken);
 
                 if (outcome == DownloadOutcome.Success)
                 {
                     return data;
                 }
 
-                if (outcome == DownloadOutcome.Permanent || attempt == MaxDownloadAttempts)
+                if (outcome == DownloadOutcome.Permanent || attempt == MaxDownloadAttempts || cancellationToken.IsCancellationRequested)
                 {
                     break;
                 }
@@ -410,7 +439,7 @@ namespace hajk
 
         internal static async Task<byte[]?> DownloadImageAsync(string imageUrl)
         {
-            (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(() => Task.FromResult(CreateGetRequest(imageUrl)));
+            (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(() => Task.FromResult(CreateGetRequest(imageUrl)), CancellationToken.None);
             return outcome == DownloadOutcome.Success ? data : null;
         }
 
@@ -461,13 +490,13 @@ namespace hajk
             return true;
         }
 
-        private static async Task<(DownloadOutcome Outcome, byte[]? Data)> TryDownloadAsync(Func<Task<HttpRequestMessage>> createRequest)
+        private static async Task<(DownloadOutcome Outcome, byte[]? Data)> TryDownloadAsync(Func<Task<HttpRequestMessage>> createRequest, CancellationToken cancellationToken)
         {
             //The URL is not logged: it contains the access token
             try
             {
                 using HttpRequestMessage request = await createRequest().ConfigureAwait(false);
-                using HttpResponseMessage response = await SharedHttpClient.SendAsync(request).ConfigureAwait(false);
+                using HttpResponseMessage response = await SharedHttpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
@@ -482,6 +511,11 @@ namespace hajk
 
                 Log.Warning("Download failed with status {StatusCode}", (int)response.StatusCode);
                 return (retryable ? DownloadOutcome.Retryable : DownloadOutcome.Permanent, null);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                //The user cancelled, there is nothing to try again
+                return (DownloadOutcome.Permanent, null);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
@@ -546,7 +580,7 @@ namespace hajk
                     return;
                 }
 
-                var progress = new TileProgress(showMissingCount: false);
+                var progress = new TileProgress(showMissingCount: false, ReportToProgressDialog);
                 ShowProgress(TileCache.GetString(Resource.String.ExportingTiles), progress.InitialMessage);
                 progressVisible = true;
 
@@ -572,7 +606,7 @@ namespace hajk
 
         private static void ExportTiles(GpxClass gpx, SQLiteConnection exportDb, TileProgress progress)
         {
-            var work = PlanZoomLevels(zoom => GPXUtils.GPXUtils.GetTileRange(zoom, gpx), Fragment_Preferences.MaxZoom, progress, database: null);
+            var work = PlanZoomLevels(zoom => GPXUtils.GPXUtils.GetTileRange(zoom, gpx), Fragment_Preferences.MaxZoom, progress, database: null, CancellationToken.None);
 
             int exported = 0;
             int skipped = 0;
@@ -631,9 +665,15 @@ namespace hajk
             Progressbar.UpdateProgressBar.MessageBody = message;
         }
 
+        private static void ReportToProgressDialog(int percent, string message)
+        {
+            Progressbar.UpdateProgressBar.Progress = percent;
+            Progressbar.UpdateProgressBar.MessageBody = message;
+        }
+
         /// <summary>
-        /// Thread safe progress of a tile download/export. The first part of the progress bar is used while
-        /// counting the tiles, the rest while processing them. Updates are throttled.
+        /// Thread safe progress of a tile download/export, reported as a percentage and a message. The first part of the
+        /// progress bar is used while counting the tiles, the rest while processing them. Updates are throttled.
         /// </summary>
         private sealed class TileProgress
         {
@@ -641,13 +681,16 @@ namespace hajk
             private const long MinReportIntervalMilliseconds = 250;
 
             private readonly bool _showMissingCount;
+            private readonly Action<int, string> _report;
             private int _done;
             private int _remainingMissing;
             private long _lastReportTick;
 
-            public TileProgress(bool showMissingCount)
+            /// <param name="report">Shows the progress. It is given the percentage and the message, and can be called from any thread.</param>
+            public TileProgress(bool showMissingCount, Action<int, string> report)
             {
                 _showMissingCount = showMissingCount;
+                _report = report;
             }
 
             public int Total { get; private set; }
@@ -691,8 +734,7 @@ namespace hajk
                     }
                 }
 
-                Progressbar.UpdateProgressBar.Progress = percent;
-                Progressbar.UpdateProgressBar.MessageBody = FormatMessage(done, remainingMissing);
+                _report(percent, FormatMessage(done, remainingMissing));
             }
 
             private string FormatMessage(int done, int remainingMissing)

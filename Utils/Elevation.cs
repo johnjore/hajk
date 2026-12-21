@@ -1,6 +1,7 @@
 ﻿using Android.Widget;
 using GeoTiffCOG;
 using GPXUtils;
+using hajk.Progressbar;
 using Mapsui.Projections;
 using SharpGPX;
 using SharpGPX.GPX1_1;
@@ -59,7 +60,17 @@ namespace hajk
         /// Download Elevation data files (GeoTiff) from AWS S3 bucket
         /// </summary>
         /// <returns><c>true</c> if all the tiles are available. <c>false</c> if the tiles could not be determined, or some failed to download.</returns>
-        public static async Task<bool> DownloadElevationData(GpxClass gpx, boundsType? bounds = null)
+        public static async Task<bool> DownloadElevationData(GpxClass gpx, OfflineMapProgress progress, boundsType? bounds = null)
+        {
+            progress.Start(DownloadStep.Elevation);
+
+            bool succeeded = await DownloadMissingTilesAsync(gpx, progress, bounds);
+            progress.End(DownloadStep.Elevation, succeeded ? StepOutcome.Done : StepOutcome.Failed);
+
+            return succeeded;
+        }
+
+        private static async Task<bool> DownloadMissingTilesAsync(GpxClass gpx, OfflineMapProgress progress, boundsType? bounds)
         {
             try
             {
@@ -84,7 +95,12 @@ namespace hajk
                     return true;
                 }
 
-                int failedTiles = await DownloadElevationTilesAsync(missingTiles);
+                int failedTiles = await DownloadElevationTilesAsync(missingTiles, progress);
+                if (progress.IsCancelled)
+                {
+                    return false;
+                }
+
                 if (failedTiles > 0)
                 {
                     ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.elevation_tiles_failed), failedTiles), ToastLength.Long);
@@ -94,27 +110,28 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Elevation - DownloadElevationData()");
+                Serilog.Log.Error(ex, "Elevation - DownloadMissingTilesAsync()");
                 return false;
             }
         }
 
-        /// <returns>The number of tiles that failed to download</returns>
-        private static async Task<int> DownloadElevationTilesAsync(List<AwesomeTiles.Tile> tiles)
+        /// <returns>The number of tiles that failed to download. The tiles that are not reached when the user cancels are not counted.</returns>
+        private static async Task<int> DownloadElevationTilesAsync(List<AwesomeTiles.Tile> tiles, OfflineMapProgress progress)
         {
             int doneCount = 0;
             int failedCount = 0;
-
-            //Progress bar
-            _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.downloading_elevation_tiles));
-            Progressbar.UpdateProgressBar.Progress = 0;
-            Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneCount, tiles.Count);
 
             try
             {
                 foreach (AwesomeTiles.Tile tile in tiles)
                 {
-                    DownloadResult result = await DownloadTileAsync(tile, GetTileFileName(tile));
+                    if (progress.IsCancelled)
+                    {
+                        Serilog.Log.Information("Downloading elevation tiles is cancelled");
+                        break;
+                    }
+
+                    DownloadResult result = await DownloadTileAsync(tile, GetTileFileName(tile), progress.CancellationToken);
                     if (result == DownloadResult.Failed)
                     {
                         failedCount++;
@@ -125,9 +142,8 @@ namespace hajk
                         doneCount++;
                     }
 
-                    //Update progress bar
-                    Progressbar.UpdateProgressBar.Progress = (int)Math.Floor((decimal)(doneCount + failedCount) * 100 / tiles.Count);
-                    Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneCount + failedCount, tiles.Count);
+                    int percent = (int)Math.Floor((decimal)(doneCount + failedCount) * 100 / tiles.Count);
+                    progress.Report(DownloadStep.Elevation, percent, string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneCount + failedCount, tiles.Count));
                 }
             }
             catch (Exception ex)
@@ -137,17 +153,13 @@ namespace hajk
                 //The tiles that were not reached did not download
                 failedCount = tiles.Count - doneCount;
             }
-            finally
-            {
-                Progressbar.UpdateProgressBar.Dismiss();
-            }
 
             return failedCount;
         }
 
         //No UI work in here, so it never needs to continue on the calling thread (ConfigureAwait(false)).
         //LookupElevationData(Position) blocks on this from the UI thread, which would deadlock otherwise
-        private static async Task<DownloadResult> DownloadTileAsync(AwesomeTiles.Tile tile, string fileName)
+        private static async Task<DownloadResult> DownloadTileAsync(AwesomeTiles.Tile tile, string fileName, CancellationToken cancellationToken)
         {
             string url = $"{Fragment_Preferences.COGGeoTiffServer}{tile.Zoom}/{tile.X}/{tile.Y}.tif";
 
@@ -155,7 +167,7 @@ namespace hajk
             {
                 try
                 {
-                    using HttpResponseMessage response = await DownloadClient.GetAsync(url).ConfigureAwait(false);
+                    using HttpResponseMessage response = await DownloadClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
 
                     if (response.StatusCode == HttpStatusCode.OK)
                     {
@@ -173,6 +185,11 @@ namespace hajk
                     }
 
                     Serilog.Log.Information("Failed to download elevation tile x/y: {X}/{Y} on attempt {Attempt}, status {Status}", tile.X, tile.Y, attempt, response.StatusCode);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    //The user cancelled, there is nothing to try again
+                    return DownloadResult.Failed;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
                 {
@@ -220,11 +237,11 @@ namespace hajk
         /// <summary>
         /// Lookup elevation data for a route and return the same route with the elevation fields populated
         /// </summary>
-        public static rteType? LookupElevationData(rteType? route)
+        public static rteType? LookupElevationData(rteType? route, OfflineMapProgress progress)
         {
             if (route != null)
             {
-                LookupElevations(route.rtept);
+                LookupElevations(route.rtept, progress);
             }
 
             return route;
@@ -233,11 +250,11 @@ namespace hajk
         /// <summary>
         /// Lookup elevation data for a track (all of its segments) and return the same track with the elevation fields populated
         /// </summary>
-        public static trkType? LookupElevationData(trkType? track)
+        public static trkType? LookupElevationData(trkType? track, OfflineMapProgress progress)
         {
             if (track != null)
             {
-                LookupElevations(track.trkseg.SelectMany(segment => segment.trkpt));
+                LookupElevations(track.trkseg.SelectMany(segment => segment.trkpt), progress);
             }
 
             return track;
@@ -259,7 +276,7 @@ namespace hajk
 
                 //Do we have the tile?
                 string fileName = GetTileFileName(tile);
-                if (!File.Exists(fileName) && DownloadTileAsync(tile, fileName).GetAwaiter().GetResult() != DownloadResult.Downloaded)
+                if (!File.Exists(fileName) && DownloadTileAsync(tile, fileName, CancellationToken.None).GetAwaiter().GetResult() != DownloadResult.Downloaded)
                 {
                     return LookupFailed;
                 }
@@ -283,7 +300,7 @@ namespace hajk
             }
         }
 
-        private static void LookupElevations(IEnumerable<wptType> pointsToLookup)
+        private static void LookupElevations(IEnumerable<wptType> pointsToLookup, OfflineMapProgress progress)
         {
             List<wptType> points = pointsToLookup.ToList();
             if (points.Count == 0)
@@ -294,15 +311,10 @@ namespace hajk
             int doneCount = 0;
             int lastPercent = -1;
 
-            //Progressbar
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.looking_up_elevation_data));
-                Progressbar.UpdateProgressBar.Progress = 0;
-                Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), 0, points.Count);
-            });
+            //The points are looked up after the tiles are downloaded, in the same step
+            progress.Report(DownloadStep.Elevation, 0, string.Format(Platform.AppContext.GetString(Resource.String.elevation_lookup_progress), 0, points.Count));
 
-            //Only update the progress bar when the percentage changes
+            //Only update the progress when the percentage changes
             void ReportProgress()
             {
                 doneCount++;
@@ -310,8 +322,7 @@ namespace hajk
                 if (percent != lastPercent)
                 {
                     lastPercent = percent;
-                    Progressbar.UpdateProgressBar.Progress = percent;
-                    Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneCount, points.Count);
+                    progress.Report(DownloadStep.Elevation, percent, string.Format(Platform.AppContext.GetString(Resource.String.elevation_lookup_progress), doneCount, points.Count));
                 }
             }
 
@@ -356,11 +367,11 @@ namespace hajk
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "Elevation - Failed to update GPX with elevation data");
+                progress.End(DownloadStep.Elevation, StepOutcome.Failed);
+                return;
             }
-            finally
-            {
-                Progressbar.UpdateProgressBar.Dismiss();
-            }
+
+            progress.End(DownloadStep.Elevation, StepOutcome.Done);
         }
 
         private static void SetElevation(wptType point, GeoTiff geoTiff, string fileName)
