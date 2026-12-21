@@ -43,11 +43,6 @@ namespace hajk
         private const string SatelliteDatabaseSuffix = " Satellite";
         private const string TileFormat = "png";
         private const string SatelliteTileFormat = "jpg";
-        private const string OpenStreetMapAttribution = "(c) OpenStreetMap contributors https://www.openstreetmap.org/copyright";
-
-        //The credits that the providers require for their satellite imagery. Copernicus Sentinel has the year of its data in its credit
-        private const string EoxCloudlessAttribution = "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024 & 2025)";
-        private const string MapboxSatelliteAttribution = "© Mapbox https://www.mapbox.com/about/maps © OpenStreetMap https://www.openstreetmap.org/copyright © Maxar https://www.maxar.com/";
         private const string UserAgentSuffix = " in Mapsui (walkabout)";
         private const string ApplicationIdPragma = "PRAGMA application_id=0x4d504258;";
 
@@ -86,6 +81,7 @@ namespace hajk
             return true;
         }
 
+        /// <summary>The name of the satellite imagery provider selected in the preferences.</summary>
         internal static string GetSatelliteSourceName()
         {
             return Preferences.Get(GetString(Resource.String.Satellite_Browse_Source), Fragment_Preferences.SatelliteBrowseSource);
@@ -302,7 +298,7 @@ namespace hajk
                 TileServerLookup server = OrOpenStreetMap(selected);
 
                 string databasePath = Path.Combine(Fragment_Preferences.MapFolder, server.SourceName + MbTilesFileExtension);
-                var cache = new MbTileCache(databasePath, TileFormat);
+                var cache = new MbTileCache(databasePath, TileFormat, MapAttribution.GetDatabaseAttribution(server.SourceName));
 
                 IPersistentCache<byte[]>? persistentCache = null;
                 if (cache.IsOpen)
@@ -347,6 +343,7 @@ namespace hajk
         {
             EnsureMapFolderExists();
 
+            //The attribution is saved below, as it depends on the tiles that are in the database
             SQLiteConnection? database = OpenOrCreateDatabase(GetSatelliteDatabasePath(sourceName), SatelliteTileFormat, attribution: null);
             if (database == null)
             {
@@ -355,7 +352,7 @@ namespace hajk
 
             try
             {
-                string? attribution = GetSatelliteAttribution(sourceName, MbTileCache.FindOldestTileDate(database));
+                string? attribution = MapAttribution.GetSatelliteDatabaseAttribution(sourceName, MbTileCache.FindOldestTileDate(database));
                 if (attribution != null)
                 {
                     database.InsertOrReplace(new MbTilesMetadata { Name = "attribution", Value = attribution });
@@ -384,27 +381,6 @@ namespace hajk
             return Path.Combine(Fragment_Preferences.MapFolder, sourceName + SatelliteDatabaseSuffix + MbTilesFileExtension);
         }
 
-        /// <param name="oldestTileUtc">When the oldest tile in the database was downloaded. Null if there are no tiles.</param>
-        private static string? GetSatelliteAttribution(string sourceName, DateTime? oldestTileUtc)
-        {
-            if (IsSource(sourceName, EoxCloudlessSourceName))
-            {
-                return EoxCloudlessAttribution;
-            }
-
-            if (IsSource(sourceName, CopernicusSourceName))
-            {
-                return CopernicusTiles.GetAttribution(oldestTileUtc);
-            }
-
-            if (IsSource(sourceName, MapboxSourceName))
-            {
-                return MapboxSatelliteAttribution;
-            }
-
-            return null;
-        }
-
         private static void EnsureMapFolderExists()
         {
             try
@@ -417,8 +393,8 @@ namespace hajk
             }
         }
 
-        /// <param name="attribution">The attribution of the tiles. Null: the database has none.</param>
-        public static SQLiteConnection? OpenOrCreateDatabase(string? filename, string? format, string? attribution = OpenStreetMapAttribution)
+        /// <param name="attribution">The attribution of the tiles. Null: the attribution that is in the database (if any) stays.</param>
+        public static SQLiteConnection? OpenOrCreateDatabase(string? filename, string? format, string? attribution)
         {
             if (string.IsNullOrEmpty(filename))
             {
@@ -496,9 +472,9 @@ namespace hajk
 
             private SQLiteConnection? _connection;
 
-            public MbTileCache(string filename, string format)
+            public MbTileCache(string filename, string format, string? attribution)
             {
-                _connection = OpenOrCreateDatabase(filename, format);
+                _connection = OpenOrCreateDatabase(filename, format, attribution);
 
                 lock (ActiveSync)
                 {

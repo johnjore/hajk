@@ -23,7 +23,7 @@ namespace hajk
             [
                 MapCredit.Link(TileCache.GetString(Resource.String.credit_mapbox), AboutMapsUrl),
                 MapCredit.Link(TileCache.GetString(Resource.String.credit_openstreetmap), MapAttribution.OpenStreetMapCopyrightUrl),
-                new MapCredit(TileCache.GetString(Resource.String.credit_mapbox_improve_map), GetFeedbackUrl),
+                new MapCredit(TileCache.GetString(Resource.String.credit_mapbox_improve_map), GetFeedbackUrl, IsAttribution: false),
             ];
         }
 

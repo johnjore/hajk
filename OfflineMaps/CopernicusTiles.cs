@@ -23,9 +23,6 @@ namespace hajk
         //A tile shows the pixels of the least cloudy images of this period
         private const int CompositeMonths = 12;
 
-        //A token that is about to expire is replaced, so it does not expire while a request is on its way
-        private static readonly TimeSpan TokenExpiryMargin = TimeSpan.FromSeconds(60);
-
         //True color, see https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Process/Examples/S2L2A.html
         private const string EvalScript = """
             //VERSION=3
@@ -36,6 +33,9 @@ namespace hajk
               return [2.5 * sample.B04, 2.5 * sample.B03, 2.5 * sample.B02];
             }
             """;
+
+        //A token that is about to expire is replaced, so it does not expire while a request is on its way
+        private static readonly TimeSpan TokenExpiryMargin = TimeSpan.FromSeconds(60);
 
         private sealed record AccessToken(string ClientId, string ClientSecret, string Value, DateTime ExpiresUtc);
 
@@ -51,19 +51,17 @@ namespace hajk
         internal static bool HasCredentials => ClientId.Length > 0 && ClientSecret.Length > 0;
 
         /// <summary>
-        /// The credit that the Copernicus Sentinel data licence and Sentinel Hub require. The year is the year of the data: that of a tile is
-        /// in the period before the tile was downloaded, so it is every year from the oldest tile on.
+        /// The years of the data of the tiles, for the credit that the Copernicus Sentinel data licence requires. The data of a tile is from the
+        /// period before the tile was downloaded, so the years are those from the oldest tile on. For example "2024, 2025 &amp; 2026".
         /// </summary>
         /// <param name="oldestTileUtc">When the oldest tile was downloaded. Null if there are no tiles.</param>
-        internal static string GetAttribution(DateTime? oldestTileUtc)
+        internal static string GetDataYears(DateTime? oldestTileUtc)
         {
             DateTime now = DateTime.UtcNow;
             int firstYear = (oldestTileUtc ?? now).AddMonths(-CompositeMonths).Year;
 
             string[] years = [.. Enumerable.Range(firstYear, now.Year - firstYear + 1).Select(year => year.ToString(CultureInfo.InvariantCulture))];
-            string yearText = years.Length == 1 ? years[0] : string.Join(", ", years[..^1]) + " & " + years[^1];
-
-            return $"Contains modified Copernicus Sentinel data {yearText} processed by Sentinel Hub";
+            return years.Length == 1 ? years[0] : string.Join(", ", years[..^1]) + " & " + years[^1];
         }
 
         /// <summary>Creates the request for a tile. <paramref name="y"/> must be the OSM (XYZ) row, not the TMS row.</summary>

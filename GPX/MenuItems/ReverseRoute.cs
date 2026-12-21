@@ -66,7 +66,8 @@ namespace hajk.GPX
                 int newId = await RouteDatabase.SaveRouteTrackAsync(record);
 
                 //The tiles get the id of the new route or track
-                await DownloadRasterImageMap.DownloadMapAsync(reversed.GetBounds(), newId);
+                TileCache.ReportSkippedMapTiles();
+                await DownloadRasterImageMap.DownloadOfflineMapAsync(reversed.GetBounds(), newId);
 
                 Fragment_gpx.mAdapter?.UpdateItems(record.GPXType);
             }

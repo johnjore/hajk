@@ -43,8 +43,10 @@ namespace hajk
         /// <param name="Database">The database that the tiles are saved in. It holds the tiles of one provider only.</param>
         /// <param name="CreateRequest">Creates the request for a tile.</param>
         /// <param name="MaxZoom">The highest zoom level that is downloaded.</param>
+        /// <param name="TitleResourceId">The string resource with the title of the progress dialog.</param>
+        /// <param name="FailedResourceId">The string resource with the message about the tiles that failed. It has the number of tiles as {0}.</param>
         /// <param name="IsValidTile">Checks the downloaded data before it is saved. Null: the data is not checked.</param>
-        private sealed record TileDownloadTarget(SQLiteConnection Database, TileRequestFactory CreateRequest, int MaxZoom, Func<byte[], bool>? IsValidTile = null);
+        private sealed record TileDownloadTarget(SQLiteConnection Database, TileRequestFactory CreateRequest, int MaxZoom, int TitleResourceId, int FailedResourceId, Func<byte[], bool>? IsValidTile = null);
 
         /// <summary>Downloads all missing/stale tiles of the map source selected in the preferences for the bounds, and adds the id to the reference of every tile.</summary>
         /// <returns><c>true</c> if the map is complete. <c>false</c> if the tile source can't be used for downloading (the user is told why),
@@ -67,7 +69,8 @@ namespace hajk
                 return false;
             }
 
-            return await DownloadMapTilesAsync(new TileDownloadTarget(database, CreateGetRequestFactory(urlTemplate), Fragment_Preferences.MaxZoom), bounds, id);
+            return await DownloadMapTilesAsync(new TileDownloadTarget(database, CreateGetRequestFactory(urlTemplate), Fragment_Preferences.MaxZoom,
+                Resource.String.DownloadTiles, Resource.String.failed_to_download_map_tiles), bounds, id);
         }
 
         /// <summary>
@@ -122,7 +125,8 @@ namespace hajk
             }
 
             //All satellite imagery providers deliver JPEG images
-            return await DownloadMapTilesAsync(new TileDownloadTarget(database, satellite.CreateRequest, satellite.Server.MaxZoom, IsJpeg), bounds, id);
+            return await DownloadMapTilesAsync(new TileDownloadTarget(database, satellite.CreateRequest, satellite.Server.MaxZoom,
+                Resource.String.DownloadSatelliteTiles, Resource.String.failed_to_download_satellite_tiles, IsJpeg), bounds, id);
         }
 
         /// <summary>
@@ -162,14 +166,14 @@ namespace hajk
             try
             {
                 var progress = new TileProgress(showMissingCount: true);
-                ShowProgress(TileCache.GetString(Resource.String.DownloadTiles), progress.InitialMessage);
+                ShowProgress(TileCache.GetString(target.TitleResourceId), progress.InitialMessage);
                 progressVisible = true;
 
                 //Count required tiles to download. Done off the calling thread, as this is a database lookup per tile
                 var work = await Task.Run(() => PlanZoomLevels(zoom => GPXUtils.GPXUtils.GetTileRange(zoom, bounds), target.MaxZoom, progress, target.Database));
                 if (work.Count == 0)
                 {
-                    Log.Information("No map tiles to download for {Id}", id);
+                    Log.Information("No tiles to download for {Id}", id);
                     return true;
                 }
 
@@ -180,11 +184,11 @@ namespace hajk
                     failedDownloads += await DownloadTilesAsync(range, zoom, target, id, progress);
                 }
 
-                Log.Debug("Done downloading map for {Id}", id);
+                Log.Debug("Done downloading tiles for {Id}", id);
 
                 if (failedDownloads > 0)
                 {
-                    Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_download_map_tiles), failedDownloads));
+                    Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(target.FailedResourceId), failedDownloads));
                     return false;
                 }
 
@@ -476,12 +480,12 @@ namespace hajk
                     || response.StatusCode == HttpStatusCode.TooManyRequests
                     || (int)response.StatusCode >= 500;
 
-                Log.Warning("Tile download failed with status {StatusCode}", (int)response.StatusCode);
+                Log.Warning("Download failed with status {StatusCode}", (int)response.StatusCode);
                 return (retryable ? DownloadOutcome.Retryable : DownloadOutcome.Permanent, null);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                Log.Warning(ex, "Tile download failed");
+                Log.Warning(ex, "Download failed");
                 return (DownloadOutcome.Retryable, null);
             }
             catch (Exception ex)
@@ -536,7 +540,7 @@ namespace hajk
                 }
 
                 //Save tiles here
-                exportDb = OpenOrCreateDatabase(fileName, ExportTileFormat);
+                exportDb = OpenOrCreateDatabase(fileName, ExportTileFormat, MapAttribution.GetDatabaseAttribution(ResolveBrowseTileServer().SourceName));
                 if (exportDb == null)
                 {
                     return;
