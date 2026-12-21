@@ -36,6 +36,9 @@ namespace hajk
             Permanent,
         }
 
+        /// <summary>A satellite imagery provider that is ready for downloading.</summary>
+        private sealed record SatelliteDownload(TileServerLookup Server, TileRequestFactory CreateRequest);
+
         /// <summary>Where the tiles of a download are saved, and how they are downloaded.</summary>
         /// <param name="Database">The database that the tiles are saved in. It holds the tiles of one provider only.</param>
         /// <param name="CreateRequest">Creates the request for a tile.</param>
@@ -68,6 +71,35 @@ namespace hajk
         }
 
         /// <summary>
+        /// Downloads the tiles of an offline map for the bounds: the map tiles and the satellite tiles. The map tiles are skipped if
+        /// OpenStreetMap is the map source, as it does not allow bulk downloads (<see cref="ReportSkippedMapTiles"/> tells the user).
+        /// </summary>
+        /// <returns><c>true</c> if all the tiles that are downloaded are complete.</returns>
+        public static async Task<bool> DownloadOfflineMapAsync(boundsType bounds, int id)
+        {
+            bool mapDownloaded = IsOpenStreetMapSelected() || await DownloadMapAsync(bounds, id);
+            bool satelliteDownloaded = await DownloadSatelliteMapAsync(bounds, id);
+
+            return mapDownloaded && satelliteDownloaded;
+        }
+
+        /// <summary>
+        /// Checks that the map source and the satellite imagery provider selected in the preferences can be used for downloading, before a
+        /// series of downloads. The user is told once why not, instead of for every route. That OpenStreetMap does not allow bulk
+        /// downloads only skips the map tiles, it does not stop the downloads.
+        /// </summary>
+        /// <returns><c>false</c> if nothing should be downloaded.</returns>
+        public static async Task<bool> CanDownloadOfflineMapAsync()
+        {
+            if (!ReportSkippedMapTiles() && await GetBulkDownloadUrlTemplateAsync() == null)
+            {
+                return false;
+            }
+
+            return await PrepareSatelliteDownloadAsync() != null;
+        }
+
+        /// <summary>
         /// Downloads all missing/stale tiles of the satellite imagery provider selected in the preferences for the bounds, and adds the id
         /// to the reference of every tile. The tiles are saved in the database of that provider.
         /// </summary>
@@ -75,37 +107,40 @@ namespace hajk
         /// the database can't be opened, or tiles could not be downloaded.</returns>
         public static async Task<bool> DownloadSatelliteMapAsync(boundsType bounds, int id)
         {
-            TileServerLookup server = ResolveSatelliteTileServer();
-            if (server.Status != TileServerStatus.Available)
-            {
-                await ReportUnavailableTileServerAsync(server);
-                return false;
-            }
-
-            TileRequestFactory? createRequest = await CreateSatelliteRequestFactoryAsync(server);
-            if (createRequest == null)
+            SatelliteDownload? satellite = await PrepareSatelliteDownloadAsync();
+            if (satellite == null)
             {
                 return false;
             }
 
-            using SQLiteConnection? database = OpenSatelliteDatabase(server.SourceName);
+            using SQLiteConnection? database = OpenSatelliteDatabase(satellite.Server.SourceName);
             if (database == null)
             {
-                Log.Error("DownloadRasterImageMap - The satellite database of '{Source}' is not open, the satellite map for {Id} is not downloaded", server.SourceName, id);
+                Log.Error("DownloadRasterImageMap - The satellite database of '{Source}' is not open, the satellite map for {Id} is not downloaded", satellite.Server.SourceName, id);
                 Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.map_tile_db_not_open_download));
                 return false;
             }
 
             //All satellite imagery providers deliver JPEG images
-            return await DownloadMapTilesAsync(new TileDownloadTarget(database, createRequest, server.MaxZoom, IsJpeg), bounds, id);
+            return await DownloadMapTilesAsync(new TileDownloadTarget(database, satellite.CreateRequest, satellite.Server.MaxZoom, IsJpeg), bounds, id);
         }
 
-        /// <summary>Gets how the tiles of a satellite imagery provider are requested. <c>null</c> if the provider can't be signed in to (the user is told).</summary>
-        private static async Task<TileRequestFactory?> CreateSatelliteRequestFactoryAsync(TileServerLookup server)
+        /// <summary>
+        /// Resolves the satellite imagery provider selected in the preferences, and signs in to it if it needs that.
+        /// </summary>
+        /// <returns><c>null</c> if the provider can't be used for downloading (the user is told why).</returns>
+        private static async Task<SatelliteDownload?> PrepareSatelliteDownloadAsync()
         {
+            TileServerLookup server = ResolveSatelliteTileServer();
+            if (server.Status != TileServerStatus.Available)
+            {
+                await ReportUnavailableTileServerAsync(server);
+                return null;
+            }
+
             if (!IsSource(server.SourceName, CopernicusSourceName))
             {
-                return CreateGetRequestFactory(server.UrlTemplate);
+                return new SatelliteDownload(server, CreateGetRequestFactory(server.UrlTemplate));
             }
 
             //Signing in now reports wrong credentials once, instead of for every tile
@@ -115,7 +150,7 @@ namespace hajk
                 return null;
             }
 
-            return (zoom, x, y) => CopernicusTiles.CreateRequestAsync(server.UrlTemplate, zoom, x, y);
+            return new SatelliteDownload(server, (zoom, x, y) => CopernicusTiles.CreateRequestAsync(server.UrlTemplate, zoom, x, y));
         }
 
         /// <summary>Downloads the missing/stale tiles for the bounds into the target, and shows the progress.</summary>

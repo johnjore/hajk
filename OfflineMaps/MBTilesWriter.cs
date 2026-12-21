@@ -16,14 +16,14 @@ namespace hajk
         private const int ImportBatchSize = 500;
 
         /// <summary>
-        /// Removes the id from the references of the tile. The tile is deleted when nothing else references it.
+        /// Removes the id from the references of the tile in the database. The tile is deleted when nothing else references it.
         /// A tile that was never downloaded is not an error.
         /// </summary>
-        public static Task PurgeMapTile(int id, AwesomeTiles.Tile tile)
+        public static Task PurgeMapTile(SQLiteConnection connection, int id, AwesomeTiles.Tile tile)
         {
             try
             {
-                MbTileCache.RemoveReference(tile.Zoom, tile.X, OsmToTms(tile.Zoom, tile.Y), id);
+                MbTileCache.RemoveReference(connection, tile.Zoom, tile.X, OsmToTms(tile.Zoom, tile.Y), id);
             }
             catch (Exception ex)
             {

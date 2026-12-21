@@ -108,7 +108,7 @@ namespace hajk
 
         //Tile / MapSources
         public const string TileBrowseSource = TileCache.OpenStreetMapSourceName;   //Default Tile Server
-        public const string SatelliteBrowseSource = "EOX Cloudless";                //Default satellite imagery provider
+        public const string SatelliteBrowseSource = TileCache.EoxCloudlessSourceName;                //Default satellite imagery provider
 
         public static readonly List<MapSource> SatelliteSources = [
             //EOX has tiles up to zoom level 14, and a new layer every year. Sentinel-2 has a resolution of 10 m, which is what zoom level 14 shows

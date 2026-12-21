@@ -35,6 +35,7 @@ namespace hajk
         internal const string ThunderforestSourceName = "Thunderforest";
         internal const string StadiaMapsSourceName = "Stadia Maps";
         internal const string CopernicusSourceName = "Copernicus Sentinel";
+        internal const string EoxCloudlessSourceName = "EOX Cloudless";
 
         internal const string MbTilesFileExtension = ".mbtiles";
 
@@ -43,6 +44,10 @@ namespace hajk
         private const string TileFormat = "png";
         private const string SatelliteTileFormat = "jpg";
         private const string OpenStreetMapAttribution = "(c) OpenStreetMap contributors https://www.openstreetmap.org/copyright";
+
+        //The credits that the providers require for their satellite imagery. Copernicus Sentinel has the year of its data in its credit
+        private const string EoxCloudlessAttribution = "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024 & 2025)";
+        private const string MapboxSatelliteAttribution = "© Mapbox https://www.mapbox.com/about/maps © OpenStreetMap https://www.openstreetmap.org/copyright © Maxar https://www.maxar.com/";
         private const string UserAgentSuffix = " in Mapsui (walkabout)";
         private const string ApplicationIdPragma = "PRAGMA application_id=0x4d504258;";
 
@@ -57,6 +62,28 @@ namespace hajk
         internal static string GetBrowseSourceName()
         {
             return Preferences.Get(GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
+        }
+
+        internal static bool IsOpenStreetMapSelected()
+        {
+            return IsSource(GetBrowseSourceName(), OpenStreetMapSourceName);
+        }
+
+        /// <summary>
+        /// OpenStreetMap does not allow map tiles to be downloaded in bulk, so an offline map has none of them. The satellite tiles and the
+        /// elevation data are downloaded anyway. Tells the user if OpenStreetMap is the selected map source.
+        /// </summary>
+        /// <returns><c>true</c> if the map tiles are skipped.</returns>
+        internal static bool ReportSkippedMapTiles()
+        {
+            if (!IsOpenStreetMapSelected())
+            {
+                return false;
+            }
+
+            Log.Warning("TileCache - Can't use OpenStreetMap as a bulk download server, its map tiles are not downloaded");
+            Utils.Misc.ShowToast(GetString(Resource.String.cannot_download_openstreetmap));
+            return true;
         }
 
         internal static string GetSatelliteSourceName()
@@ -312,16 +339,70 @@ namespace hajk
         }
 
         /// <summary>
-        /// Opens the offline database of a satellite imagery provider, and creates it if needed. It is a database of its own: tiles of
-        /// different providers, or of a map and the satellite imagery of the same provider, are never mixed in a database.
+        /// Opens the offline database of a satellite imagery provider for downloading, and creates it if needed. It is a database of its own:
+        /// tiles of different providers, or of a map and the satellite imagery of the same provider, are never mixed in a database.
         /// It is not the database that the map shows tiles from. The caller disposes it.
         /// </summary>
         internal static SQLiteConnection? OpenSatelliteDatabase(string sourceName)
         {
             EnsureMapFolderExists();
 
-            string databasePath = Path.Combine(Fragment_Preferences.MapFolder, sourceName + SatelliteDatabaseSuffix + MbTilesFileExtension);
-            return OpenOrCreateDatabase(databasePath, SatelliteTileFormat, attribution: null);
+            SQLiteConnection? database = OpenOrCreateDatabase(GetSatelliteDatabasePath(sourceName), SatelliteTileFormat, attribution: null);
+            if (database == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                string? attribution = GetSatelliteAttribution(sourceName, MbTileCache.FindOldestTileDate(database));
+                if (attribution != null)
+                {
+                    database.InsertOrReplace(new MbTilesMetadata { Name = "attribution", Value = attribution });
+                }
+
+                return database;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "TileCache - OpenSatelliteDatabase() - the attribution of '{Source}' could not be saved", sourceName);
+                database.Dispose();
+                return null;
+            }
+        }
+
+        /// <summary>Opens the offline database of a satellite imagery provider, if there is one. The caller disposes it.</summary>
+        /// <returns><c>null</c> if nothing was ever downloaded from the provider, or the database can't be opened.</returns>
+        internal static SQLiteConnection? OpenExistingSatelliteDatabase(string sourceName)
+        {
+            string databasePath = GetSatelliteDatabasePath(sourceName);
+            return File.Exists(databasePath) ? OpenOrCreateDatabase(databasePath, SatelliteTileFormat, attribution: null) : null;
+        }
+
+        private static string GetSatelliteDatabasePath(string sourceName)
+        {
+            return Path.Combine(Fragment_Preferences.MapFolder, sourceName + SatelliteDatabaseSuffix + MbTilesFileExtension);
+        }
+
+        /// <param name="oldestTileUtc">When the oldest tile in the database was downloaded. Null if there are no tiles.</param>
+        private static string? GetSatelliteAttribution(string sourceName, DateTime? oldestTileUtc)
+        {
+            if (IsSource(sourceName, EoxCloudlessSourceName))
+            {
+                return EoxCloudlessAttribution;
+            }
+
+            if (IsSource(sourceName, CopernicusSourceName))
+            {
+                return CopernicusTiles.GetAttribution(oldestTileUtc);
+            }
+
+            if (IsSource(sourceName, MapboxSourceName))
+            {
+                return MapboxSatelliteAttribution;
+            }
+
+            return null;
         }
 
         private static void EnsureMapFolderExists()
@@ -668,6 +749,16 @@ namespace hajk
                 }
             }
 
+            /// <summary>Gets when the oldest tile in the database was downloaded.</summary>
+            /// <returns><c>null</c> if there are no tiles.</returns>
+            public static DateTime? FindOldestTileDate(SQLiteConnection connection)
+            {
+                lock (connection)
+                {
+                    return connection.Query<MapTile>($"SELECT {TileInfoColumns} FROM tiles ORDER BY createDate LIMIT 1").FirstOrDefault()?.CreateDate;
+                }
+            }
+
             /// <summary>Checks if the database holds the tile, created after <paramref name="freshAfterUtc"/>. Does not load the tile data.</summary>
             public static bool HasFreshTile(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow, DateTime freshAfterUtc)
             {
@@ -751,18 +842,11 @@ namespace hajk
             }
 
             /// <summary>
-            /// Removes the id from the references of a tile in the active database. The tile is deleted when nothing else references it.
+            /// Removes the id from the references of a tile in the database. The tile is deleted when nothing else references it.
             /// </summary>
             /// <returns><c>true</c> if the tile was in the database and referenced the id.</returns>
-            public static bool RemoveReference(int zoomLevel, int tileColumn, int tmsRow, int id)
+            public static bool RemoveReference(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow, int id)
             {
-                SQLiteConnection? connection = SqlConn;
-                if (connection == null)
-                {
-                    Log.Warning("TileCache - The tile cache database is not open, the reference to tile {Zoom}/{Column}/{Row} was not removed", zoomLevel, tileColumn, tmsRow);
-                    return false;
-                }
-
                 lock (connection)
                 {
                     //A tile that is not there is normal: its map may never have been downloaded, or only in part

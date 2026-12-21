@@ -7,7 +7,7 @@ using SharpGPX;
 namespace hajk.Utilities
 {
     /// <summary>
-    /// Downloads the elevation data and the map tiles of all routes, tracks and POIs, so they can be used offline.
+    /// Downloads the elevation data, the map tiles and the satellite tiles of all routes, tracks and POIs, so they can be used offline.
     /// </summary>
     internal static class BulkDownload
     {
@@ -83,8 +83,8 @@ namespace hajk.Utilities
         {
             try
             {
-                //Tells the user, once, why nothing is downloaded when the selected map source can't be used for downloading
-                if (await TileCache.GetBulkDownloadUrlTemplateAsync() == null)
+                //Tells the user, once, why nothing is downloaded when the selected map source or satellite imagery provider can't be used for downloading
+                if (!await DownloadRasterImageMap.CanDownloadOfflineMapAsync())
                 {
                     return;
                 }
@@ -124,7 +124,7 @@ namespace hajk.Utilities
         }
 
         /// <summary>
-        /// Updates the elevation data, map tiles and thumbnail of every route or track.
+        /// Updates the elevation data, map tiles, satellite tiles and thumbnail of every route or track.
         /// </summary>
         private static async Task<(int Succeeded, int Failed)> UpdateRoutesOrTracksAsync(Models.GPXType type)
         {
@@ -153,7 +153,7 @@ namespace hajk.Utilities
         }
 
         /// <summary>
-        /// Downloads the elevation data and map tiles around every POI.
+        /// Downloads the elevation data, map tiles and satellite tiles around every POI.
         /// </summary>
         private static async Task<(int Succeeded, int Failed)> DownloadPoisAsync()
         {
@@ -181,7 +181,7 @@ namespace hajk.Utilities
                 var bounds = gpx.Waypoints.GetBounds();
 
                 //Get all missing tiles
-                if (await DownloadRasterImageMap.DownloadMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId))
+                if (await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId))
                 {
                     succeeded++;
                 }

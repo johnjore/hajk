@@ -3,6 +3,7 @@ using hajk.Fragments;
 using hajk.Models;
 using Serilog;
 using SharpGPX;
+using SQLite;
 
 namespace hajk.GPX
 {
@@ -58,7 +59,8 @@ namespace hajk.GPX
         }
 
         /// <summary>
-        /// Removes the id from the references of the map tiles that cover the route or track, at every zoom level that is downloaded.
+        /// Removes the id from the references of the map tiles and satellite tiles that cover the route or track, at every zoom level that is
+        /// downloaded. The tiles are in the active map database and in the database of the selected satellite imagery provider.
         /// </summary>
         private static async Task RemoveTileReferencesAsync(int id, string gpxXml)
         {
@@ -83,6 +85,15 @@ namespace hajk.GPX
                         ranges.Add(range);
                     }
 
+                    SQLiteConnection? mapDatabase = TileCache.MbTileCache.SqlConn;
+                    if (mapDatabase == null)
+                    {
+                        Log.Warning("Menus - The tile cache database is not open, the references to the map tiles of route or track {Id} are not removed", id);
+                    }
+
+                    //A provider without a database has nothing to release
+                    using SQLiteConnection? satelliteDatabase = TileCache.OpenExistingSatelliteDatabase(TileCache.GetSatelliteSourceName());
+
                     int totalTiles = ranges.Sum(range => range.Count);
                     int doneTiles = 0;
                     int lastPercent = -1;
@@ -91,7 +102,16 @@ namespace hajk.GPX
                     {
                         foreach (AwesomeTiles.Tile tile in range)
                         {
-                            await MBTilesWriter.PurgeMapTile(id, tile);
+                            if (mapDatabase != null)
+                            {
+                                await MBTilesWriter.PurgeMapTile(mapDatabase, id, tile);
+                            }
+
+                            if (satelliteDatabase != null)
+                            {
+                                await MBTilesWriter.PurgeMapTile(satelliteDatabase, id, tile);
+                            }
+
                             doneTiles++;
 
                             //Only update the progress bar when the percentage changes

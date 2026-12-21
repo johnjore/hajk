@@ -327,7 +327,7 @@
 <string name="nothing_to_download">Nothing to download</string>
 <string name="restore_finished_error_title">Restore finished with errors</string>
 <string name="restore_completed_title">Restore completed</string>
-<string name="cannot_download_openstreetmap">OpenStreetMap does not allow map tiles to be downloaded in bulk.</string>
+<string name="cannot_download_openstreetmap">OpenStreetMap does not allow map tiles to be downloaded in bulk. Only the satellite tiles and the elevation data are downloaded.</string>
 <string name="map_tile_db_not_open_download">The map tile database is not open, map tiles can\'t be downloaded</string>
 <string name="copernicus_sign_in_failed">Unable to sign in to Copernicus Data Space. Check the client ID and the client secret</string>
 <string name="map_tile_db_not_open_export">The map tile database is not open, map tiles can\'t be exported</string>

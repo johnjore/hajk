@@ -429,8 +429,8 @@ namespace hajk
         }
 
         /// <summary>
-        /// Asks if the maps should be downloaded for offline usage. If they should, but the selected map source can't be used for
-        /// downloading, the user is told why (once, not for every imported item) and the answer is no.
+        /// Asks if the maps should be downloaded for offline usage. If they should, but the selected map source or satellite imagery
+        /// provider can't be used for downloading, the user is told why (once, not for every imported item) and the answer is no.
         /// </summary>
         private static async Task<bool> AskDownloadOfflineMapAsync()
         {
@@ -439,7 +439,7 @@ namespace hajk
                 return false;
             }
 
-            return await TileCache.GetBulkDownloadUrlTemplateAsync() != null;
+            return await DownloadRasterImageMap.CanDownloadOfflineMapAsync();
         }
 
         private static async Task<bool> AskAsync(string title, string message)
@@ -551,7 +551,7 @@ namespace hajk
                         minlon = poi.Lon,
                         maxlon = poi.Lon,
                     };
-                    await DownloadRasterImageMap.DownloadMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId);
+                    await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId);
                 }
 
                 return true;
@@ -702,12 +702,11 @@ namespace hajk
         #region Updating
 
         /// <summary>
-        /// Downloads the elevation data and map tiles for a route or track, and updates its ascent, descent, travel time,
+        /// Downloads the elevation data, map tiles and satellite tiles for a route or track, and updates its ascent, descent, travel time,
         /// difficulty and thumbnail. The elevation of a track is only looked up if the track does not have it already.
         /// </summary>
-        /// <param name="downloadSatellite">Also download the tiles of the satellite imagery provider selected in the preferences.</param>
         /// <returns><c>true</c> if the route or track was updated.</returns>
-        public static async Task<bool> UpdateRouteTrackAsync(int id, bool downloadSatellite = false)
+        public static async Task<bool> UpdateRouteTrackAsync(int id)
         {
             GPXDataRouteTrack? record = null;
 
@@ -743,8 +742,7 @@ namespace hajk
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
-                bool mapDownloaded = await DownloadRasterImageMap.DownloadMapAsync(tileBounds, id);
-                bool satelliteDownloaded = !downloadSatellite || await DownloadRasterImageMap.DownloadSatelliteMapAsync(tileBounds, id);
+                bool tilesDownloaded = await DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id);
 
                 //Update with elevation data
                 GPXDataRouteTrack current = record;
@@ -786,7 +784,7 @@ namespace hajk
                     await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                ShowToast(mapDownloaded && satelliteDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
+                ShowToast(tilesDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
                 return true;
             }
             catch (Exception ex)

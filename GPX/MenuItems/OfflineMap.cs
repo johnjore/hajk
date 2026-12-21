@@ -13,16 +13,11 @@ namespace hajk.GPX
             int id = vh.Id;
             Log.Information("Menus - Download and save the offline map of '{Name}' / '{Id}'", vh.Name?.Text, id);
 
-            //OpenStreetMap does not allow bulk downloads
-            if (TileCache.IsSource(TileCache.GetBrowseSourceName(), TileCache.OpenStreetMapSourceName))
-            {
-                Log.Warning("Menus - Can't use OSM as a bulkdownload server");
-                ShowToast(Platform.AppContext.GetString(Resource.String.cannot_download_openstreetmap));
-                return;
-            }
+            //OpenStreetMap does not allow bulk downloads: its map tiles are skipped, the satellite tiles and elevation data are downloaded
+            TileCache.ReportSkippedMapTiles();
 
             //It tells the user what went wrong, if anything did
-            if (await GpxImporter.UpdateRouteTrackAsync(id, downloadSatellite: true))
+            if (await GpxImporter.UpdateRouteTrackAsync(id))
             {
                 Fragment_gpx.mAdapter?.UpdateItems(Fragment_gpx.GPXDisplay);
             }

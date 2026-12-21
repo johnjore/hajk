@@ -50,6 +50,22 @@ namespace hajk
         /// <summary>Whether the client ID and the client secret are set in the preferences.</summary>
         internal static bool HasCredentials => ClientId.Length > 0 && ClientSecret.Length > 0;
 
+        /// <summary>
+        /// The credit that the Copernicus Sentinel data licence and Sentinel Hub require. The year is the year of the data: that of a tile is
+        /// in the period before the tile was downloaded, so it is every year from the oldest tile on.
+        /// </summary>
+        /// <param name="oldestTileUtc">When the oldest tile was downloaded. Null if there are no tiles.</param>
+        internal static string GetAttribution(DateTime? oldestTileUtc)
+        {
+            DateTime now = DateTime.UtcNow;
+            int firstYear = (oldestTileUtc ?? now).AddMonths(-CompositeMonths).Year;
+
+            string[] years = [.. Enumerable.Range(firstYear, now.Year - firstYear + 1).Select(year => year.ToString(CultureInfo.InvariantCulture))];
+            string yearText = years.Length == 1 ? years[0] : string.Join(", ", years[..^1]) + " & " + years[^1];
+
+            return $"Contains modified Copernicus Sentinel data {yearText} processed by Sentinel Hub";
+        }
+
         /// <summary>Creates the request for a tile. <paramref name="y"/> must be the OSM (XYZ) row, not the TMS row.</summary>
         /// <param name="processUrl">The URL of the Process API.</param>
         internal static async Task<HttpRequestMessage> CreateRequestAsync(string processUrl, int zoom, int x, int y)
