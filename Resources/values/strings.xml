@@ -235,8 +235,6 @@
 <string name="failed_to_import_pois">Failed to import {0} of {1} POIs</string>
 <string name="imported_item">Imported \'{0}\'</string>
 <string name="failed_to_import_item">Failed to import \'{0}\'</string>
-<string name="finished_downloads_for_item">Finished downloads for \'{0}\'</string>
-<string name="finished_item_incomplete_tiles">Finished \'{0}\', but not all map tiles were downloaded</string>
 <string name="unable_to_update_route_track_not_found">Unable to update, the route or track was not found</string>
 <string name="unable_to_update_item">Unable to update \'{0}\'</string>
 <string name="failed_to_update_item">Failed to update \'{0}\'</string>

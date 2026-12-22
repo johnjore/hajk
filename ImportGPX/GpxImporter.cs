@@ -770,7 +770,8 @@ namespace hajk
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
-                bool tilesDownloaded = !progress.IsCancelled && await DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress);
+                //A step that did not work says so in the progress view
+                await DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress);
                 if (progress.IsCancelled)
                 {
                     Log.Information("GpxImporter - Updating route or track {Id} is cancelled", id);
@@ -819,7 +820,6 @@ namespace hajk
 
                 progress.End(DownloadStep.Thumbnail, thumbnail != null ? StepOutcome.Done : StepOutcome.Failed);
 
-                ShowToast(tilesDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
                 return true;
             }
             catch (Exception ex)

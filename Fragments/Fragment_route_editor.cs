@@ -578,7 +578,7 @@ namespace hajk.Fragments
                 {
                     progress.StartItem(_routeTrack.Name);
                     elevationDownloaded = await Elevation.DownloadElevationData(gpx, progress);
-                    tilesDownloaded = !progress.IsCancelled && await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, _routeTrack.Id, progress);
+                    tilesDownloaded = await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, _routeTrack.Id, progress);
 
                     if (progress.IsCancelled)
                     {

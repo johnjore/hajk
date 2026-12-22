@@ -84,6 +84,11 @@ namespace hajk
         /// <returns><c>true</c> if all the tiles that are downloaded are complete. <c>false</c> if the user cancelled.</returns>
         public static async Task<bool> DownloadOfflineMapAsync(boundsType bounds, int id, OfflineMapProgress progress)
         {
+            if (progress.IsCancelled)
+            {
+                return false;
+            }
+
             bool mapDownloaded = true;
             if (IsOpenStreetMapSelected())
             {
