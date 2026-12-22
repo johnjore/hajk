@@ -8,6 +8,7 @@ using GPXUtils;
 using hajk.Data;
 using hajk.Fragments;
 using hajk.Models;
+using hajk.Progressbar;
 using Serilog;
 using SharpGPX;
 using SharpGPX.Extensions.Garmin;
@@ -468,29 +469,16 @@ namespace hajk
         #region Importing
 
         /// <summary>
-        /// Imports every route, track and POI in the GPX.
+        /// Imports every route, track and POI in the GPX. If the offline maps are downloaded, one view shows the progress until all items are imported.
         /// </summary>
         private static async Task ImportAsync(GpxClass gpx, bool downloadOfflineMap)
         {
             try
             {
-                foreach (rteType route in gpx.Routes)
+                int failedPois;
+                using (OfflineMapProgress? progress = downloadOfflineMap ? await OfflineMapProgress.ShowAsync(OfflineMapProgress.AllSteps) : null)
                 {
-                    await ImportItemAsync(route.name, () => AddRouteAsync(route, downloadOfflineMap));
-                }
-
-                foreach (trkType track in gpx.Tracks)
-                {
-                    await ImportItemAsync(track.name, () => AddTrackAsync(track, downloadOfflineMap));
-                }
-
-                int failedPois = 0;
-                foreach (wptType waypoint in gpx.Waypoints)
-                {
-                    if (!await AddWayPointAsync(waypoint, downloadOfflineMap))
-                    {
-                        failedPois++;
-                    }
+                    failedPois = await ImportItemsAsync(gpx, progress);
                 }
 
                 if (failedPois > 0)
@@ -513,6 +501,42 @@ namespace hajk
             }
         }
 
+        /// <param name="progress">Shows the progress of the offline map downloads. Null: no offline maps are downloaded. When the
+        /// user cancels, the items that are left are imported without offline maps.</param>
+        /// <returns>The number of POIs that failed to import.</returns>
+        private static async Task<int> ImportItemsAsync(GpxClass gpx, OfflineMapProgress? progress)
+        {
+            int total = gpx.Routes.Count + gpx.Tracks.Count + gpx.Waypoints.Count;
+            int position = 0;
+
+            foreach (rteType route in gpx.Routes)
+            {
+                position++;
+                progress?.SetPosition(Resource.String.offline_map_route_position, position, total);
+                await ImportItemAsync(route.name, () => AddRouteAsync(route, progress));
+            }
+
+            foreach (trkType track in gpx.Tracks)
+            {
+                position++;
+                progress?.SetPosition(Resource.String.offline_map_route_position, position, total);
+                await ImportItemAsync(track.name, () => AddTrackAsync(track, progress));
+            }
+
+            int failedPois = 0;
+            foreach (wptType waypoint in gpx.Waypoints)
+            {
+                position++;
+                progress?.SetPosition(Resource.String.offline_map_poi_position, position, total);
+                if (!await AddWayPointAsync(waypoint, progress))
+                {
+                    failedPois++;
+                }
+            }
+
+            return failedPois;
+        }
+
         private static async Task ImportItemAsync(string? name, Func<Task<bool>> import)
         {
             Log.Information("GpxImporter - Importing '{Name}'", name);
@@ -528,7 +552,7 @@ namespace hajk
             }
         }
 
-        private static async Task<bool> AddWayPointAsync(wptType waypoint, bool downloadOfflineMap)
+        private static async Task<bool> AddWayPointAsync(wptType waypoint, OfflineMapProgress? progress)
         {
             try
             {
@@ -542,8 +566,10 @@ namespace hajk
                 };
                 await POIDatabase.SavePOIAsync(poi);
 
-                if (downloadOfflineMap)
+                if (progress != null && !progress.IsCancelled)
                 {
+                    progress.StartItem(poi.Name);
+
                     var bounds = new boundsType()
                     {
                         minlat = poi.Lat,
@@ -551,7 +577,7 @@ namespace hajk
                         minlon = poi.Lon,
                         maxlon = poi.Lon,
                     };
-                    await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId);
+                    await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId, progress);
                 }
 
                 return true;
@@ -563,7 +589,7 @@ namespace hajk
             }
         }
 
-        private static async Task<bool> AddRouteAsync(rteType route, bool downloadOfflineMap)
+        private static async Task<bool> AddRouteAsync(rteType route, OfflineMapProgress? progress)
         {
             try
             {
@@ -584,7 +610,7 @@ namespace hajk
                 GpxClass gpx = CreateGpx(route.name, route.desc);
                 gpx.Routes.Add(route);
 
-                return await SaveNewAsync(GPXType.Route, route.name, route.desc, gpx, parsed, downloadOfflineMap);
+                return await SaveNewAsync(GPXType.Route, route.name, route.desc, gpx, parsed, progress);
             }
             catch (Exception ex)
             {
@@ -593,7 +619,7 @@ namespace hajk
             }
         }
 
-        private static async Task<bool> AddTrackAsync(trkType track, bool downloadOfflineMap)
+        private static async Task<bool> AddTrackAsync(trkType track, OfflineMapProgress? progress)
         {
             try
             {
@@ -644,7 +670,7 @@ namespace hajk
                 GpxClass gpx = CreateGpx(track.name, track.desc);
                 gpx.Tracks.Add(track);
 
-                return await SaveNewAsync(GPXType.Track, track.name, track.desc, gpx, parsedTrack, downloadOfflineMap);
+                return await SaveNewAsync(GPXType.Track, track.name, track.desc, gpx, parsedTrack, progress);
             }
             catch (Exception ex)
             {
@@ -656,7 +682,7 @@ namespace hajk
         /// <summary>
         /// Saves a new route or track. Ascent/descent, map and thumbnail are added by <see cref="UpdateRouteTrackAsync"/>.
         /// </summary>
-        private static async Task<bool> SaveNewAsync(GPXType type, string? name, string? description, GpxClass gpx, ParsedRoute parsed, bool downloadOfflineMap)
+        private static async Task<bool> SaveNewAsync(GPXType type, string? name, string? description, GpxClass gpx, ParsedRoute parsed, OfflineMapProgress? progress)
         {
             string gpxXml = gpx.ToXml();
 
@@ -675,9 +701,9 @@ namespace hajk
             record.Id = await RouteDatabase.SaveRouteTrackAsync(record);
 
             //The route or track is saved, so a failed download does not fail the import. The user is told about it there
-            if (downloadOfflineMap)
+            if (progress != null && !progress.IsCancelled)
             {
-                await UpdateRouteTrackAsync(record.Id);
+                await UpdateRouteTrackAsync(record.Id, progress);
             }
 
             RefreshList(type);
@@ -705,8 +731,9 @@ namespace hajk
         /// Downloads the elevation data, map tiles and satellite tiles for a route or track, and updates its ascent, descent, travel time,
         /// difficulty and thumbnail. The elevation of a track is only looked up if the track does not have it already.
         /// </summary>
-        /// <returns><c>true</c> if the route or track was updated.</returns>
-        public static async Task<bool> UpdateRouteTrackAsync(int id)
+        /// <param name="progress">Shows the progress. Nothing more is done when the user cancels.</param>
+        /// <returns><c>true</c> if the route or track was updated. <c>false</c> if it was not, or the user cancelled.</returns>
+        internal static async Task<bool> UpdateRouteTrackAsync(int id, OfflineMapProgress progress)
         {
             GPXDataRouteTrack? record = null;
 
@@ -720,6 +747,7 @@ namespace hajk
                     return false;
                 }
 
+                progress.StartItem(record.Name);
                 GpxClass gpx = GpxClass.FromXml(record.GPX);
 
                 boundsType? routeBounds = gpx.GetBounds();
@@ -737,16 +765,22 @@ namespace hajk
                 //contains recorded elevations. Download DEM coverage independently from
                 //the optional lookup used to fill missing GPX point elevations.
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
-                if (!await Elevation.DownloadElevationData(gpx, tileBounds))
+                if (!await Elevation.DownloadElevationData(gpx, progress, tileBounds) && !progress.IsCancelled)
                 {
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
-                bool tilesDownloaded = await DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id);
+                //A step that did not work says so in the progress view
+                await DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress);
+                if (progress.IsCancelled)
+                {
+                    Log.Information("GpxImporter - Updating route or track {Id} is cancelled", id);
+                    return false;
+                }
 
                 //Update with elevation data
                 GPXDataRouteTrack current = record;
-                if (!await Task.Run(() => UpdateElevation(current, gpx, lookupElevation)))
+                if (!await Task.Run(() => UpdateElevation(current, gpx, lookupElevation, progress)))
                 {
                     ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.unable_to_update_item), record.Name));
                     return false;
@@ -776,7 +810,7 @@ namespace hajk
                 //Save now, creating the thumbnail is the part most likely to fail
                 await RouteDatabase.SaveRouteTrackAsync(record);
 
-                ShowToast(Platform.AppContext.GetString(Resource.String.creating_new_overview_image));
+                progress.Start(DownloadStep.Thumbnail);
                 string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, gpx, record.LineColor);
                 if (thumbnail != null)
                 {
@@ -784,7 +818,8 @@ namespace hajk
                     await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                ShowToast(tilesDownloaded ? string.Format(Platform.AppContext.GetString(Resource.String.finished_downloads_for_item), record.Name) : string.Format(Platform.AppContext.GetString(Resource.String.finished_item_incomplete_tiles), record.Name));
+                progress.End(DownloadStep.Thumbnail, thumbnail != null ? StepOutcome.Done : StepOutcome.Failed);
+
                 return true;
             }
             catch (Exception ex)
@@ -847,14 +882,14 @@ namespace hajk
         /// <summary>
         /// Looks up the elevation data (if needed), and calculates the ascent and descent from the result.
         /// </summary>
-        private static bool UpdateElevation(GPXDataRouteTrack record, GpxClass gpx, bool lookupElevation)
+        private static bool UpdateElevation(GPXDataRouteTrack record, GpxClass gpx, bool lookupElevation, OfflineMapProgress progress)
         {
             switch (record.GPXType)
             {
                 case GPXType.Route:
                     {
                         rteType? route = gpx.Routes.FirstOrDefault();
-                        rteType? updated = lookupElevation ? Elevation.LookupElevationData(route) : route;
+                        rteType? updated = lookupElevation ? Elevation.LookupElevationData(route, progress) : route;
                         if (updated == null)
                         {
                             Log.Error("GpxImporter - Route {Id} has no route to update", record.Id);
@@ -870,7 +905,7 @@ namespace hajk
                 case GPXType.Track:
                     {
                         trkType? track = gpx.Tracks.FirstOrDefault();
-                        trkType? updated = lookupElevation ? Elevation.LookupElevationData(track) : track;
+                        trkType? updated = lookupElevation ? Elevation.LookupElevationData(track, progress) : track;
                         if (updated == null)
                         {
                             Log.Error("GpxImporter - Track {Id} has no track to update", record.Id);

@@ -1,6 +1,7 @@
 ﻿using Android.Views;
 using hajk.Data;
 using hajk.Models;
+using hajk.Progressbar;
 using Serilog;
 using SharpGPX;
 
@@ -46,7 +47,16 @@ namespace hajk.GPX
             }
 
             //Make sure all tiles are in the tile cache, then copy them
-            await DownloadRasterImageMap.DownloadMapAsync(gpx.GetBounds(), id);
+            using (OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(DownloadStep.Navigation))
+            {
+                await DownloadRasterImageMap.DownloadMapAsync(gpx.GetBounds(), id, progress);
+
+                if (progress.IsCancelled)
+                {
+                    return;
+                }
+            }
+
             await DownloadRasterImageMap.ExportMapTilesAsync(gpx, fileToShare);
 
             if (!Share.ShareFile(Android.App.Application.Context, fileToShare, MapMimeType))

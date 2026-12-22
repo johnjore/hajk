@@ -5,6 +5,7 @@ using Android.Widget;
 using hajk.Data;
 using hajk.GPX;
 using hajk.Models;
+using hajk.Progressbar;
 using Mapsui;
 using Mapsui.Extensions;
 using Mapsui.Layers;
@@ -570,8 +571,20 @@ namespace hajk.Fragments
                 }
 
                 TileCache.ReportSkippedMapTiles();
-                bool tilesDownloaded = await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, _routeTrack.Id);
-                bool elevationDownloaded = await Elevation.DownloadElevationData(gpx);
+
+                bool elevationDownloaded;
+                bool tilesDownloaded;
+                using (OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(DownloadStep.Elevation, DownloadStep.Navigation, DownloadStep.Satellite))
+                {
+                    progress.StartItem(_routeTrack.Name);
+                    elevationDownloaded = await Elevation.DownloadElevationData(gpx, progress);
+                    tilesDownloaded = await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, _routeTrack.Id, progress);
+
+                    if (progress.IsCancelled)
+                    {
+                        return;
+                    }
+                }
 
                 if (!viewDestroyed.IsCancellationRequested)
                 {

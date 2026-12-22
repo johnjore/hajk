@@ -1,4 +1,5 @@
 ﻿using hajk.Fragments;
+using hajk.Progressbar;
 using Serilog;
 
 namespace hajk.GPX
@@ -16,8 +17,10 @@ namespace hajk.GPX
             //OpenStreetMap does not allow bulk downloads: its map tiles are skipped, the satellite tiles and elevation data are downloaded
             TileCache.ReportSkippedMapTiles();
 
+            using OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(OfflineMapProgress.AllSteps);
+
             //It tells the user what went wrong, if anything did
-            if (await GpxImporter.UpdateRouteTrackAsync(id))
+            if (await GpxImporter.UpdateRouteTrackAsync(id, progress))
             {
                 Fragment_gpx.mAdapter?.UpdateItems(Fragment_gpx.GPXDisplay);
             }

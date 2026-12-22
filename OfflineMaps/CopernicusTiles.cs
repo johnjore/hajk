@@ -120,7 +120,7 @@ namespace hajk
                     ["client_id"] = clientId,
                     ["client_secret"] = clientSecret,
                 }),
-            })).ConfigureAwait(false);
+            }), CancellationToken.None).ConfigureAwait(false);
 
             if (response == null)
             {

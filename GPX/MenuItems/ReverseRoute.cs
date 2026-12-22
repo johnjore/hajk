@@ -1,6 +1,7 @@
 ﻿using hajk.Data;
 using hajk.Fragments;
 using hajk.Models;
+using hajk.Progressbar;
 using Serilog;
 using SharpGPX;
 using SharpGPX.GPX1_1;
@@ -67,7 +68,11 @@ namespace hajk.GPX
 
                 //The tiles get the id of the new route or track
                 TileCache.ReportSkippedMapTiles();
-                await DownloadRasterImageMap.DownloadOfflineMapAsync(reversed.GetBounds(), newId);
+                using (OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(DownloadStep.Navigation, DownloadStep.Satellite))
+                {
+                    progress.StartItem(record.Name);
+                    await DownloadRasterImageMap.DownloadOfflineMapAsync(reversed.GetBounds(), newId, progress);
+                }
 
                 Fragment_gpx.mAdapter?.UpdateItems(record.GPXType);
             }
