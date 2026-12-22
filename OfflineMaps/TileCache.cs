@@ -401,7 +401,7 @@ namespace hajk
             return source?.MaxZoom ?? Fragment_Preferences.MaxZoom;
         }
 
-        private static string GetSatelliteDatabasePath(string sourceName)
+        internal static string GetSatelliteDatabasePath(string sourceName)
         {
             return Path.Combine(Fragment_Preferences.MapFolder, sourceName + SatelliteDatabaseSuffix + MbTilesFileExtension);
         }

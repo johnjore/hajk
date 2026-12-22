@@ -102,6 +102,17 @@ namespace hajk
             return ToDatabaseAttribution(GetSatelliteCredits(sourceName, oldestTileUtc));
         }
 
+        /// <summary>
+        /// The credits of the satellite imagery of the provider selected in the preferences, in one line of text. For the 3D view, that has
+        /// no links. Empty if the provider has none.
+        /// </summary>
+        internal static string GetSatelliteCreditLine()
+        {
+            return string.Join(CreditSeparator, GetSatelliteCredits(TileCache.GetSatelliteSourceName())
+                .Where(credit => credit.IsAttribution)
+                .Select(credit => credit.Text));
+        }
+
         /// <summary>Removes the credits and the logo of Mapbox from the map.</summary>
         internal static void Hide()
         {

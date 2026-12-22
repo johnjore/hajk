@@ -489,6 +489,9 @@
     <string name="gpx3d_preflight_title">3D pre-flight check</string>
     <string name="gpx3d_map_tiles_unchecked">Map tiles (zoom 15): cache unavailable; coverage could not be checked</string>
     <string name="gpx3d_map_tiles_missing">Map tiles (zoom 15): {0} missing</string>
+    <string name="gpx3d_satellite_tiles_unchecked">Satellite tiles (zoom {0}): cache unavailable; coverage could not be checked</string>
+    <string name="gpx3d_satellite_tiles_missing">Satellite tiles (zoom {0}): {1} missing</string>
+    <string name="gpx3d_no_satellite_tiles">There are no satellite tiles for this route. Download them with Save offline map.</string>
     <string name="gpx3d_elevation_problems">Elevation tiles: {0} missing, {1} unreadable\nTerrain samples unavailable: {2}\n\nContinue with incomplete map or elevation coverage?</string>
     <string name="gpx3d_continue">Continue</string>
     <string name="gpx3d_preflight_failed">Unable to validate the offline map and elevation tiles</string>
