@@ -108,6 +108,7 @@ namespace hajk.Fragments
             }
 
             _routeLoading = false;
+            LocationForegroundService.LocationUpdated += OnLocationUpdated;
             _imagery = MapImageryPreference.Get3D();
             _viewLifetime = new CancellationTokenSource();
             _ = RunPreflightAsync(view, _viewLifetime.Token);
@@ -675,8 +676,11 @@ namespace hajk.Fragments
                     CorridorMapTileSet? corridorMapTiles = prepared.CorridorMapTiles;
                     Serilog.Log.Information("Fragment_gpx_3d PERF - Reused pre-flight map corridor tile set");
                     MapAttribution.ApplyTo3D(view, _imagery);
+                    Android.Locations.Location? gpsLocation = LocationForegroundService.GetLocation();
                     var data = new
                     {
+                        gpsIcon = LoadIconDataUri(POISymbols.GetIcon(GpsMarkerSymbol)),
+                        gpsPosition = gpsLocation == null ? null : CreateGpsPosition(gpsLocation),
                         gridWidth = xCoordinates.Length,
                         gridHeight = zCoordinates.Length,
                         xCoordinates = xCoordinates.Select(x => x - (minX + maxX) / 2).ToArray(),
@@ -754,6 +758,36 @@ namespace hajk.Fragments
                 Serilog.Log.Error(ex, "Fragment_gpx_3d - Failed to create 3D view");
                 ShowError(view, Resource.String.gpx3d_view_failed);
             }
+        }
+
+        /// <summary>A location as the viewer wants it. The viewer puts it in the scene, as it knows what the scene is centred on.</summary>
+        private static object CreateGpsPosition(Android.Locations.Location location)
+        {
+            return new
+            {
+                latitude = location.Latitude,
+                longitude = location.Longitude,
+                altitude = location.HasAltitude ? location.Altitude : (double?)null,
+            };
+        }
+
+        /// <summary>Moves the GPS marker in the viewer. The viewer may not be ready yet, the next location will do then.</summary>
+        private void OnLocationUpdated(Android.Locations.Location location)
+        {
+            Android.Webkit.WebView? webView = _webView;
+            if (webView == null || !IsAdded)
+            {
+                return;
+            }
+
+            string script = "if(window.updateGpsPosition)window.updateGpsPosition(" + JsonSerializer.Serialize(CreateGpsPosition(location)) + ");";
+            webView.Post(() =>
+            {
+                if (IsAdded && _webView == webView)
+                {
+                    webView.EvaluateJavascript(script, null);
+                }
+            });
         }
 
         /// <summary>An embedded PNG icon as a data URI, or null if there is no such resource.</summary>
@@ -1393,6 +1427,9 @@ namespace hajk.Fragments
         private const string DetailHighReadyMessage = "HAJK_3D_DETAIL_HIGH_READY";
         private const string ImageryMessagePrefix = "HAJK_3D_IMAGERY:";
 
+        //The POI symbol whose icon marks the GPS position
+        private const string GpsMarkerSymbol = "Dog";
+
         /// <summary>
         /// The zoom levels that the detail map of the imagery is shown at. The tiles of the first are shown as soon as they are there. The
         /// tiles of the second, if there is one, replace them when they are there. Satellite imagery goes no higher than the zoom level that
@@ -2025,6 +2062,7 @@ namespace hajk.Fragments
 
         public override void OnDestroyView()
         {
+            LocationForegroundService.LocationUpdated -= OnLocationUpdated;
             _viewLifetime?.Cancel();
             _viewLifetime?.Dispose();
             _viewLifetime = null;
@@ -2071,10 +2109,12 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 #colour-mode button,#terrain-exaggeration button,#imagery button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
 #colour-mode button.active,#terrain-exaggeration button.active,#imagery button.active{background:#263238;color:#fff}
 #colour-mode button:focus-visible,#terrain-exaggeration button:focus-visible,#imagery button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
+#gps-marker{position:absolute;display:none;width:36px;height:36px;object-fit:contain;pointer-events:none;z-index:3;transform:translate(-50%,-100%);filter:drop-shadow(0 1px 2px #263238)}
 </style>
 </head>
 <body>
 <canvas id="scene"></canvas>
+<img id="gps-marker" alt="GPS position">
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
 <div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
@@ -2103,6 +2143,7 @@ function initializeViewer(){
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
  let routeColorMode='gradient';
  let terrainExaggeration=3;
+ const verticalScale=1.5;
  const exaggerationButtons=document.querySelectorAll('#terrain-exaggeration button');
  exaggerationButtons.forEach(button=>button.addEventListener('click',()=>{
   terrainExaggeration=Number(button.dataset.exaggeration);
@@ -2276,7 +2317,7 @@ function initializeViewer(){
   gl.uniform2f(u.uPan,2*panX/w,-2*panY/h);
   gl.uniform1f(u.uYaw,yaw);gl.uniform1f(u.uPitch,pitch);
   gl.uniform1f(u.uScale,viewScale);gl.uniform1f(u.uZoom,zoom);
-  gl.uniform1f(u.uBaseHeight,baseHeight);gl.uniform1f(u.uVerticalScale,1.5);
+  gl.uniform1f(u.uBaseHeight,baseHeight);gl.uniform1f(u.uVerticalScale,verticalScale);
   gl.uniform1f(u.uTerrainExaggeration,terrainExaggeration);
   gl.uniform1f(u.uDepthRange,depthRange*terrainExaggeration);
  }
@@ -2857,6 +2898,42 @@ function initializeViewer(){
    gl.disable(gl.BLEND);
   }
   gl.depthMask(true);
+  updateGpsMarker();
+ }
+ // The GPS position is the dog icon, an element over the scene so that it is also there when the position is outside the terrain. It is
+ // placed with the same projection as projectPoint(). On the terrain it is 5 m above it, as the icon would be hidden in it otherwise.
+ // Off the terrain the altitude of the GPS is used, and the marker is not shown if there is none.
+ const gpsMarker=document.getElementById('gps-marker');
+ const gpsMarkerHeightAboveTerrain=5;
+ let gpsPosition=data.gpsPosition||null;
+ if(data.gpsIcon)gpsMarker.src=data.gpsIcon;
+ window.updateGpsPosition=function(position){
+  gpsPosition=position;
+  scheduleDraw();
+ };
+ function updateGpsMarker(){
+  if(!gpsPosition||!data.gpsIcon){
+   gpsMarker.style.display='none';
+   return;
+  }
+  const x=gpsPosition.longitude/360*worldSize-data.originX;
+  const z=Math.log(Math.tan(Math.PI/4+gpsPosition.latitude*Math.PI/360))*worldSize/(2*Math.PI)-data.originY;
+  const terrainPoint=sampleTerrainVertex(x,z);
+  const elevation=terrainPoint?terrainPoint[0]+gpsMarkerHeightAboveTerrain:gpsPosition.altitude;
+  if(!Number.isFinite(elevation)){
+   gpsMarker.style.display='none';
+   return;
+  }
+  const c=Math.cos(yaw),s=Math.sin(yaw);
+  const xx=x*c-z*s,zz=x*s+z*c;
+  const v=(elevation-baseHeight)*verticalScale*terrainExaggeration;
+  const sy=v*Math.cos(pitch)+zz*Math.sin(pitch);
+  const w=canvas.width,h=canvas.height;
+  const xNdc=xx*viewScale*zoom*2/w+2*panX/w;
+  const yNdc=sy*viewScale*zoom*2/h-2*panY/h;
+  gpsMarker.style.left=((xNdc+1)/2*canvas.clientWidth)+'px';
+  gpsMarker.style.top=((1-yNdc)/2*canvas.clientHeight)+'px';
+  gpsMarker.style.display='block';
  }
  function hexToRgba(hex){
   const value=parseInt(hex.replace('#',''),16);

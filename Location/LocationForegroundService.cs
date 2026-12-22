@@ -25,6 +25,9 @@ namespace hajk
 
         private string? _activeProvider;
 
+        /// <summary>Raised on the main thread when a new location has arrived.</summary>
+        public static event Action<Android.Locations.Location>? LocationUpdated;
+
         /// <summary>True while the service is running.</summary>
         public static bool IsStarted => _isStarted;
 
@@ -278,6 +281,16 @@ namespace hajk
 
             RecordTrack.OnLocationChanged(location);
             LocationUpdater.UpdateLocationMarker(Preferences.Get("TrackLocation", false), location);
+
+            //A subscriber that fails must not stop the updates
+            try
+            {
+                LocationUpdated?.Invoke(location);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "LocationForegroundService - A subscriber of LocationUpdated failed");
+            }
         }
 
         public void OnProviderDisabled(string provider)
