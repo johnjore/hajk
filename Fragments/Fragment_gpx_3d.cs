@@ -674,6 +674,7 @@ namespace hajk.Fragments
                     stageTimer.Restart();
                     CorridorMapTileSet? corridorMapTiles = prepared.CorridorMapTiles;
                     Serilog.Log.Information("Fragment_gpx_3d PERF - Reused pre-flight map corridor tile set");
+                    MapAttribution.ApplyTo3D(view, _imagery);
                     var data = new
                     {
                         gridWidth = xCoordinates.Length,
@@ -694,7 +695,6 @@ namespace hajk.Fragments
                         poiIcons,
                         detailMap = corridorMapTiles?.Data,
                         imagery = GetViewerName(_imagery),
-                        credits = GetCredits(_imagery),
                         viewExtent = Math.Max(
                             routeMaxX - routeMinX + 2 * padding,
                             routeMaxY - routeMinY + 2 * padding),
@@ -1415,12 +1415,6 @@ namespace hajk.Fragments
             return imagery.ToString().ToLowerInvariant();
         }
 
-        /// <summary>The credits that the viewer shows with the imagery. The satellite providers require them, the map is shown without.</summary>
-        private static string GetCredits(MapImagery imagery)
-        {
-            return imagery == MapImagery.Satellite ? MapAttribution.GetSatelliteCreditLine() : string.Empty;
-        }
-
         /// <summary>What the pre-flight check tells about the tiles of the imagery.</summary>
         private string GetTileStatus(Android.Content.Context context, CorridorMapTileSet? tiles)
         {
@@ -1946,8 +1940,7 @@ namespace hajk.Fragments
                 }
 
                 int zoom = GetDetailZooms(imagery).Zoom;
-                (CorridorMapTileSet? tiles, string credits) = await Task.Run(() =>
-                    (LoadCorridorMapTiles(routeSegments, zoom, imagery), GetCredits(imagery)));
+                CorridorMapTileSet? tiles = await Task.Run(() => LoadCorridorMapTiles(routeSegments, zoom, imagery));
                 if (tiles == null || tiles.Tiles.Count == 0)
                 {
                     tiles?.Images.Release();
@@ -1957,7 +1950,7 @@ namespace hajk.Fragments
                     return;
                 }
 
-                string script = "window.showImagery('" + GetViewerName(imagery) + "'," + JsonSerializer.Serialize(credits) + ");" +
+                string script = "window.showImagery('" + GetViewerName(imagery) + "');" +
                     "window.replaceDetailMapTiles(" + JsonSerializer.Serialize(tiles.Tiles) + ",'" + DetailReadyMessage + "');";
                 if (!webView.Post(() =>
                 {
@@ -1969,6 +1962,11 @@ namespace hajk.Fragments
 
                     _imagery = imagery;
                     MapImageryPreference.Set3D(imagery);
+                    if (webView.Parent is Android.Views.View root)
+                    {
+                        MapAttribution.ApplyTo3D(root, imagery);
+                    }
+
                     tileClient.SetTileImages(tiles.Images);
                     webView.EvaluateJavascript(script, null);
                     LogMemoryDiagnostics("imagery changed; atlas construction started");
@@ -2055,8 +2053,6 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 #colour-mode button,#terrain-exaggeration button,#imagery button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
 #colour-mode button.active,#terrain-exaggeration button.active,#imagery button.active{background:#263238;color:#fff}
 #colour-mode button:focus-visible,#terrain-exaggeration button:focus-visible,#imagery button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
-#credits{position:fixed;right:8px;bottom:8px;z-index:4;max-width:70%;padding:2px 6px;border-radius:4px;background:#ffffffcc;color:#263238;font-size:10px;line-height:1.3;pointer-events:none}
-#credits:empty{display:none}
 </style>
 </head>
 <body>
@@ -2066,7 +2062,6 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
 <div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
 <div id="imagery" role="group" aria-label="Map or satellite imagery"><button type="button" data-imagery="map" aria-pressed="true" class="active">Map</button><button type="button" data-imagery="satellite" aria-pressed="false">Satellite</button></div>
-<div id="credits"></div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
@@ -2112,14 +2107,12 @@ function initializeViewer(){
  }));
  // The app has the tiles of the imagery. It answers a tap with showImagery() and replaceDetailMapTiles(), or with cancelImageryChange()
  const imageryButtons=document.querySelectorAll('#imagery button');
- const creditsElement=document.getElementById('credits');
- window.showImagery=function(imagery,credits){
+ window.showImagery=function(imagery){
   imageryButtons.forEach(item=>{
    const active=item.dataset.imagery===imagery;
    item.classList.toggle('active',active);
    item.setAttribute('aria-pressed',String(active));
   });
-  creditsElement.textContent=credits;
  };
  window.cancelImageryChange=function(){loadingElement.classList.add('hidden');};
  imageryButtons.forEach(button=>button.addEventListener('click',()=>{
@@ -2128,7 +2121,7 @@ function initializeViewer(){
   loadingElement.classList.remove('hidden');
   console.log('HAJK_3D_IMAGERY:'+button.dataset.imagery);
  }));
- window.showImagery(data.imagery,data.credits);
+ window.showImagery(data.imagery);
  const worldSize=40075016.68557849;
  const gridWidth=data.gridWidth,gridHeight=data.gridHeight;
  const routeColorMap={

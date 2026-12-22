@@ -103,14 +103,15 @@ namespace hajk
         }
 
         /// <summary>
-        /// The credits of the satellite imagery of the provider selected in the preferences, in one line of text. For the 3D view, that has
-        /// no links. Empty if the provider has none.
+        /// Shows the credits of the imagery that the 3D view shows in one line, and the logo of Mapbox if the imagery is from Mapbox.
+        /// They are in the layout of the 3D view. The link to give feedback is left out: it is for the place that the 2D map shows.
         /// </summary>
-        internal static string GetSatelliteCreditLine()
+        internal static void ApplyTo3D(Android.Views.View root, MapImagery imagery)
         {
-            return string.Join(CreditSeparator, GetSatelliteCredits(TileCache.GetSatelliteSourceName())
-                .Where(credit => credit.IsAttribution)
-                .Select(credit => credit.Text));
+            string sourceName = imagery == MapImagery.Satellite ? TileCache.GetSatelliteSourceName() : TileCache.ResolveBrowseTileServer().SourceName;
+            MapCredit[] credits = imagery == MapImagery.Satellite ? GetSatelliteCredits(sourceName) : GetCredits(sourceName);
+
+            Update(root, [.. credits.Where(credit => credit.IsAttribution)], TileCache.IsSource(sourceName, TileCache.MapboxSourceName));
         }
 
         /// <summary>Removes the credits and the logo of Mapbox from the map.</summary>
@@ -228,6 +229,11 @@ namespace hajk
                 return;
             }
 
+            Update(root, credits, showMapboxLogo);
+        }
+
+        private static void Update(Android.Views.View root, MapCredit[] credits, bool showMapboxLogo)
+        {
             TextView? creditsView = root.FindViewById<TextView>(Resource.Id.mapCredits);
             if (creditsView == null)
             {
