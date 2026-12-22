@@ -76,6 +76,7 @@ namespace hajk
         public const string logFile = "walkabout_.txt";                 //Log file
         public const string GeoTiffFolder = "GeoTiff";                  //Folder for all GeoTiff Files
         public const string TileLayerName = "OSM";                      //Name of Tilelayer
+        public const string SatelliteLayerName = "Satellite";           //Name of the tile layer of the satellite imagery
         public static readonly string rootPath = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Personal);
         public static readonly string LiveData = rootPath + "/" + "LiveData";   //Live Data
         public static readonly string Backups = rootPath + "/" + "Backups";                 //Working folder Backups

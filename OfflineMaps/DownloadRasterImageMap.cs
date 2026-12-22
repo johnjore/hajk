@@ -1,4 +1,5 @@
-﻿using Dasync.Collections;
+﻿using BruTile.Predefined;
+using Dasync.Collections;
 using hajk.Models;
 using hajk.Progressbar;
 using Mapsui.Tiling.Layers;
@@ -37,8 +38,8 @@ namespace hajk
             Permanent,
         }
 
-        /// <summary>A satellite imagery provider that is ready for downloading.</summary>
-        private sealed record SatelliteDownload(TileServerLookup Server, TileRequestFactory CreateRequest);
+        /// <summary>A satellite imagery provider that is ready to be used, for downloading offline maps and for showing on the map.</summary>
+        private sealed record SatelliteProvider(TileServerLookup Server, TileRequestFactory CreateRequest);
 
         /// <summary>Where the tiles of a download are saved, and how they are downloaded.</summary>
         /// <param name="Database">The database that the tiles are saved in. It holds the tiles of one provider only.</param>
@@ -117,7 +118,7 @@ namespace hajk
                 return false;
             }
 
-            return await PrepareSatelliteDownloadAsync() != null;
+            return await PrepareSatelliteProviderAsync() != null;
         }
 
         /// <summary>
@@ -130,7 +131,7 @@ namespace hajk
         {
             return RunStepAsync(progress, DownloadStep.Satellite, async () =>
             {
-                SatelliteDownload? satellite = await PrepareSatelliteDownloadAsync();
+                SatelliteProvider? satellite = await PrepareSatelliteProviderAsync();
                 if (satellite == null)
                 {
                     return false;
@@ -164,8 +165,8 @@ namespace hajk
         /// <summary>
         /// Resolves the satellite imagery provider selected in the preferences, and signs in to it if it needs that.
         /// </summary>
-        /// <returns><c>null</c> if the provider can't be used for downloading (the user is told why).</returns>
-        private static async Task<SatelliteDownload?> PrepareSatelliteDownloadAsync()
+        /// <returns><c>null</c> if the provider can't be used (the user is told why).</returns>
+        private static async Task<SatelliteProvider?> PrepareSatelliteProviderAsync()
         {
             TileServerLookup server = ResolveSatelliteTileServer();
             if (server.Status != TileServerStatus.Available)
@@ -176,7 +177,7 @@ namespace hajk
 
             if (!IsSource(server.SourceName, CopernicusSourceName))
             {
-                return new SatelliteDownload(server, CreateGetRequestFactory(server.UrlTemplate));
+                return new SatelliteProvider(server, CreateGetRequestFactory(server.UrlTemplate));
             }
 
             //Signing in now reports wrong credentials once, instead of for every tile
@@ -186,7 +187,7 @@ namespace hajk
                 return null;
             }
 
-            return new SatelliteDownload(server, (zoom, x, y) => CopernicusTiles.CreateRequestAsync(server.UrlTemplate, zoom, x, y));
+            return new SatelliteProvider(server, (zoom, x, y) => CopernicusTiles.CreateRequestAsync(server.UrlTemplate, zoom, x, y));
         }
 
         /// <summary>Downloads the missing/stale tiles for the bounds into the target, and shows the progress.</summary>
@@ -395,16 +396,9 @@ namespace hajk
                 return (WasMissing: false, Failed: false);
             }
 
-            byte[]? data = await DownloadWithRetryAsync(() => target.CreateRequest(zoom, x, y), cancellationToken);
+            byte[]? data = await DownloadTileAsync(target.CreateRequest, zoom, x, y, target.IsValidTile, cancellationToken);
             if (data == null)
             {
-                return (WasMissing: true, Failed: true);
-            }
-
-            if (target.IsValidTile != null && !target.IsValidTile(data))
-            {
-                //A server under heavy load can answer with a web page instead of the tile
-                Log.Warning("Tile {Zoom}/{X}/{Y} is not the expected type of image, it is not saved", zoom, x, y);
                 return (WasMissing: true, Failed: true);
             }
 
@@ -416,6 +410,33 @@ namespace hajk
             }
 
             return (WasMissing: true, Failed: false);
+        }
+
+        /// <summary>Downloads a satellite tile, for the map.</summary>
+        /// <returns>The tile, or <c>null</c> if it could not be downloaded or is not a JPEG image.</returns>
+        internal static Task<byte[]?> DownloadSatelliteTileAsync(TileRequestFactory createRequest, int zoom, int x, int y, CancellationToken cancellationToken)
+        {
+            return DownloadTileAsync(createRequest, zoom, x, y, IsJpeg, cancellationToken);
+        }
+
+        /// <summary>Downloads a tile, and checks it if there is something to check it with.</summary>
+        /// <returns>The tile, or <c>null</c> if it could not be downloaded or is not the expected type of image.</returns>
+        private static async Task<byte[]?> DownloadTileAsync(TileRequestFactory createRequest, int zoom, int x, int y, Func<byte[], bool>? isValidTile, CancellationToken cancellationToken)
+        {
+            byte[]? data = await DownloadWithRetryAsync(() => createRequest(zoom, x, y), cancellationToken);
+            if (data == null)
+            {
+                return null;
+            }
+
+            if (isValidTile != null && !isValidTile(data))
+            {
+                //A server under heavy load can answer with a web page instead of the tile
+                Log.Warning("Tile {Zoom}/{X}/{Y} is not the expected type of image, it is not saved", zoom, x, y);
+                return null;
+            }
+
+            return data;
         }
 
         /// <summary>Downloads the data, and tries again if that may help. The request is created for every attempt.</summary>
@@ -561,6 +582,95 @@ namespace hajk
             {
                 Log.Error(ex, "DownloadRasterImageMap - LoadTileLayer()");
             }
+        }
+
+        /// <summary>Removes the tile layers of the map: the map, and the satellite imagery if it has been shown.</summary>
+        public static void RemoveTileLayers()
+        {
+            Mapsui.Map map = Fragments.Fragment_map.Map;
+
+            foreach (var layer in map.Layers.FindLayer(Fragment_Preferences.TileLayerName).Concat(map.Layers.FindLayer(Fragment_Preferences.SatelliteLayerName)).ToList())
+            {
+                map.Layers.Remove(layer);
+            }
+        }
+
+        /// <summary>
+        /// Shows the map, or the satellite imagery of the provider selected in the preferences, on the map. The layer of the satellite imagery is
+        /// added the first time it is shown. The layer that is not shown is switched off, so it does not download tiles.
+        /// </summary>
+        /// <returns>The imagery that is shown: <paramref name="imagery"/>, or the map if the satellite imagery can't be shown (the user is told why).</returns>
+        public static async Task<MapImagery> ShowImageryAsync(MapImagery imagery)
+        {
+            //The map of the view that asked for it: the view can be replaced while a provider is signed in to
+            Mapsui.Map map = Fragments.Fragment_map.Map;
+
+            TileLayer? mapLayer = FindTileLayer(map, Fragment_Preferences.TileLayerName);
+            if (mapLayer == null)
+            {
+                Log.Error("DownloadRasterImageMap - The map has no tile layer to show the imagery with");
+                return MapImagery.Map;
+            }
+
+            TileLayer? satelliteLayer = FindTileLayer(map, Fragment_Preferences.SatelliteLayerName);
+            if (imagery == MapImagery.Satellite && satelliteLayer == null)
+            {
+                satelliteLayer = await AddSatelliteLayerAsync(map);
+            }
+
+            if (imagery == MapImagery.Satellite && satelliteLayer != null)
+            {
+                mapLayer.Enabled = false;
+                satelliteLayer.Enabled = true;
+                MapAttribution.ApplySatellite(satelliteLayer, GetSatelliteSourceName());
+                map.Refresh();
+                return MapImagery.Satellite;
+            }
+
+            mapLayer.Enabled = true;
+            if (satelliteLayer != null)
+            {
+                satelliteLayer.Enabled = false;
+            }
+
+            MapAttribution.Apply(mapLayer, ResolveBrowseTileServer().SourceName);
+            map.Refresh();
+            return MapImagery.Map;
+        }
+
+        private static TileLayer? FindTileLayer(Mapsui.Map map, string name)
+        {
+            return map.Layers.FindLayer(name).OfType<TileLayer>().FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Adds the layer of the satellite imagery of the provider selected in the preferences, switched off. It shows the tiles
+        /// in the offline database of the provider, and downloads the ones that are not in it.
+        /// </summary>
+        /// <returns>The layer, or <c>null</c> if the provider can't be used (the user is told why).</returns>
+        private static async Task<TileLayer?> AddSatelliteLayerAsync(Mapsui.Map map)
+        {
+            SatelliteProvider? satellite = await PrepareSatelliteProviderAsync();
+            if (satellite == null)
+            {
+                return null;
+            }
+
+            var tileSource = new SatelliteTileSource(
+                new GlobalSphericalMercator(Fragment_Preferences.MinZoom, satellite.Server.MaxZoom),
+                satellite.Server.DisplayName,
+                OpenSatelliteCache(satellite.Server.SourceName),
+                satellite.CreateRequest);
+
+            //A layer that is switched on is asked for tiles. It goes above the map, and below the routes, tracks and POIs
+            var layer = new TileLayer(tileSource)
+            {
+                Name = Fragment_Preferences.SatelliteLayerName,
+                Enabled = false,
+            };
+            map.Layers.Insert(1, layer);
+
+            return layer;
         }
 
         /// <summary>Copies the cached tiles covering the GPX into a new MBTiles file.</summary>

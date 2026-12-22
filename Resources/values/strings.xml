@@ -194,6 +194,8 @@
   <string name="ShenandoahStrenuous">Strenuous</string>
   <string name="ShenandoahVeryStrenuous">Very Strenuous</string>
   <string name="map_north_description">North on the map. Tap to turn the map to north</string>
+  <string name="map_imagery_map">Map</string>
+  <string name="map_imagery_satellite">Satellite</string>
 
 <string name="manual_entry">Manual Entry</string>
 <string name="latitude_longitude">Lat/Lng</string>

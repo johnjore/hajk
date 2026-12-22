@@ -6,6 +6,7 @@ using Android.Widget;
 using BruTile;
 using Mapsui.Tiling.Layers;
 using Serilog;
+using SQLite;
 
 namespace hajk
 {
@@ -67,11 +68,25 @@ namespace hajk
         /// </summary>
         internal static void Apply(TileLayer tileLayer, string sourceName)
         {
+            Apply(tileLayer, GetCredits(sourceName), sourceName);
+        }
+
+        /// <summary>
+        /// Shows the credits of the satellite imagery of the provider in one line on the map, and the logo of Mapbox if the provider is Mapbox.
+        /// The credit of the tile layer itself is switched off, as it is one of the credits in the line.
+        /// </summary>
+        internal static void ApplySatellite(TileLayer tileLayer, string sourceName)
+        {
+            Apply(tileLayer, GetSatelliteCredits(sourceName), sourceName);
+        }
+
+        private static void Apply(TileLayer tileLayer, MapCredit[] credits, string sourceName)
+        {
             //Mapsui draws a credit without a text as nothing, and ignores taps on a credit without an address
             tileLayer.Attribution.Text = string.Empty;
             tileLayer.Attribution.Url = null;
 
-            Update(GetCredits(sourceName), TileCache.IsSource(sourceName, TileCache.MapboxSourceName));
+            Update(credits, TileCache.IsSource(sourceName, TileCache.MapboxSourceName));
         }
 
         /// <summary>The credits of the tile source as the attribution of its offline database. Null if it has none.</summary>
@@ -130,6 +145,19 @@ namespace hajk
             }
 
             return [];
+        }
+
+        /// <summary>The credits of the satellite imagery of a provider. The years of Copernicus Sentinel are those of the oldest tile in its offline database.</summary>
+        private static MapCredit[] GetSatelliteCredits(string sourceName)
+        {
+            //Only the credit of Copernicus Sentinel depends on the tiles
+            if (!TileCache.IsSource(sourceName, TileCache.CopernicusSourceName))
+            {
+                return GetSatelliteCredits(sourceName, oldestTileUtc: null);
+            }
+
+            using SQLiteConnection? database = TileCache.OpenExistingSatelliteDatabase(sourceName);
+            return GetSatelliteCredits(sourceName, database == null ? null : TileCache.MbTileCache.FindOldestTileDate(database));
         }
 
         /// <summary>The credits of the satellite imagery of a provider. The one of Copernicus Sentinel has the years of its data.</summary>

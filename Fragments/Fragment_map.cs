@@ -51,6 +51,13 @@ namespace hajk.Fragments
         private Mapsui.Navigator? _northNavigator;
         private float _northRotation;
 
+        //Switches the map between the map and the satellite imagery
+        private Android.Views.View? _imagerySwitch;
+        private static Android.Views.View? _mainImagerySwitch;
+        private Android.Widget.TextView? _mapImageryButton;
+        private Android.Widget.TextView? _satelliteImageryButton;
+        private bool _imageryChanging;
+
         /// <summary>
         /// The map that is shown. A new one is made each time the view of the fragment is created.
         /// </summary>
@@ -96,6 +103,7 @@ namespace hajk.Fragments
 
                 Log.Information("Fragment_map - Cache downloaded tiles");
                 DownloadRasterImageMap.LoadTileLayer();
+                SetUpImagerySwitch(view);
 
                 _ = AddScaleBarWhenLayersAreReadyAsync(map, _viewLifetime.Token);
 
@@ -124,6 +132,7 @@ namespace hajk.Fragments
         {
             SaveViewport();
             TearDownNorthIndicator();
+            TearDownImagerySwitch();
 
             CancelPendingSingleTap();
 
@@ -276,17 +285,126 @@ namespace hajk.Fragments
             }
         }
 
-        /// <summary>Hides or shows the main map's north indicator while another map is presented.</summary>
-        public static void SetMainNorthIndicatorVisible(bool visible)
+        #endregion
+
+        #region Imagery switch
+
+        /// <summary>
+        /// Makes the switch in the corner of the map show the map or the satellite imagery. The satellite imagery is shown again
+        /// if that is what the map showed the last time.
+        /// </summary>
+        private void SetUpImagerySwitch(Android.Views.View view)
         {
-            Android.Widget.ImageView? indicator = _mainNorthIndicator;
-            if (indicator != null)
+            Android.Views.View? imagerySwitch = view.FindViewById<Android.Views.View>(Resource.Id.mapImagerySwitch);
+            Android.Widget.TextView? mapButton = view.FindViewById<Android.Widget.TextView>(Resource.Id.mapImageryMap);
+            Android.Widget.TextView? satelliteButton = view.FindViewById<Android.Widget.TextView>(Resource.Id.mapImagerySatellite);
+            if (imagerySwitch == null || mapButton == null || satelliteButton == null)
             {
-                indicator.Post(() => indicator.Visibility = visible ? ViewStates.Visible : ViewStates.Gone);
+                Log.Warning("Fragment_map - The layout of the map has no imagery switch");
+                return;
+            }
+
+            mapButton.Click += OnMapImageryClick;
+            satelliteButton.Click += OnSatelliteImageryClick;
+
+            _imagerySwitch = imagerySwitch;
+            _mainImagerySwitch = imagerySwitch;
+            _mapImageryButton = mapButton;
+            _satelliteImageryButton = satelliteButton;
+
+            //The map is what is shown until the satellite imagery is
+            ShowSelectedImagery(MapImagery.Map);
+            if (MapImageryPreference.Get2D() == MapImagery.Satellite)
+            {
+                _ = ChangeImageryAsync(MapImagery.Satellite);
+            }
+        }
+
+        private void TearDownImagerySwitch()
+        {
+            if (_mapImageryButton != null)
+            {
+                _mapImageryButton.Click -= OnMapImageryClick;
+                _mapImageryButton = null;
+            }
+
+            if (_satelliteImageryButton != null)
+            {
+                _satelliteImageryButton.Click -= OnSatelliteImageryClick;
+                _satelliteImageryButton = null;
+            }
+
+            if (ReferenceEquals(_mainImagerySwitch, _imagerySwitch))
+            {
+                _mainImagerySwitch = null;
+            }
+            _imagerySwitch = null;
+
+            //A change that is still going on is for the map of this view. The next view starts its own
+            _imageryChanging = false;
+        }
+
+        private void OnMapImageryClick(object? sender, EventArgs e)
+        {
+            _ = ChangeImageryAsync(MapImagery.Map);
+        }
+
+        private void OnSatelliteImageryClick(object? sender, EventArgs e)
+        {
+            _ = ChangeImageryAsync(MapImagery.Satellite);
+        }
+
+        private async Task ChangeImageryAsync(MapImagery imagery)
+        {
+            //A provider that is signed in to can take a moment, and another tap must not start another change
+            if (_imageryChanging)
+            {
+                return;
+            }
+
+            _imageryChanging = true;
+            try
+            {
+                MapImagery shown = await DownloadRasterImageMap.ShowImageryAsync(imagery);
+                MapImageryPreference.Set2D(shown);
+                ShowSelectedImagery(shown);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Fragment_map - ChangeImageryAsync()");
+            }
+            finally
+            {
+                _imageryChanging = false;
+            }
+        }
+
+        private void ShowSelectedImagery(MapImagery imagery)
+        {
+            if (_mapImageryButton != null)
+            {
+                _mapImageryButton.Selected = imagery == MapImagery.Map;
+            }
+
+            if (_satelliteImageryButton != null)
+            {
+                _satelliteImageryButton.Selected = imagery == MapImagery.Satellite;
             }
         }
 
         #endregion
+
+        /// <summary>Hides or shows the north indicator and the imagery switch of the main map while another map is presented.</summary>
+        public static void SetMainMapControlsVisible(bool visible)
+        {
+            foreach (Android.Views.View? control in new[] { _mainNorthIndicator, _mainImagerySwitch })
+            {
+                if (control != null)
+                {
+                    control.Post(() => control.Visibility = visible ? ViewStates.Visible : ViewStates.Gone);
+                }
+            }
+        }
 
         private static Mapsui.Map CreateMap()
         {

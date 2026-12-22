@@ -48,4 +48,29 @@
         android:src="@drawable/ic_map_north"
         android:contentDescription="@string/map_north_description" />
 
+    <!-- Shows the map or the satellite imagery. It looks like the switches of the 3D view -->
+    <LinearLayout
+        android:id="@+id/mapImagerySwitch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentStart="true"
+        android:layout_margin="@dimen/fab_margin"
+        android:padding="3dp"
+        android:orientation="horizontal"
+        android:background="@drawable/map_imagery_switch_background"
+        android:elevation="4dp">
+
+        <TextView
+            android:id="@+id/mapImageryMap"
+            style="@style/MapImagerySwitchButton"
+            android:text="@string/map_imagery_map" />
+
+        <TextView
+            android:id="@+id/mapImagerySatellite"
+            style="@style/MapImagerySwitchButton"
+            android:layout_marginStart="2dp"
+            android:text="@string/map_imagery_satellite" />
+    </LinearLayout>
+
 </RelativeLayout>

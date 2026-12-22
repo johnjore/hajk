@@ -376,6 +376,31 @@ namespace hajk
             return File.Exists(databasePath) ? OpenOrCreateDatabase(databasePath, SatelliteTileFormat, attribution: null) : null;
         }
 
+        /// <summary>
+        /// The cache of the tiles of a satellite imagery provider on the map: the offline database of the provider, that offline maps are downloaded to.
+        /// Browsing works without it: if the database can't be opened, the tiles are not kept.
+        /// </summary>
+        internal static IPersistentCache<byte[]> OpenSatelliteCache(string sourceName)
+        {
+            SQLiteConnection? database = OpenSatelliteDatabase(sourceName);
+            if (database == null)
+            {
+                Log.Error("TileCache - The satellite database of '{Source}' is not open, its tiles are not kept", sourceName);
+                return new NullCache();
+            }
+
+            return MbTileCache.ForSatellite(database);
+        }
+
+        /// <summary>The highest zoom level that the satellite imagery provider selected in the preferences has tiles for.</summary>
+        internal static int GetSatelliteMaxZoom()
+        {
+            string sourceName = GetSatelliteSourceName();
+            MapSource? source = Fragment_Preferences.SatelliteSources.FirstOrDefault(x => IsSource(x.Name, sourceName));
+
+            return source?.MaxZoom ?? Fragment_Preferences.MaxZoom;
+        }
+
         private static string GetSatelliteDatabasePath(string sourceName)
         {
             return Path.Combine(Fragment_Preferences.MapFolder, sourceName + SatelliteDatabaseSuffix + MbTilesFileExtension);
@@ -473,14 +498,23 @@ namespace hajk
             private SQLiteConnection? _connection;
 
             public MbTileCache(string filename, string format, string? attribution)
+                : this(OpenOrCreateDatabase(filename, format, attribution), isActive: true)
             {
-                _connection = OpenOrCreateDatabase(filename, format, attribution);
+            }
+
+            private MbTileCache(SQLiteConnection? connection, bool isActive)
+            {
+                _connection = connection;
 
                 lock (ActiveSync)
                 {
-                    foreach (MbTileCache previous in OpenCaches.ToArray())
+                    //The cache of a map replaces all open caches. The one of the satellite imagery does not replace anything
+                    if (isActive)
                     {
-                        previous.Dispose();
+                        foreach (MbTileCache previous in OpenCaches.ToArray())
+                        {
+                            previous.Dispose();
+                        }
                     }
 
                     if (_connection != null)
@@ -488,11 +522,24 @@ namespace hajk
                         OpenCaches.Add(this);
                     }
 
-                    _sqlConn = _connection;
+                    if (isActive)
+                    {
+                        _sqlConn = _connection;
+                    }
                 }
             }
 
-            /// <summary>The caches that are open (a snapshot). Normally there is one, or none.</summary>
+            /// <summary>
+            /// The cache of the tiles of a satellite imagery provider on the map, over its offline database. It does not become the active cache:
+            /// <see cref="SqlConn"/> stays the database of the map, which map downloads, exports and purges work on. It is closed together with
+            /// the other caches, when the cache of a map is made.
+            /// </summary>
+            internal static MbTileCache ForSatellite(SQLiteConnection connection)
+            {
+                return new MbTileCache(connection, isActive: false);
+            }
+
+            /// <summary>The caches that are open (a snapshot). Normally there is one for the map, and one for the satellite imagery if it has been shown.</summary>
             public static IReadOnlyList<MbTileCache> OpenConnections
             {
                 get

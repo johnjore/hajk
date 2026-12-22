@@ -561,20 +561,15 @@ namespace hajk.Fragments
 
         #region Map tiles
 
-        private static void RemoveTileLayers()
-        {
-            foreach (var layer in Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.TileLayerName).ToList())
-            {
-                Fragment_map.Map.Layers.Remove(layer);
-            }
-        }
-
         private static Task ReloadTileLayerAsync()
         {
-            return MainThread.InvokeOnMainThreadAsync(() =>
+            return MainThread.InvokeOnMainThreadAsync(async () =>
             {
-                RemoveTileLayers();
+                DownloadRasterImageMap.RemoveTileLayers();
                 DownloadRasterImageMap.LoadTileLayer();
+
+                //The satellite imagery is shown again if that is what the map showed
+                await DownloadRasterImageMap.ShowImageryAsync(MapImageryPreference.Get2D());
             });
         }
 
@@ -595,7 +590,7 @@ namespace hajk.Fragments
             if (choice == RestoreSelection.Overwrite)
             {
                 //The files of the databases are replaced, so nobody can have them open. The layer is added again when the restore is done
-                await MainThread.InvokeOnMainThreadAsync(() => RemoveTileLayers());
+                await MainThread.InvokeOnMainThreadAsync(() => DownloadRasterImageMap.RemoveTileLayers());
 
                 foreach (TileCache.MbTileCache cache in TileCache.MbTileCache.OpenConnections.ToArray())
                 {
