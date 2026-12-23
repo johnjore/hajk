@@ -24,6 +24,7 @@ namespace hajk
         private const decimal LowestPlausibleElevation = -100;
 
         private const int MaxDownloadAttempts = 10;
+        private const int MaxParallelDownloads = 4;
         private const string PlaceholderExtension = ".hajk";
         private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(60);
         private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(250);
@@ -123,27 +124,43 @@ namespace hajk
 
             try
             {
-                foreach (AwesomeTiles.Tile tile in tiles)
+                var options = new ParallelOptions { MaxDegreeOfParallelism = MaxParallelDownloads };
+                object countLock = new();
+
+                await Parallel.ForEachAsync(tiles, options, async (tile, _) =>
                 {
+                    //The tiles that are left are not downloaded
                     if (progress.IsCancelled)
                     {
-                        Serilog.Log.Information("Downloading elevation tiles is cancelled");
-                        break;
+                        return;
                     }
 
                     DownloadResult result = await DownloadTileAsync(tile, GetTileFileName(tile), progress.CancellationToken);
                     if (result == DownloadResult.Failed)
                     {
-                        failedCount++;
                         Serilog.Log.Warning("Failed to download elevation tile x/y: {X}/{Y}, id: {Id}", tile.X, tile.Y, tile.Id);
                     }
-                    else
-                    {
-                        doneCount++;
-                    }
 
-                    int percent = (int)Math.Floor((decimal)(doneCount + failedCount) * 100 / tiles.Count);
-                    progress.Report(DownloadStep.Elevation, percent, string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneCount + failedCount, tiles.Count));
+                    //Counted and reported together, so the progress never goes backwards
+                    lock (countLock)
+                    {
+                        if (result == DownloadResult.Failed)
+                        {
+                            failedCount++;
+                        }
+                        else
+                        {
+                            doneCount++;
+                        }
+
+                        int percent = (doneCount + failedCount) * 100 / tiles.Count;
+                        progress.Report(DownloadStep.Elevation, percent, string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneCount + failedCount, tiles.Count));
+                    }
+                });
+
+                if (progress.IsCancelled)
+                {
+                    Serilog.Log.Information("Downloading elevation tiles is cancelled");
                 }
             }
             catch (Exception ex)
