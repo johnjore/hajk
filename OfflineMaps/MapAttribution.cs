@@ -33,6 +33,8 @@ namespace hajk
     {
         internal const string CustomAttributionTextKey = "CustomAttributionText";
         internal const string CustomAttributionUrlKey = "CustomAttributionUrl";
+        internal const string CustomSatelliteAttributionTextKey = "CustomSatelliteAttributionText";
+        internal const string CustomSatelliteAttributionUrlKey = "CustomSatelliteAttributionUrl";
         internal const string OpenStreetMapCopyrightUrl = "https://www.openstreetmap.org/copyright";
 
         private const string ThunderforestUrl = "https://www.thunderforest.com/";
@@ -153,7 +155,7 @@ namespace hajk
 
             if (TileCache.IsSource(sourceName, TileCache.CustomSourceName))
             {
-                return GetCustomCredits();
+                return GetCustomCredits(CustomAttributionTextKey, CustomAttributionUrlKey);
             }
 
             return [];
@@ -175,6 +177,11 @@ namespace hajk
         /// <summary>The credits of the satellite imagery of a provider. The one of Copernicus Sentinel has the years of its data.</summary>
         private static MapCredit[] GetSatelliteCredits(string sourceName, DateTime? oldestTileUtc)
         {
+            if (TileCache.IsSource(sourceName, TileCache.CustomSourceName))
+            {
+                return GetCustomCredits(CustomSatelliteAttributionTextKey, CustomSatelliteAttributionUrlKey);
+            }
+
             if (TileCache.IsSource(sourceName, TileCache.EoxCloudlessSourceName))
             {
                 return [MapCredit.Link(TileCache.GetString(Resource.String.credit_eox_cloudless), EoxCloudlessUrl)];
@@ -205,10 +212,10 @@ namespace hajk
         }
 
         /// <summary>The credit that the user entered for the Custom tile server. The address is only kept if it is a web address.</summary>
-        private static MapCredit[] GetCustomCredits()
+        private static MapCredit[] GetCustomCredits(string textKey, string urlKey)
         {
-            string text = Preferences.Get(CustomAttributionTextKey, string.Empty).Trim();
-            string url = Preferences.Get(CustomAttributionUrlKey, string.Empty).Trim();
+            string text = Preferences.Get(textKey, string.Empty).Trim();
+            string url = Preferences.Get(urlKey, string.Empty).Trim();
             if (text.Length == 0)
             {
                 return [];

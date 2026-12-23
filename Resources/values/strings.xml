@@ -160,6 +160,15 @@
     <string name="CustomAttributionUrlTitle">Custom attribution URL</string>
     <string name="CustomAttributionUrlHint">https://provider.example.com/attribution</string>
     <string name="CustomAttributionUrl">CustomAttributionUrl</string>
+    <string name="DefaultSatellite_Custom">DefaultSatellite_Custom</string>
+    <string name="CustomSatelliteServerTitle">Custom satellite server</string>
+    <string name="CustomSatelliteURL">CustomSatelliteURL</string>
+    <string name="CustomSatelliteTokenTitle">Custom satellite token</string>
+    <string name="CustomSatelliteToken">CustomSatelliteToken</string>
+    <string name="CustomSatelliteAttributionTextTitle">Custom satellite attribution</string>
+    <string name="CustomSatelliteAttributionText">CustomSatelliteAttributionText</string>
+    <string name="CustomSatelliteAttributionUrlTitle">Custom satellite attribution URL</string>
+    <string name="CustomSatelliteAttributionUrl">CustomSatelliteAttributionUrl</string>
 
     <!-- Credits that the tile providers require on the map -->
     <string name="credit_openstreetmap">© OpenStreetMap contributors</string>

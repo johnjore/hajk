@@ -265,19 +265,17 @@ namespace hajk
         }
 
         /// <summary>
-        /// True when the host is the one of the Custom tile server selected in the preferences. That server may
+        /// True when the host is the one of a Custom tile server (map or satellite) selected in the preferences. That server may
         /// use a self-signed certificate, so it is the only host allowed to fail certificate validation.
         /// </summary>
         internal static bool IsCustomServerHost(string host)
         {
-            TileServerLookup server = ResolveTileServer();
-            if (server.Status != TileServerStatus.Available || !IsSource(server.SourceName, CustomSourceName))
-            {
-                return false;
-            }
+            TileServerLookup[] servers = [ResolveTileServer(), ResolveSatelliteTileServer()];
 
-            return Uri.TryCreate(BuildTileUrl(server.UrlTemplate, 0, 0, 0), UriKind.Absolute, out Uri? uri)
-                && uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase);
+            return servers.Any(server => server.Status == TileServerStatus.Available
+                && IsSource(server.SourceName, CustomSourceName)
+                && Uri.TryCreate(BuildTileUrl(server.UrlTemplate, 0, 0, 0), UriKind.Absolute, out Uri? uri)
+                && uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase));
         }
 
         #endregion

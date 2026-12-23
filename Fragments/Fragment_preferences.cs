@@ -116,6 +116,7 @@ namespace hajk
             new MapSource(TileCache.EoxCloudlessSourceName, @"https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_EOXCloudless, DisplayNameResourceId: Resource.String.satellite_source_eox_cloudless, MaxZoom: 14),
             new MapSource(TileCache.CopernicusSourceName, @"https://sh.dataspace.copernicus.eu/api/v1/process", "", DefaultKeyResourceId: Resource.String.DefaultSatellite_CopernicusSentinel, DisplayNameResourceId: Resource.String.satellite_source_copernicus, MaxZoom: 14),
             new MapSource(TileCache.MapboxSourceName, @"https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.jpg90?access_token=", "MapboxToken", DefaultKeyResourceId: Resource.String.DefaultSatellite_Mapbox, DisplayNameResourceId: Resource.String.map_source_mapbox),
+            new MapSource(TileCache.CustomSourceName, "CustomSatelliteURL", "CustomSatelliteToken", DefaultKeyResourceId: Resource.String.DefaultSatellite_Custom, DisplayNameResourceId: Resource.String.map_source_custom),
         ];
 
         public static readonly List<MapSource> MapSources = [
@@ -149,6 +150,8 @@ namespace hajk
                 Resource.String.ThunderforestToken,
                 Resource.String.CustomServerURL,
                 Resource.String.CustomToken,
+                Resource.String.CustomSatelliteURL,
+                Resource.String.CustomSatelliteToken,
             ];
         }
 

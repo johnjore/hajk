@@ -361,6 +361,10 @@ namespace hajk.Fragments
                 SetText("CustomToken", settings.CustomToken);
                 SetText(MapAttribution.CustomAttributionTextKey, settings.CustomAttributionText);
                 SetText(MapAttribution.CustomAttributionUrlKey, settings.CustomAttributionUrl);
+                SetText("CustomSatelliteURL", settings.CustomSatelliteServerUrl);
+                SetText("CustomSatelliteToken", settings.CustomSatelliteToken);
+                SetText(MapAttribution.CustomSatelliteAttributionTextKey, settings.CustomSatelliteAttributionText);
+                SetText(MapAttribution.CustomSatelliteAttributionUrlKey, settings.CustomSatelliteAttributionUrl);
                 SetText("StadiaToken", settings.StadiaToken);
                 SetText("MapboxToken", settings.MapboxToken);
                 SetText("ThunderforestToken", settings.ThunderforestToken);

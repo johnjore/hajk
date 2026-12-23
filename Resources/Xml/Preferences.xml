@@ -58,6 +58,10 @@
       android:key="@string/DefaultMap_Custom"
       android:title="@string/set_default_map"
       android:persistent="false" />
+    <CheckBoxPreference
+      android:key="@string/DefaultSatellite_Custom"
+      android:title="@string/set_default_satellite"
+      android:persistent="false" />
     <EditTextPreference
 			android:title="@string/CustomServerTitle"
 			android:key="@string/CustomServerURL"
@@ -80,6 +84,31 @@
     <EditTextPreference
 			android:title="@string/CustomAttributionUrlTitle"
 			android:key="@string/CustomAttributionUrl"
+			android:inputType="textUri"
+			android:summary="@string/CustomAttributionUrlHint"
+			android:hint="@string/CustomAttributionUrlHint"
+			app:useSimpleSummaryProvider="false" />
+    <EditTextPreference
+			android:title="@string/CustomSatelliteServerTitle"
+			android:key="@string/CustomSatelliteURL"
+			android:inputType="textUri"
+			android:summary="@string/CustomServerHint"
+			android:hint="@string/CustomServerHint"
+			app:useSimpleSummaryProvider="false" />
+    <EditTextPreference
+			android:title="@string/CustomSatelliteTokenTitle"
+			android:key="@string/CustomSatelliteToken"
+			android:inputType="textPassword"
+			android:summary="@string/Hidden"
+			app:useSimpleSummaryProvider="false" />
+    <EditTextPreference
+			android:title="@string/CustomSatelliteAttributionTextTitle"
+			android:key="@string/CustomSatelliteAttributionText"
+			android:summary="@string/CustomAttributionTextHint"
+			app:useSimpleSummaryProvider="false" />
+    <EditTextPreference
+			android:title="@string/CustomSatelliteAttributionUrlTitle"
+			android:key="@string/CustomSatelliteAttributionUrl"
 			android:inputType="textUri"
 			android:summary="@string/CustomAttributionUrlHint"
 			android:hint="@string/CustomAttributionUrlHint"
