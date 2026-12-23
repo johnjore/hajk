@@ -95,9 +95,17 @@ namespace hajk.Progressbar
             });
         }
 
-        public void Start(DownloadStep step)
+        /// <summary>Runs a step, and shows how it ended.</summary>
+        /// <param name="run">Does the work of the step. Returns <c>false</c> if it did not work.</param>
+        /// <returns>What <paramref name="run"/> returned.</returns>
+        public async Task<bool> RunAsync(DownloadStep step, Func<Task<bool>> run)
         {
             Report(step, 0, string.Empty);
+
+            bool succeeded = await run();
+            End(step, succeeded ? StepOutcome.Done : StepOutcome.Failed);
+
+            return succeeded;
         }
 
         public void Report(DownloadStep step, int percent, string message)

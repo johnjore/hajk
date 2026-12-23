@@ -774,9 +774,11 @@ namespace hajk
                 GPXType type = record.GPXType;
                 Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress, async () =>
                 {
-                    progress.Start(DownloadStep.Thumbnail);
-                    thumbnail = await DisplayMapItems.CreateThumbnailAsync(type, gpx, lineColor);
-                    progress.End(DownloadStep.Thumbnail, thumbnail != null ? StepOutcome.Done : StepOutcome.Failed);
+                    await progress.RunAsync(DownloadStep.Thumbnail, async () =>
+                    {
+                        thumbnail = await DisplayMapItems.CreateThumbnailAsync(type, gpx, lineColor);
+                        return thumbnail != null;
+                    });
                 });
                 await Task.WhenAll(elevationDownload, mapDownload);
 
@@ -830,9 +832,8 @@ namespace hajk
                 //After the save, as the cache is made from the saved GPX. A failure does not fail the update: the 3D view prepares it then
                 if (!progress.IsCancelled)
                 {
-                    progress.Start(DownloadStep.Cache3D);
-                    bool prepared = await Fragments.Fragment_gpx_3d.PrepareCacheAsync(id, percent => progress.Report(DownloadStep.Cache3D, percent, string.Empty));
-                    progress.End(DownloadStep.Cache3D, prepared ? StepOutcome.Done : StepOutcome.Failed);
+                    await progress.RunAsync(DownloadStep.Cache3D, () =>
+                        Fragments.Fragment_gpx_3d.PrepareCacheAsync(id, percent => progress.Report(DownloadStep.Cache3D, percent, string.Empty)));
                 }
 
                 return true;
