@@ -91,6 +91,12 @@ namespace hajk
             Update(credits, TileCache.IsSource(sourceName, TileCache.MapboxSourceName));
         }
 
+        /// <summary>The credits of the tile source in one line, without links.</summary>
+        internal static string GetCreditsText(string sourceName)
+        {
+            return string.Join(CreditSeparator, GetCredits(sourceName).Where(credit => credit.IsAttribution).Select(credit => credit.Text));
+        }
+
         /// <summary>The credits of the tile source as the attribution of its offline database. Null if it has none.</summary>
         internal static string? GetDatabaseAttribution(string sourceName)
         {
