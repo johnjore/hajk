@@ -21,6 +21,8 @@ namespace hajk
     [Activity(Name = "no.johnjore.hajk.MainActivity", Label = "@string/app_name", Theme = "@style/AppTheme.NoActionBar", MainLauncher = true)]
     public class MainActivity : AppCompatActivity, NavigationView.IOnNavigationItemSelectedListener
     {
+        private const int CameraButtonLiftPixels = 10;
+
         public static GpxClass? ActiveRoute = null;                  // Active Route / Track for calculations, inc Off-Route detection
 
         // The GPX file the app was opened with, is only offered for import once. OnStart() runs each time the app comes back to the foreground
@@ -227,6 +229,13 @@ namespace hajk
             if (fabCamera != null)
             {
                 fabCamera.Click += FabCamera_Click;
+
+                //Raised so it does not cover the map credits. The compass button is anchored to it and moves with it
+                if (fabCamera.LayoutParameters is Android.Views.ViewGroup.MarginLayoutParams layout)
+                {
+                    layout.BottomMargin += CameraButtonLiftPixels;
+                    fabCamera.LayoutParameters = layout;
+                }
             }
 
             DrawerLayout? drawer = FindViewById<DrawerLayout>(Resource.Id.drawer_layout);
