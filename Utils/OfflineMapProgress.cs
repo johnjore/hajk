@@ -120,8 +120,15 @@ namespace hajk.Progressbar
             });
         }
 
+        /// <summary>Shows how a step ended. A step that did not finish because the user cancelled is shown as skipped, not as failed.</summary>
         public void End(DownloadStep step, StepOutcome outcome)
         {
+            //Read now, not on the UI thread: a step that failed before the user pressed Cancel stays failed
+            if (outcome == StepOutcome.Failed && IsCancelled)
+            {
+                outcome = StepOutcome.Skipped;
+            }
+
             RunOnUi(() =>
             {
                 if (_rows.TryGetValue(step, out StepRow? row))
