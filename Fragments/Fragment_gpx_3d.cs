@@ -2099,10 +2099,10 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 @keyframes spin{to{transform:rotate(360deg)}}
 #fatal{display:none;position:fixed;inset:16px;align-items:center;justify-content:center;text-align:center;padding:18px;background:#fff;color:#263238;border:1px solid #90a4ae;border-radius:8px;z-index:10}
 #fatal.visible{display:flex}
-#colour-mode,#terrain-exaggeration,#imagery{position:fixed;right:12px;z-index:4;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
-#colour-mode{top:12px}
-#terrain-exaggeration{top:52px}
-#imagery{top:92px}
+/* Imagery is top left, where the switch of the 2D map is. Landscape: one line. Portrait: the exaggeration is on a line of its own */
+#controls{position:fixed;top:16px;left:16px;right:16px;z-index:4;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;pointer-events:none}
+@media (orientation:portrait){#controls{row-gap:4px}#controls::after{content:"";flex-basis:100%;order:1}#terrain-exaggeration{order:2}}
+#colour-mode,#terrain-exaggeration,#imagery{pointer-events:auto;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
 #colour-mode button,#terrain-exaggeration button,#imagery button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
 #colour-mode button.active,#terrain-exaggeration button.active,#imagery button.active{background:#263238;color:#fff}
 #colour-mode button:focus-visible,#terrain-exaggeration button:focus-visible,#imagery button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
@@ -2114,9 +2114,11 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <img id="gps-marker" alt="GPS position">
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
+<div id="controls">
+<div id="imagery" role="group" aria-label="Map or satellite imagery"><button type="button" data-imagery="map" aria-pressed="true" class="active">OSM</button><button type="button" data-imagery="satellite" aria-pressed="false">Satellite</button></div>
 <div id="colour-mode" role="group" aria-label="Line colour mode"><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
 <div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
-<div id="imagery" role="group" aria-label="Map or satellite imagery"><button type="button" data-imagery="map" aria-pressed="true" class="active">OSM</button><button type="button" data-imagery="satellite" aria-pressed="false">Satellite</button></div>
+</div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
