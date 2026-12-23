@@ -120,6 +120,7 @@ namespace hajk.Fragments
             Android.Widget.ProgressBar? bar = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dPreflightProgress);
             if (bar != null)
             {
+                bar.Visibility = ViewStates.Visible;
                 bar.Progress = Math.Clamp(progress, 0, 100);
             }
         }
@@ -345,20 +346,51 @@ namespace hajk.Fragments
                 string message = mapStatus + "\n" + string.Format(context.GetString(Resource.String.gpx3d_elevation_problems),
                     missingElevationTiles, corruptElevationTiles, missingSamples);
 
+                //The map tiles of OpenStreetMap can't be downloaded in bulk
+                bool osmMapProblems = hasMapProblems && isMap && TileCache.IsOpenStreetMapSelected();
+                if (osmMapProblems)
+                {
+                    message = context.GetString(Resource.String.gpx3d_osm_not_downloadable) + "\n" + message;
+                }
+                bool canDownload = missingElevationTiles > 0 || (hasMapProblems && !osmMapProblems);
+
                 HidePreflightProgress(view);
-                _preflightDialog = new AndroidX.AppCompat.App.AlertDialog.Builder(context)
+                var dialog = new AndroidX.AppCompat.App.AlertDialog.Builder(context)
                     .SetTitle(Resource.String.gpx3d_preflight_title)
                     ?.SetMessage(message)
                     ?.SetCancelable(false)
                     ?.SetNegativeButton(Resource.String.Cancel, (_, _) => CancelPreflight())
-                    ?.SetPositiveButton(Resource.String.gpx3d_continue, (_, _) => _ = LoadRouteAsync(view))
-                    ?.Show();
+                    ?.SetPositiveButton(Resource.String.gpx3d_continue, (_, _) => _ = LoadRouteAsync(view));
+                if (canDownload)
+                {
+                    dialog?.SetNeutralButton(Resource.String.gpx3d_download, (_, _) => _ = DownloadTilesAsync(view, viewDestroyed));
+                }
+                _preflightDialog = dialog?.Show();
             }
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "3D pre-flight validation failed");
                 DisposeElevationFiles(elevationFiles);
                 ShowError(view, Resource.String.gpx3d_preflight_failed);
+            }
+        }
+
+        /// <summary>Downloads what "Save offline map" downloads, which covers the area of the 3D view, and then checks again.</summary>
+        private async Task DownloadTilesAsync(Android.Views.View view, CancellationToken viewDestroyed)
+        {
+            ReleasePrepared();
+            try
+            {
+                await GPX.Menus.DownloadAndSaveOfflineMap(Arguments?.GetInt(RouteIdArgument) ?? 0);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Fragment_gpx_3d - Unable to download the tiles for the 3D view");
+            }
+
+            if (!viewDestroyed.IsCancellationRequested)
+            {
+                await RunPreflightAsync(view, viewDestroyed);
             }
         }
 
