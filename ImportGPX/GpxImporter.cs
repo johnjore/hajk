@@ -767,7 +767,17 @@ namespace hajk
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
                 //All downloads run at the same time. A step that did not work says so in the progress view
                 Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress, tileBounds);
-                Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress);
+
+                //The thumbnail only needs the map tiles, so it does not wait for the other downloads
+                string? thumbnail = null;
+                string? lineColor = record.LineColor;
+                GPXType type = record.GPXType;
+                Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress, async () =>
+                {
+                    progress.Start(DownloadStep.Thumbnail);
+                    thumbnail = await DisplayMapItems.CreateThumbnailAsync(type, gpx, lineColor);
+                    progress.End(DownloadStep.Thumbnail, thumbnail != null ? StepOutcome.Done : StepOutcome.Failed);
+                });
                 await Task.WhenAll(elevationDownload, mapDownload);
 
                 if (!await elevationDownload && !progress.IsCancelled)
@@ -810,18 +820,12 @@ namespace hajk
 
                 record.GPX = gpx.ToXml();
 
-                //Save now, creating the thumbnail is the part most likely to fail
-                await RouteDatabase.SaveRouteTrackAsync(record);
-
-                progress.Start(DownloadStep.Thumbnail);
-                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, gpx, record.LineColor);
                 if (thumbnail != null)
                 {
                     record.ImageBase64String = thumbnail;
-                    await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                progress.End(DownloadStep.Thumbnail, thumbnail != null ? StepOutcome.Done : StepOutcome.Failed);
+                await RouteDatabase.SaveRouteTrackAsync(record);
 
                 return true;
             }

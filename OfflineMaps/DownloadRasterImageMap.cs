@@ -82,8 +82,9 @@ namespace hajk
         /// Downloads the tiles of an offline map for the bounds: the map tiles and the satellite tiles, at the same time. The map tiles are skipped if
         /// OpenStreetMap is the map source, as it does not allow bulk downloads (<see cref="ReportSkippedMapTiles"/> tells the user).
         /// </summary>
+        /// <param name="afterMapDownload">Run when the map tiles are done, while the satellite tiles may still be downloading. Not run if the user cancelled.</param>
         /// <returns><c>true</c> if all the tiles that are downloaded are complete. <c>false</c> if the user cancelled.</returns>
-        public static async Task<bool> DownloadOfflineMapAsync(boundsType bounds, int id, OfflineMapProgress progress)
+        public static async Task<bool> DownloadOfflineMapAsync(boundsType bounds, int id, OfflineMapProgress progress, Func<Task>? afterMapDownload = null)
         {
             if (progress.IsCancelled)
             {
@@ -92,9 +93,21 @@ namespace hajk
 
             Task<bool> mapDownload = DownloadMapUnlessSkippedAsync(bounds, id, progress);
             Task<bool> satelliteDownload = DownloadSatelliteMapAsync(bounds, id, progress);
+            Task followUp = RunAfterMapDownloadAsync(mapDownload, progress, afterMapDownload);
             bool[] downloaded = await Task.WhenAll(mapDownload, satelliteDownload);
+            await followUp;
 
             return downloaded.All(complete => complete);
+        }
+
+        private static async Task RunAfterMapDownloadAsync(Task<bool> mapDownload, OfflineMapProgress progress, Func<Task>? action)
+        {
+            await mapDownload;
+
+            if (action != null && !progress.IsCancelled)
+            {
+                await action();
+            }
         }
 
         private static Task<bool> DownloadMapUnlessSkippedAsync(boundsType bounds, int id, OfflineMapProgress progress)
