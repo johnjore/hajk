@@ -6,13 +6,17 @@ namespace hajk.GPX
 {
     internal static partial class Menus
     {
+        public static Task DownloadAndSaveOfflineMap(GPXViewHolder vh)
+        {
+            return DownloadAndSaveOfflineMap(vh.Id);
+        }
+
         /// <summary>
         /// Downloads the map tiles, satellite tiles and elevation data of a route or track, and updates its ascent, descent, travel time, difficulty and thumbnail.
         /// </summary>
-        public static async Task DownloadAndSaveOfflineMap(GPXViewHolder vh)
+        public static async Task DownloadAndSaveOfflineMap(int id)
         {
-            int id = vh.Id;
-            Log.Information("Menus - Download and save the offline map of '{Name}' / '{Id}'", vh.Name?.Text, id);
+            Log.Information("Menus - Download and save the offline map of '{Id}'", id);
 
             //OpenStreetMap does not allow bulk downloads: its map tiles are skipped, the satellite tiles and elevation data are downloaded
             TileCache.ReportSkippedMapTiles();

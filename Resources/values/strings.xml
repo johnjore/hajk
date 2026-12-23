@@ -494,6 +494,8 @@
     <string name="gpx3d_no_satellite_tiles">There are no satellite tiles for this route. Download them with Save offline map.</string>
     <string name="gpx3d_elevation_problems">Elevation tiles: {0} missing, {1} unreadable\nTerrain samples unavailable: {2}\n\nContinue with incomplete map or elevation coverage?</string>
     <string name="gpx3d_continue">Continue</string>
+    <string name="gpx3d_download">Download</string>
+    <string name="gpx3d_osm_not_downloadable">OpenStreetMap does not allow its missing map tiles to be downloaded in bulk.</string>
     <string name="gpx3d_preflight_failed">Unable to validate the offline map and elevation tiles</string>
     <string name="gpx3d_no_elevation">No downloaded elevation tiles cover this route. Download its offline elevation data first.</string>
     <string name="gpx3d_view_failed">Unable to create the 3D view</string>

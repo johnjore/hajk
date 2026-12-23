@@ -120,6 +120,7 @@ namespace hajk.Fragments
             Android.Widget.ProgressBar? bar = view.FindViewById<Android.Widget.ProgressBar>(Resource.Id.gpx3dPreflightProgress);
             if (bar != null)
             {
+                bar.Visibility = ViewStates.Visible;
                 bar.Progress = Math.Clamp(progress, 0, 100);
             }
         }
@@ -181,8 +182,7 @@ namespace hajk.Fragments
                     {
                         Id = cached.RouteId,
                         GPXType = (GPXType)cached.GpxType,
-                        Name = cached.Name,
-                        LineColor = cached.LineColor
+                        Name = cached.Name
                     };
                     parsed = FromCache(cached);
                     minX = cached.MinX;
@@ -346,20 +346,51 @@ namespace hajk.Fragments
                 string message = mapStatus + "\n" + string.Format(context.GetString(Resource.String.gpx3d_elevation_problems),
                     missingElevationTiles, corruptElevationTiles, missingSamples);
 
+                //The map tiles of OpenStreetMap can't be downloaded in bulk
+                bool osmMapProblems = hasMapProblems && isMap && TileCache.IsOpenStreetMapSelected();
+                if (osmMapProblems)
+                {
+                    message = context.GetString(Resource.String.gpx3d_osm_not_downloadable) + "\n" + message;
+                }
+                bool canDownload = missingElevationTiles > 0 || (hasMapProblems && !osmMapProblems);
+
                 HidePreflightProgress(view);
-                _preflightDialog = new AndroidX.AppCompat.App.AlertDialog.Builder(context)
+                var dialog = new AndroidX.AppCompat.App.AlertDialog.Builder(context)
                     .SetTitle(Resource.String.gpx3d_preflight_title)
                     ?.SetMessage(message)
                     ?.SetCancelable(false)
                     ?.SetNegativeButton(Resource.String.Cancel, (_, _) => CancelPreflight())
-                    ?.SetPositiveButton(Resource.String.gpx3d_continue, (_, _) => _ = LoadRouteAsync(view))
-                    ?.Show();
+                    ?.SetPositiveButton(Resource.String.gpx3d_continue, (_, _) => _ = LoadRouteAsync(view));
+                if (canDownload)
+                {
+                    dialog?.SetNeutralButton(Resource.String.gpx3d_download, (_, _) => _ = DownloadTilesAsync(view, viewDestroyed));
+                }
+                _preflightDialog = dialog?.Show();
             }
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "3D pre-flight validation failed");
                 DisposeElevationFiles(elevationFiles);
                 ShowError(view, Resource.String.gpx3d_preflight_failed);
+            }
+        }
+
+        /// <summary>Downloads what "Save offline map" downloads, which covers the area of the 3D view, and then checks again.</summary>
+        private async Task DownloadTilesAsync(Android.Views.View view, CancellationToken viewDestroyed)
+        {
+            ReleasePrepared();
+            try
+            {
+                await GPX.Menus.DownloadAndSaveOfflineMap(Arguments?.GetInt(RouteIdArgument) ?? 0);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Fragment_gpx_3d - Unable to download the tiles for the 3D view");
+            }
+
+            if (!viewDestroyed.IsCancellationRequested)
+            {
+                await RunPreflightAsync(view, viewDestroyed);
             }
         }
 
@@ -387,7 +418,6 @@ namespace hajk.Fragments
                 RouteId = record.Id,
                 Name = record.Name ?? string.Empty,
                 GpxType = (int)record.GPXType,
-                LineColor = record.LineColor,
                 Segments = parsed.Segments.Select(segment => segment.Select(point =>
                     new ThreeDPreflightPoint { Latitude = point.Latitude, Longitude = point.Longitude, Elevation = point.Elevation }).ToList()).ToList(),
                 Bounds = new[] { parsed.Bounds.MinX, parsed.Bounds.MinY, parsed.Bounds.MaxX, parsed.Bounds.MaxY },
@@ -699,10 +729,11 @@ namespace hajk.Fragments
                         poiIcons,
                         detailMap = corridorMapTiles?.Data,
                         imagery = GetViewerName(_imagery),
+                        colourMode = View3DPreferences.GetColourMode(),
+                        exaggeration = View3DPreferences.GetExaggeration(),
                         viewExtent = Math.Max(
                             routeMaxX - routeMinX + 2 * padding,
                             routeMaxY - routeMinY + 2 * padding),
-                        color = record.LineColor ?? RouteTrackColors.DefaultFor(record.GPXType),
                         name = record.Name ?? string.Empty
                     };
 
@@ -743,6 +774,14 @@ namespace hajk.Fragments
                         else if (message.StartsWith(ImageryMessagePrefix, StringComparison.Ordinal))
                         {
                             _ = ChangeImageryAsync(message[ImageryMessagePrefix.Length..], prepared.Segments, tileClient, activeWebView);
+                        }
+                        else if (message.StartsWith(ColourModeMessagePrefix, StringComparison.Ordinal))
+                        {
+                            View3DPreferences.SetColourMode(message[ColourModeMessagePrefix.Length..]);
+                        }
+                        else if (message.StartsWith(ExaggerationMessagePrefix, StringComparison.Ordinal))
+                        {
+                            View3DPreferences.SetExaggeration(message[ExaggerationMessagePrefix.Length..]);
                         }
                     }));
                     _webView.LoadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
@@ -1426,6 +1465,8 @@ namespace hajk.Fragments
         private const string DetailReadyMessage = "HAJK_3D_DETAIL_READY";
         private const string DetailHighReadyMessage = "HAJK_3D_DETAIL_HIGH_READY";
         private const string ImageryMessagePrefix = "HAJK_3D_IMAGERY:";
+        private const string ColourModeMessagePrefix = "HAJK_3D_COLOUR:";
+        private const string ExaggerationMessagePrefix = "HAJK_3D_EXAGGERATION:";
 
         //The POI symbol whose icon marks the GPS position
         private const string GpsMarkerSymbol = "Dog";
@@ -2102,11 +2143,11 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 @keyframes spin{to{transform:rotate(360deg)}}
 #fatal{display:none;position:fixed;inset:16px;align-items:center;justify-content:center;text-align:center;padding:18px;background:#fff;color:#263238;border:1px solid #90a4ae;border-radius:8px;z-index:10}
 #fatal.visible{display:flex}
-#colour-mode,#terrain-exaggeration,#imagery{position:fixed;right:12px;z-index:4;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
-#colour-mode{top:12px}
-#terrain-exaggeration{top:52px}
-#imagery{top:92px}
+/* One line. Imagery is top left, where the switch of the 2D map is */
+#controls{position:fixed;top:16px;left:16px;right:4px;z-index:4;display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px;pointer-events:none}
+#colour-mode,#terrain-exaggeration,#imagery{pointer-events:auto;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
 #colour-mode button,#terrain-exaggeration button,#imagery button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
+#colour-mode button,#terrain-exaggeration button{padding-left:4px;padding-right:4px}
 #colour-mode button.active,#terrain-exaggeration button.active,#imagery button.active{background:#263238;color:#fff}
 #colour-mode button:focus-visible,#terrain-exaggeration button:focus-visible,#imagery button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
 #gps-marker{position:absolute;display:none;width:36px;height:36px;object-fit:contain;pointer-events:none;z-index:3;transform:translate(-50%,-100%);filter:drop-shadow(0 1px 2px #263238)}
@@ -2117,9 +2158,11 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <img id="gps-marker" alt="GPS position">
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
-<div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
-<div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
+<div id="controls">
 <div id="imagery" role="group" aria-label="Map or satellite imagery"><button type="button" data-imagery="map" aria-pressed="true" class="active">OSM</button><button type="button" data-imagery="satellite" aria-pressed="false">Satellite</button></div>
+<div id="colour-mode" role="group" aria-label="Line colour mode"><button type="button" data-mode="gradient">Gradient</button><button type="button" data-mode="elevation">Elevation</button></div>
+<div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1">1×</button><button type="button" data-exaggeration="2">2×</button><button type="button" data-exaggeration="3">3×</button></div>
+</div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
@@ -2141,37 +2184,38 @@ function initializeViewer(){
  // This allows closer inspection without moving the viewpoint below the terrain surface.
  const MIN_ZOOM=0.35,MAX_ZOOM=20;
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
- let routeColorMode='gradient';
- let terrainExaggeration=3;
- const verticalScale=1.5;
- const exaggerationButtons=document.querySelectorAll('#terrain-exaggeration button');
- exaggerationButtons.forEach(button=>button.addEventListener('click',()=>{
-  terrainExaggeration=Number(button.dataset.exaggeration);
-  exaggerationButtons.forEach(item=>{
-   const active=Number(item.dataset.exaggeration)===terrainExaggeration;
+ let routeColorMode=data.colourMode;
+ let terrainExaggeration=data.exaggeration;
+ function showActive(buttons,isActive){
+  buttons.forEach(item=>{
+   const active=isActive(item);
    item.classList.toggle('active',active);
    item.setAttribute('aria-pressed',String(active));
   });
+ }
+ const verticalScale=1.5;
+ const exaggerationButtons=document.querySelectorAll('#terrain-exaggeration button');
+ const showExaggeration=()=>showActive(exaggerationButtons,item=>Number(item.dataset.exaggeration)===terrainExaggeration);
+ showExaggeration();
+ exaggerationButtons.forEach(button=>button.addEventListener('click',()=>{
+  terrainExaggeration=Number(button.dataset.exaggeration);
+  showExaggeration();
+  console.log('HAJK_3D_EXAGGERATION:'+terrainExaggeration);
   scheduleDraw();
  }));
  const colourModeButtons=document.querySelectorAll('#colour-mode button');
+ const showColourMode=()=>showActive(colourModeButtons,item=>item.dataset.mode===routeColorMode);
+ showColourMode();
  colourModeButtons.forEach(button=>button.addEventListener('click',()=>{
   routeColorMode=button.dataset.mode;
-  colourModeButtons.forEach(item=>{
-   const active=item.dataset.mode===routeColorMode;
-   item.classList.toggle('active',active);
-   item.setAttribute('aria-pressed',String(active));
-  });
+  showColourMode();
+  console.log('HAJK_3D_COLOUR:'+routeColorMode);
   scheduleDraw();
  }));
  // The app has the tiles of the imagery. It answers a tap with showImagery() and replaceDetailMapTiles(), or with cancelImageryChange()
  const imageryButtons=document.querySelectorAll('#imagery button');
  window.showImagery=function(imagery){
-  imageryButtons.forEach(item=>{
-   const active=item.dataset.imagery===imagery;
-   item.classList.toggle('active',active);
-   item.setAttribute('aria-pressed',String(active));
-  });
+  showActive(imageryButtons,item=>item.dataset.imagery===imagery);
  };
  window.cancelImageryChange=function(){loadingElement.classList.add('hidden');};
  imageryButtons.forEach(button=>button.addEventListener('click',()=>{
@@ -2183,13 +2227,6 @@ function initializeViewer(){
  window.showImagery(data.imagery);
  const worldSize=40075016.68557849;
  const gridWidth=data.gridWidth,gridHeight=data.gridHeight;
- const routeColorMap={
-  Black:'#202124',DarkRed:'#8b0000',DarkGreen:'#006400',DarkYellow:'#9a8700',
-  DarkBlue:'#00008b',DarkMagenta:'#8b008b',DarkCyan:'#008b8b',LightGray:'#d3d3d3',
-  DarkGray:'#555555',Red:'#e53935',Green:'#2e7d32',Yellow:'#fdd835',Blue:'#1565c0',
-  Magenta:'#d81b60',Cyan:'#00acc1',White:'#ffffff',Transparent:'#e53935'
- };
- const routeColor=routeColorMap[data.color]||'#e53935';
  const validHeights=data.heights.filter(Number.isFinite);
  const minHeight=validHeights.length?Math.min.apply(null,validHeights):0;
  const maxHeight=validHeights.length?Math.max.apply(null,validHeights):1;
@@ -2265,7 +2302,7 @@ function initializeViewer(){
   'float miter=min(2.0,1.0/denominator);'+
   'vec2 offset=normal*aSide*miter*uLineWidthPx*vec2(2.0/uViewport.x,2.0/uViewport.y);'+
   'current.xy+=offset*current.w;gl_Position=current;vGrade=aGrade;vElevation=aElevation;}',
-  'precision mediump float;uniform vec4 uColor;uniform float uColorMode;varying float vGrade;varying float vElevation;'+
+  'precision mediump float;uniform float uColorMode;varying float vGrade;varying float vElevation;'+
   'vec3 gradientColour(float grade){'+
   'if(grade<3.0)return vec3(0.10,0.72,0.24);'+
   'if(grade<9.0)return mix(vec3(0.10,0.72,0.24),vec3(0.65,0.82,0.16),(grade-3.0)/6.0);'+
@@ -2283,9 +2320,9 @@ function initializeViewer(){
   'if(t<0.67)return mix(vec3(0.10,0.75,0.25),vec3(0.95,0.90,0.05),(t-0.50)/0.17);'+
   'if(t<0.84)return mix(vec3(0.95,0.90,0.05),vec3(1.0,0.45,0.05),(t-0.67)/0.17);'+
   'return mix(vec3(1.0,0.45,0.05),vec3(0.90,0.05,0.05),(t-0.84)/0.16);}'+
-  'void main(){vec3 colour=uColorMode<0.5?uColor.rgb:(uColorMode<1.5?gradientColour(vGrade):elevationColour(vElevation));gl_FragColor=vec4(colour,1.0);}',
+  'void main(){vec3 colour=uColorMode<0.5?gradientColour(vGrade):elevationColour(vElevation);gl_FragColor=vec4(colour,1.0);}',
   ['aPosition','aPrevious','aNext','aSide','aGrade','aElevation'],
-  cameraUniforms.concat(['uLineWidthPx','uColor','uColorMode'])
+  cameraUniforms.concat(['uLineWidthPx','uColorMode'])
  );
  const markerProgram=createProgram(
   'attribute vec3 aPosition;'+commonUniformDeclarations+'uniform float uPointSize;'+
@@ -2860,9 +2897,7 @@ function initializeViewer(){
    bindAttribute(route.lineBuffer,ra.aGrade,1,stride,10*4);
    bindAttribute(route.lineBuffer,ra.aElevation,1,stride,11*4);
    gl.uniform1f(ru.uLineWidthPx,3.5);
-   gl.uniform1f(ru.uColorMode,routeColorMode==='line'?0:(routeColorMode==='gradient'?1:2));
-   const color=hexToRgba(routeColor);
-   gl.uniform4f(ru.uColor,color[0],color[1],color[2],1);
+   gl.uniform1f(ru.uColorMode,routeColorMode==='gradient'?0:1);
    for(const segment of route.draws)gl.drawArrays(gl.TRIANGLE_STRIP,segment.first,segment.count);
   }
   if(route.markerCount){
@@ -2934,10 +2969,6 @@ function initializeViewer(){
   gpsMarker.style.left=((xNdc+1)/2*canvas.clientWidth)+'px';
   gpsMarker.style.top=((1-yNdc)/2*canvas.clientHeight)+'px';
   gpsMarker.style.display='block';
- }
- function hexToRgba(hex){
-  const value=parseInt(hex.replace('#',''),16);
-  return [((value>>16)&255)/255,((value>>8)&255)/255,(value&255)/255,1];
  }
  function scheduleDraw(){
   if(framePending)return;
