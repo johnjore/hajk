@@ -765,13 +765,16 @@ namespace hajk
                 //contains recorded elevations. Download DEM coverage independently from
                 //the optional lookup used to fill missing GPX point elevations.
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
-                if (!await Elevation.DownloadElevationData(gpx, progress, tileBounds) && !progress.IsCancelled)
+                //All downloads run at the same time. A step that did not work says so in the progress view
+                Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress, tileBounds);
+                Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress);
+                await Task.WhenAll(elevationDownload, mapDownload);
+
+                if (!await elevationDownload && !progress.IsCancelled)
                 {
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
-                //A step that did not work says so in the progress view
-                await DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress);
                 if (progress.IsCancelled)
                 {
                     Log.Information("GpxImporter - Updating route or track {Id} is cancelled", id);

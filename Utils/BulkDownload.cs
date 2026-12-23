@@ -202,13 +202,14 @@ namespace hajk.Utilities
                 }]
             };
 
-            //Download elevation data
-            await Elevation.DownloadElevationData(gpx, progress);
-
             var bounds = gpx.Waypoints.GetBounds();
 
-            //Get all missing tiles
-            return await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId, progress);
+            //Get all missing elevation and map tiles, at the same time
+            Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress);
+            Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId, progress);
+            await Task.WhenAll(elevationDownload, mapDownload);
+
+            return await mapDownload;
         }
     }
 }

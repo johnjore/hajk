@@ -79,7 +79,7 @@ namespace hajk
         }
 
         /// <summary>
-        /// Downloads the tiles of an offline map for the bounds: the map tiles and the satellite tiles. The map tiles are skipped if
+        /// Downloads the tiles of an offline map for the bounds: the map tiles and the satellite tiles, at the same time. The map tiles are skipped if
         /// OpenStreetMap is the map source, as it does not allow bulk downloads (<see cref="ReportSkippedMapTiles"/> tells the user).
         /// </summary>
         /// <returns><c>true</c> if all the tiles that are downloaded are complete. <c>false</c> if the user cancelled.</returns>
@@ -90,19 +90,22 @@ namespace hajk
                 return false;
             }
 
-            bool mapDownloaded = true;
+            Task<bool> mapDownload = DownloadMapUnlessSkippedAsync(bounds, id, progress);
+            Task<bool> satelliteDownload = DownloadSatelliteMapAsync(bounds, id, progress);
+            bool[] downloaded = await Task.WhenAll(mapDownload, satelliteDownload);
+
+            return downloaded.All(complete => complete);
+        }
+
+        private static Task<bool> DownloadMapUnlessSkippedAsync(boundsType bounds, int id, OfflineMapProgress progress)
+        {
             if (IsOpenStreetMapSelected())
             {
                 progress.End(DownloadStep.Navigation, StepOutcome.Skipped);
-            }
-            else
-            {
-                mapDownloaded = await DownloadMapAsync(bounds, id, progress);
+                return Task.FromResult(true);
             }
 
-            bool satelliteDownloaded = !progress.IsCancelled && await DownloadSatelliteMapAsync(bounds, id, progress);
-
-            return mapDownloaded && satelliteDownloaded;
+            return DownloadMapAsync(bounds, id, progress);
         }
 
         /// <summary>
