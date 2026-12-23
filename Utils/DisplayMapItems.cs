@@ -213,7 +213,8 @@ namespace hajk
 
                 map.Layers.Add(routeLayer);
 
-                return await RenderThumbnailAsync(map, bounds);
+                string credits = tileLayer == null ? string.Empty : MapAttribution.GetCreditsText(TileCache.ResolveBrowseTileServer().SourceName);
+                return AddCredits(await RenderThumbnailAsync(map, bounds), credits);
             }
             catch (Exception ex)
             {
@@ -227,6 +228,45 @@ namespace hajk
                 tileLayer?.Dispose();
                 routeLayer?.Dispose();
             }
+        }
+
+        /// <summary>Writes the credits of the map in the bottom right corner of the image, as the tile providers require.</summary>
+        /// <returns>The image as a Base64 string.</returns>
+        private static string AddCredits(byte[] image, string credits)
+        {
+            if (credits.Length == 0)
+            {
+                return Convert.ToBase64String(image);
+            }
+
+            using var options = new Android.Graphics.BitmapFactory.Options { InMutable = true };
+            using var bitmap = Android.Graphics.BitmapFactory.DecodeByteArray(image, 0, image.Length, options)
+                ?? throw new InvalidOperationException("The thumbnail could not be decoded");
+            using var canvas = new Android.Graphics.Canvas(bitmap);
+            using var paint = new Android.Graphics.Paint(Android.Graphics.PaintFlags.AntiAlias)
+            {
+                Color = Android.Graphics.Color.Black,
+                TextAlign = Android.Graphics.Paint.Align.Right,
+            };
+
+            float density = Platform.AppContext.Resources?.DisplayMetrics?.Density ?? 1;
+            float margin = 4 * density;
+            paint.TextSize = 9 * density;
+
+            //Smaller if the credits are wider than the image
+            float width = paint.MeasureText(credits);
+            if (width > bitmap.Width - 2 * margin)
+            {
+                paint.TextSize *= (bitmap.Width - 2 * margin) / width;
+            }
+
+            //A white glow, so the text can be read on a dark map
+            paint.SetShadowLayer(2 * density, 0, 0, Android.Graphics.Color.White);
+            canvas.DrawText(credits, bitmap.Width - margin, bitmap.Height - margin, paint);
+
+            using var output = new MemoryStream();
+            bitmap.Compress(Android.Graphics.Bitmap.CompressFormat.Png!, 100, output);
+            return Convert.ToBase64String(output.ToArray());
         }
 
         /// <summary>
@@ -286,7 +326,7 @@ namespace hajk
         /// <summary>
         /// Zooms the thumbnail map to the extent of the GPX, waits for the tiles and the symbols, then renders the map to an image.
         /// </summary>
-        private static async Task<string?> RenderThumbnailAsync(Mapsui.Map map, boundsType bounds)
+        private static async Task<byte[]> RenderThumbnailAsync(Mapsui.Map map, boundsType bounds)
         {
             map.Navigator.SetSize(GetThumbnailWidthPixels(), ThumbnailViewportHeight);
 
@@ -316,7 +356,7 @@ namespace hajk
             using var bitmap = renderer.RenderToBitmapStream(map);
             bitmap.Position = 0;
 
-            return Convert.ToBase64String(bitmap.ToArray());
+            return bitmap.ToArray();
         }
 
         /// <summary>

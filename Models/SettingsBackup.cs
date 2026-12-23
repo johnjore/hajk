@@ -37,6 +37,10 @@
         public string? CustomToken { get; set; }
         public string? CustomAttributionText { get; set; }
         public string? CustomAttributionUrl { get; set; }
+        public string? CustomSatelliteServerUrl { get; set; }
+        public string? CustomSatelliteToken { get; set; }
+        public string? CustomSatelliteAttributionText { get; set; }
+        public string? CustomSatelliteAttributionUrl { get; set; }
         public string? MapboxToken { get; set; }
         public string? StadiaToken { get; set; }
         public string? ThunderforestToken { get; set; }
