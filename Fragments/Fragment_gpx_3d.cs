@@ -181,8 +181,7 @@ namespace hajk.Fragments
                     {
                         Id = cached.RouteId,
                         GPXType = (GPXType)cached.GpxType,
-                        Name = cached.Name,
-                        LineColor = cached.LineColor
+                        Name = cached.Name
                     };
                     parsed = FromCache(cached);
                     minX = cached.MinX;
@@ -387,7 +386,6 @@ namespace hajk.Fragments
                 RouteId = record.Id,
                 Name = record.Name ?? string.Empty,
                 GpxType = (int)record.GPXType,
-                LineColor = record.LineColor,
                 Segments = parsed.Segments.Select(segment => segment.Select(point =>
                     new ThreeDPreflightPoint { Latitude = point.Latitude, Longitude = point.Longitude, Elevation = point.Elevation }).ToList()).ToList(),
                 Bounds = new[] { parsed.Bounds.MinX, parsed.Bounds.MinY, parsed.Bounds.MaxX, parsed.Bounds.MaxY },
@@ -702,7 +700,6 @@ namespace hajk.Fragments
                         viewExtent = Math.Max(
                             routeMaxX - routeMinX + 2 * padding,
                             routeMaxY - routeMinY + 2 * padding),
-                        color = record.LineColor ?? RouteTrackColors.DefaultFor(record.GPXType),
                         name = record.Name ?? string.Empty
                     };
 
@@ -2117,7 +2114,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <img id="gps-marker" alt="GPS position">
 <div id="rendering"><div class="spinner"></div></div>
 <div id="fatal"></div>
-<div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
+<div id="colour-mode" role="group" aria-label="Line colour mode"><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
 <div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
 <div id="imagery" role="group" aria-label="Map or satellite imagery"><button type="button" data-imagery="map" aria-pressed="true" class="active">OSM</button><button type="button" data-imagery="satellite" aria-pressed="false">Satellite</button></div>
 <script>
@@ -2183,13 +2180,6 @@ function initializeViewer(){
  window.showImagery(data.imagery);
  const worldSize=40075016.68557849;
  const gridWidth=data.gridWidth,gridHeight=data.gridHeight;
- const routeColorMap={
-  Black:'#202124',DarkRed:'#8b0000',DarkGreen:'#006400',DarkYellow:'#9a8700',
-  DarkBlue:'#00008b',DarkMagenta:'#8b008b',DarkCyan:'#008b8b',LightGray:'#d3d3d3',
-  DarkGray:'#555555',Red:'#e53935',Green:'#2e7d32',Yellow:'#fdd835',Blue:'#1565c0',
-  Magenta:'#d81b60',Cyan:'#00acc1',White:'#ffffff',Transparent:'#e53935'
- };
- const routeColor=routeColorMap[data.color]||'#e53935';
  const validHeights=data.heights.filter(Number.isFinite);
  const minHeight=validHeights.length?Math.min.apply(null,validHeights):0;
  const maxHeight=validHeights.length?Math.max.apply(null,validHeights):1;
@@ -2265,7 +2255,7 @@ function initializeViewer(){
   'float miter=min(2.0,1.0/denominator);'+
   'vec2 offset=normal*aSide*miter*uLineWidthPx*vec2(2.0/uViewport.x,2.0/uViewport.y);'+
   'current.xy+=offset*current.w;gl_Position=current;vGrade=aGrade;vElevation=aElevation;}',
-  'precision mediump float;uniform vec4 uColor;uniform float uColorMode;varying float vGrade;varying float vElevation;'+
+  'precision mediump float;uniform float uColorMode;varying float vGrade;varying float vElevation;'+
   'vec3 gradientColour(float grade){'+
   'if(grade<3.0)return vec3(0.10,0.72,0.24);'+
   'if(grade<9.0)return mix(vec3(0.10,0.72,0.24),vec3(0.65,0.82,0.16),(grade-3.0)/6.0);'+
@@ -2283,9 +2273,9 @@ function initializeViewer(){
   'if(t<0.67)return mix(vec3(0.10,0.75,0.25),vec3(0.95,0.90,0.05),(t-0.50)/0.17);'+
   'if(t<0.84)return mix(vec3(0.95,0.90,0.05),vec3(1.0,0.45,0.05),(t-0.67)/0.17);'+
   'return mix(vec3(1.0,0.45,0.05),vec3(0.90,0.05,0.05),(t-0.84)/0.16);}'+
-  'void main(){vec3 colour=uColorMode<0.5?uColor.rgb:(uColorMode<1.5?gradientColour(vGrade):elevationColour(vElevation));gl_FragColor=vec4(colour,1.0);}',
+  'void main(){vec3 colour=uColorMode<0.5?gradientColour(vGrade):elevationColour(vElevation);gl_FragColor=vec4(colour,1.0);}',
   ['aPosition','aPrevious','aNext','aSide','aGrade','aElevation'],
-  cameraUniforms.concat(['uLineWidthPx','uColor','uColorMode'])
+  cameraUniforms.concat(['uLineWidthPx','uColorMode'])
  );
  const markerProgram=createProgram(
   'attribute vec3 aPosition;'+commonUniformDeclarations+'uniform float uPointSize;'+
@@ -2860,9 +2850,7 @@ function initializeViewer(){
    bindAttribute(route.lineBuffer,ra.aGrade,1,stride,10*4);
    bindAttribute(route.lineBuffer,ra.aElevation,1,stride,11*4);
    gl.uniform1f(ru.uLineWidthPx,3.5);
-   gl.uniform1f(ru.uColorMode,routeColorMode==='line'?0:(routeColorMode==='gradient'?1:2));
-   const color=hexToRgba(routeColor);
-   gl.uniform4f(ru.uColor,color[0],color[1],color[2],1);
+   gl.uniform1f(ru.uColorMode,routeColorMode==='gradient'?0:1);
    for(const segment of route.draws)gl.drawArrays(gl.TRIANGLE_STRIP,segment.first,segment.count);
   }
   if(route.markerCount){
@@ -2934,10 +2922,6 @@ function initializeViewer(){
   gpsMarker.style.left=((xNdc+1)/2*canvas.clientWidth)+'px';
   gpsMarker.style.top=((1-yNdc)/2*canvas.clientHeight)+'px';
   gpsMarker.style.display='block';
- }
- function hexToRgba(hex){
-  const value=parseInt(hex.replace('#',''),16);
-  return [((value>>16)&255)/255,((value>>8)&255)/255,(value&255)/255,1];
  }
  function scheduleDraw(){
   if(framePending)return;

@@ -93,7 +93,6 @@ namespace hajk.Data
         public string Name { get; set; } = string.Empty;
         public int RouteId { get; set; }
         public int GpxType { get; set; }
-        public string? LineColor { get; set; }
         public List<List<ThreeDPreflightPoint>> Segments { get; set; } = new();
         public double[] Bounds { get; set; } = Array.Empty<double>();
         public int PointCount { get; set; }
