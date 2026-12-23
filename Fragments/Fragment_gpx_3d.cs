@@ -2111,11 +2111,11 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 @keyframes spin{to{transform:rotate(360deg)}}
 #fatal{display:none;position:fixed;inset:16px;align-items:center;justify-content:center;text-align:center;padding:18px;background:#fff;color:#263238;border:1px solid #90a4ae;border-radius:8px;z-index:10}
 #fatal.visible{display:flex}
-/* Imagery is top left, where the switch of the 2D map is. Landscape: one line. Portrait: the exaggeration is on a line of its own */
-#controls{position:fixed;top:16px;left:16px;right:16px;z-index:4;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;pointer-events:none}
-@media (orientation:portrait){#controls{row-gap:4px}#controls::after{content:"";flex-basis:100%;order:1}#terrain-exaggeration{order:2}}
+/* One line. Imagery is top left, where the switch of the 2D map is */
+#controls{position:fixed;top:16px;left:16px;right:4px;z-index:4;display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px;pointer-events:none}
 #colour-mode,#terrain-exaggeration,#imagery{pointer-events:auto;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
 #colour-mode button,#terrain-exaggeration button,#imagery button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
+#colour-mode button,#terrain-exaggeration button{padding-left:4px;padding-right:4px}
 #colour-mode button.active,#terrain-exaggeration button.active,#imagery button.active{background:#263238;color:#fff}
 #colour-mode button:focus-visible,#terrain-exaggeration button:focus-visible,#imagery button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
 #gps-marker{position:absolute;display:none;width:36px;height:36px;object-fit:contain;pointer-events:none;z-index:3;transform:translate(-50%,-100%);filter:drop-shadow(0 1px 2px #263238)}
