@@ -765,13 +765,26 @@ namespace hajk
                 //contains recorded elevations. Download DEM coverage independently from
                 //the optional lookup used to fill missing GPX point elevations.
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
-                if (!await Elevation.DownloadElevationData(gpx, progress, tileBounds) && !progress.IsCancelled)
+                //All downloads run at the same time. A step that did not work says so in the progress view
+                Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress, tileBounds);
+
+                //The thumbnail only needs the map tiles, so it does not wait for the other downloads
+                string? thumbnail = null;
+                string? lineColor = record.LineColor;
+                GPXType type = record.GPXType;
+                Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress, async () =>
+                {
+                    progress.Start(DownloadStep.Thumbnail);
+                    thumbnail = await DisplayMapItems.CreateThumbnailAsync(type, gpx, lineColor);
+                    progress.End(DownloadStep.Thumbnail, thumbnail != null ? StepOutcome.Done : StepOutcome.Failed);
+                });
+                await Task.WhenAll(elevationDownload, mapDownload);
+
+                if (!await elevationDownload && !progress.IsCancelled)
                 {
                     Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
-                //A step that did not work says so in the progress view
-                await DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress);
                 if (progress.IsCancelled)
                 {
                     Log.Information("GpxImporter - Updating route or track {Id} is cancelled", id);
@@ -807,18 +820,12 @@ namespace hajk
 
                 record.GPX = gpx.ToXml();
 
-                //Save now, creating the thumbnail is the part most likely to fail
-                await RouteDatabase.SaveRouteTrackAsync(record);
-
-                progress.Start(DownloadStep.Thumbnail);
-                string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(record.GPXType, gpx, record.LineColor);
                 if (thumbnail != null)
                 {
                     record.ImageBase64String = thumbnail;
-                    await RouteDatabase.SaveRouteTrackAsync(record);
                 }
 
-                progress.End(DownloadStep.Thumbnail, thumbnail != null ? StepOutcome.Done : StepOutcome.Failed);
+                await RouteDatabase.SaveRouteTrackAsync(record);
 
                 return true;
             }
