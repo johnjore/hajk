@@ -173,6 +173,7 @@
     <string name="offline_map_step_navigation">Navigation tiles</string>
     <string name="offline_map_step_satellite">Satellite tiles (3D view)</string>
     <string name="offline_map_step_thumbnail">Update thumbnail</string>
+    <string name="offline_map_step_cache_3d">3D cache preparation</string>
     <string name="offline_map_step_done">Done</string>
     <string name="offline_map_step_skipped">Skipped</string>
     <string name="offline_map_step_failed">Failed</string>

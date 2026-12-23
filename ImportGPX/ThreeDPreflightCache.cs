@@ -69,16 +69,21 @@ namespace hajk.Data
             }
         }
 
+        /// <summary>The start of every key. Change it when what is cached changes.</summary>
+        public const string KeyVersion = "3d-preflight-v3";
+
         /// <summary>
-        /// Removes the entries made for another version of the route database. Their key can never be asked for again.
+        /// Removes what can't be used any more: the other entries of the route or track, and the entries with the previous kind of key.
         /// </summary>
-        public static void RemoveStale(string routeDatabaseVersion)
+        /// <param name="keepKey">The entry to keep. Empty: the route or track is deleted, all its entries are removed.</param>
+        public static void RemoveOtherEntries(int routeId, string keepKey)
         {
             lock (Sync)
             {
                 try
                 {
-                    Open().Execute($"DELETE FROM {nameof(CacheRow)} WHERE instr(Key, ?) = 0", $"|{routeDatabaseVersion}|");
+                    Open().Execute($"DELETE FROM {nameof(CacheRow)} WHERE (instr(Key, ?) = 1 AND Key <> ?) OR instr(Key, '3d-preflight-v2|') = 1",
+                        $"{KeyVersion}|{routeId}|", keepKey);
                 }
                 catch (Exception ex)
                 {
@@ -105,6 +110,7 @@ namespace hajk.Data
         public double[] XCoordinates { get; set; } = Array.Empty<double>();
         public double[] ZCoordinates { get; set; } = Array.Empty<double>();
         public float[] Heights { get; set; } = Array.Empty<float>();
+        public List<int[]> MapTilesZoom14 { get; set; } = new();
         public List<int[]> MapTilesZoom15 { get; set; } = new();
         public List<int[]> MapTilesZoom16 { get; set; } = new();
         public List<int[]> MissingElevationTiles { get; set; } = new();

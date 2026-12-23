@@ -72,20 +72,6 @@ namespace hajk.Data
             }
         }
 
-        /// <summary>Stable-enough version token used to invalidate derived route caches after database updates.</summary>
-        public static string GetCacheVersion()
-        {
-            try
-            {
-                var info = new FileInfo(_databasePath);
-                return info.Exists ? $"{info.Length}:{info.LastWriteTimeUtc.Ticks}" : "missing";
-            }
-            catch
-            {
-                return "unavailable";
-            }
-        }
-
         /// <summary>
         /// Gets all routes, including the GPX and thumbnail columns.
         /// </summary>
@@ -171,6 +157,7 @@ namespace hajk.Data
         {
             ArgumentNullException.ThrowIfNull(routeTrack);
 
+            ThreeDPreflightCache.RemoveOtherEntries(routeTrack.Id, string.Empty);
             return _database.DeleteAsync(routeTrack);
         }
 
@@ -180,6 +167,7 @@ namespace hajk.Data
         /// <returns>The number of rows deleted (0 if it does not exist).</returns>
         public static Task<int> DeleteRouteTrackAsync(int id)
         {
+            ThreeDPreflightCache.RemoveOtherEntries(id, string.Empty);
             return _database.DeleteAsync<GPXDataRouteTrack>(id);
         }
     }

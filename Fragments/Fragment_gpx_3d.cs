@@ -16,7 +16,7 @@ using SQLite;
 namespace hajk.Fragments
 {
     /// <summary>Displays a saved route or track on locally cached elevation data in an interactive 3D view.</summary>
-    public sealed class Fragment_gpx_3d : AndroidX.Fragment.App.Fragment
+    public sealed partial class Fragment_gpx_3d : AndroidX.Fragment.App.Fragment
     {
         private const string RouteIdArgument = "route_id";
         private const double FineTerrainSpacing = 30;
@@ -147,43 +147,31 @@ namespace hajk.Fragments
             try
             {
                 int routeId = Arguments?.GetInt(RouteIdArgument) ?? 0;
-                string routeVersion = RouteDatabase.GetCacheVersion();
-                string cacheKey = string.Join("|",
-                    "3d-preflight-v2", routeId, routeVersion,
-                    DetailMapZoom, DetailMapHighZoom, DetailMapCorridorRadiusMeters,
-                    Fragment_Preferences.Elevation_Tile_Zoom,
-                    FineTerrainSpacing, CoarseTerrainSpacing, FineTerrainPadding,
-                    MaxFineTerrainIntervals, MaxCoarseTerrainIntervals);
-
                 var stageTimer = Stopwatch.StartNew();
+                GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(routeId);
+                Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Route database read: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
+                SetPreflightProgress(view, 4);
+                if (record?.GPX == null)
+                {
+                    ShowError(view, Resource.String.route_track_load_failed);
+                    return;
+                }
+
+                string gpx = record.GPX;
+                string cacheKey = string.Empty;
                 ThreeDPreflightCachePayload? cached = await Task.Run(() =>
                 {
-                    ThreeDPreflightCache.RemoveStale(routeVersion);
-                    return ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey);
+                    cacheKey = GetCacheKey(routeId, gpx);
+                    return GetUsableCache(cacheKey);
                 });
-                if (cached != null && cached.MissingElevationTiles.Any(tile =>
-                    File.Exists(System.IO.Path.Combine(Fragment_Preferences.LiveData,
-                        Fragment_Preferences.GeoTiffFolder, $"{tile[0]}-{tile[1]}-{tile[2]}.tif"))))
-                {
-                    Serilog.Log.Information("Fragment_gpx_3d - Cached terrain has missing source tiles that are now available; refreshing terrain samples");
-                    cached = null;
-                }
-                GPXDataRouteTrack? record;
                 ParsedGpxData parsed;
                 double minX, minY, maxX, maxY;
                 double[] xCoordinates, zCoordinates;
                 float[] heights;
                 var elevationDiagnostics = new ElevationDiagnostics();
-                HashSet<(int X, int Y)>? cachedMapSelection = null;
 
                 if (cached != null)
                 {
-                    record = new GPXDataRouteTrack
-                    {
-                        Id = cached.RouteId,
-                        GPXType = (GPXType)cached.GpxType,
-                        Name = cached.Name
-                    };
                     parsed = FromCache(cached);
                     minX = cached.MinX;
                     minY = cached.MinY;
@@ -192,9 +180,6 @@ namespace hajk.Fragments
                     xCoordinates = cached.XCoordinates;
                     zCoordinates = cached.ZCoordinates;
                     heights = cached.Heights;
-                    cachedMapSelection = cached.MapTilesZoom15.Count > 0
-                        ? cached.MapTilesZoom15.Select(tile => (X: tile[0], Y: tile[1])).ToHashSet()
-                        : null;
                     RestoreElevationDiagnostics(cached, heights, elevationDiagnostics);
                     Serilog.Log.Information(
                         "Fragment_gpx_3d PERF - Preflight cache hit: route lookup, GPX parsing, bounds/grid calculation and elevation sampling skipped ({CacheBytes} bytes of terrain samples)",
@@ -202,17 +187,8 @@ namespace hajk.Fragments
                 }
                 else
                 {
-                    record = await RouteDatabase.GetRouteTrackAsync(routeId);
-                    Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Route database read: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
-                    SetPreflightProgress(view, 4);
-                    if (record?.GPX == null)
-                    {
-                        ShowError(view, Resource.String.route_track_load_failed);
-                        return;
-                    }
-
                     stageTimer.Restart();
-                    parsed = await Task.Run(() => ParseGpxFor3D(record.GPX));
+                    parsed = await Task.Run(() => ParseGpxFor3D(gpx));
                     Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - GPX streaming parse and extraction: {ElapsedMs} ms ({XmlChars} chars, {PointCount} points, {SegmentCount} segments)",
                         stageTimer.ElapsedMilliseconds, record.GPX.Length, parsed.PointCount, parsed.Segments.Count);
                     if (parsed.PointCount < 2)
@@ -222,20 +198,7 @@ namespace hajk.Fragments
                     }
 
                     stageTimer.Restart();
-                    var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsed.Bounds;
-                    const double worldSize = 40075016.68557849;
-                    double maximumLatitude = Math.Min(parsed.MaximumAbsoluteLatitude, 85.05112878);
-                    double latitudeCosine = Math.Cos(maximumLatitude * Math.PI / 180);
-                    double projectedCorridorRadius = DetailMapCorridorRadiusMeters / Math.Max(latitudeCosine, 0.08);
-                    double mapTileSize = worldSize / (1 << DetailMapZoom);
-                    double padding = projectedCorridorRadius + mapTileSize * Math.Sqrt(2);
-                    minX = routeMinX - padding;
-                    minY = routeMinY - padding;
-                    maxX = routeMaxX + padding;
-                    maxY = routeMaxY + padding;
-                    xCoordinates = BuildTerrainAxis(minX, maxX, routeMinX, routeMaxX);
-                    zCoordinates = BuildTerrainAxis(minY, maxY, routeMinY, routeMaxY);
-                    Array.Reverse(zCoordinates);
+                    (minX, minY, maxX, maxY, xCoordinates, zCoordinates) = BuildTerrainGrid(parsed);
                     Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Terrain bounds and grid axes: {ElapsedMs} ms ({GridWidth}x{GridHeight})",
                         stageTimer.ElapsedMilliseconds, xCoordinates.Length, zCoordinates.Length);
                     SetPreflightProgress(view, 5);
@@ -262,40 +225,40 @@ namespace hajk.Fragments
                 stageTimer.Restart();
                 HashSet<(int X, int Y)>? selectedMapTiles = null;
 
-                //The selection is cached for the map: the satellite imagery can have another zoom level
                 bool isMap = _imagery == MapImagery.Map;
+                int zoom = GetDetailZooms(_imagery).Zoom;
+                HashSet<(int X, int Y)>? cachedSelection = GetCachedSelection(cached, zoom);
                 CorridorMapTileSet? mapTiles = await Task.Run(() =>
-                    LoadCorridorMapTiles(parsed.Segments, GetDetailZooms(_imagery).Zoom, _imagery, isMap ? cachedMapSelection : null,
-                        selection =>
-                        {
-                            if (isMap)
-                            {
-                                selectedMapTiles = selection;
-                            }
-                        }));
+                    LoadCorridorMapTiles(parsed.Segments, zoom, _imagery, cachedSelection,
+                        selection => selectedMapTiles = selection));
                 Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Map tile lookup: {ElapsedMs} ms ({MissingTiles} missing; selection {SelectionMode})",
                     stageTimer.ElapsedMilliseconds, mapTiles?.MissingTileCount ?? -1,
-                    isMap && cachedMapSelection != null ? "cached" : "calculated");
+                    cachedSelection != null ? "cached" : "calculated");
                 SetPreflightProgress(view, 100);
 
                 //Not cached when a tile could not be read, so that it is read again after it has been downloaded again
-                if (cached == null && record != null && elevationDiagnostics.CorruptTiles.Count == 0)
+                if (cached == null && elevationDiagnostics.CorruptTiles.Count == 0)
                 {
                     var payload = ToCache(record, parsed, minX, minY, maxX, maxY,
                         xCoordinates, zCoordinates, heights,
-                        selectedMapTiles ?? Enumerable.Empty<(int X, int Y)>(), elevationDiagnostics);
-                    await Task.Run(() => ThreeDPreflightCache.Put(cacheKey, payload));
+                        Enumerable.Empty<(int X, int Y)>(), elevationDiagnostics);
+                    if (selectedMapTiles != null) SetCachedSelection(payload, zoom, selectedMapTiles);
+                    await Task.Run(() =>
+                    {
+                        ThreeDPreflightCache.Put(cacheKey, payload);
+                        ThreeDPreflightCache.RemoveOtherEntries(routeId, cacheKey);
+                    });
                 }
-                else if (cached != null && cached.MapTilesZoom15.Count == 0 && selectedMapTiles != null)
+                else if (cached != null && cachedSelection == null && selectedMapTiles != null)
                 {
-                    cached.MapTilesZoom15 = selectedMapTiles.Select(tile => new[] { tile.X, tile.Y }).ToList();
+                    SetCachedSelection(cached, zoom, selectedMapTiles);
                     await Task.Run(() => ThreeDPreflightCache.Put(cacheKey, cached));
                 }
 
                 int missingMapTiles = mapTiles?.MissingTileCount ?? -1;
                 _prepared = new Prepared3DData
                 {
-                    Record = record!,
+                    Record = record,
                     CacheKey = cacheKey,
                     Segments = parsed.Segments,
                     Bounds = parsed.Bounds,
@@ -1958,20 +1921,15 @@ namespace hajk.Fragments
 
                 var timer = Stopwatch.StartNew();
 
-                //The selection is cached for the map: the satellite imagery can have other zoom levels
-                ThreeDPreflightCachePayload? cachedPayload = imagery == MapImagery.Map
-                    ? await Task.Run(() => ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey))
-                    : null;
-                HashSet<(int X, int Y)>? cachedSelection = cachedPayload != null && cachedPayload.MapTilesZoom16.Count > 0
-                    ? cachedPayload.MapTilesZoom16.Select(tile => (X: tile[0], Y: tile[1])).ToHashSet()
-                    : null;
+                ThreeDPreflightCachePayload? cachedPayload = await Task.Run(() => ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey));
+                HashSet<(int X, int Y)>? cachedSelection = GetCachedSelection(cachedPayload, DetailMapHighZoom);
                 HashSet<(int X, int Y)>? selectedTiles = null;
                 CorridorMapTileSet? highZoomTiles = await Task.Run(() =>
                     LoadCorridorMapTiles(routeSegments, DetailMapHighZoom, imagery, cachedSelection,
                         selection => selectedTiles = selection));
                 if (cachedPayload != null && cachedSelection == null && selectedTiles != null)
                 {
-                    cachedPayload.MapTilesZoom16 = selectedTiles.Select(tile => new[] { tile.X, tile.Y }).ToList();
+                    SetCachedSelection(cachedPayload, DetailMapHighZoom, selectedTiles);
                     await Task.Run(() => ThreeDPreflightCache.Put(cacheKey, cachedPayload));
                 }
                 if (highZoomTiles == null)
