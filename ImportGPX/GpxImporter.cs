@@ -827,6 +827,14 @@ namespace hajk
 
                 await RouteDatabase.SaveRouteTrackAsync(record);
 
+                //After the save, as the cache is made from the saved GPX. A failure does not fail the update: the 3D view prepares it then
+                if (!progress.IsCancelled)
+                {
+                    progress.Start(DownloadStep.Cache3D);
+                    bool prepared = await Fragments.Fragment_gpx_3d.PrepareCacheAsync(id, percent => progress.Report(DownloadStep.Cache3D, percent, string.Empty));
+                    progress.End(DownloadStep.Cache3D, prepared ? StepOutcome.Done : StepOutcome.Failed);
+                }
+
                 return true;
             }
             catch (Exception ex)

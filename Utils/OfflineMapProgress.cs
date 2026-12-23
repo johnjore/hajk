@@ -12,6 +12,7 @@ namespace hajk.Progressbar
         Navigation,
         Satellite,
         Thumbnail,
+        Cache3D,
     }
 
     /// <summary>How a <see cref="DownloadStep"/> ended.</summary>
@@ -30,7 +31,7 @@ namespace hajk.Progressbar
     internal sealed class OfflineMapProgress : IDisposable
     {
         /// <summary>All the steps of the offline map of a route or track.</summary>
-        internal static readonly DownloadStep[] AllSteps = [DownloadStep.Elevation, DownloadStep.Navigation, DownloadStep.Satellite, DownloadStep.Thumbnail];
+        internal static readonly DownloadStep[] AllSteps = [DownloadStep.Elevation, DownloadStep.Navigation, DownloadStep.Satellite, DownloadStep.Thumbnail, DownloadStep.Cache3D];
 
         private const int MaxPercent = 100;
 
@@ -232,6 +233,7 @@ namespace hajk.Progressbar
                 DownloadStep.Navigation => (Resource.Id.offlineMapRowNavigation, Resource.String.offline_map_step_navigation),
                 DownloadStep.Satellite => (Resource.Id.offlineMapRowSatellite, Resource.String.offline_map_step_satellite),
                 DownloadStep.Thumbnail => (Resource.Id.offlineMapRowThumbnail, Resource.String.offline_map_step_thumbnail),
+                DownloadStep.Cache3D => (Resource.Id.offlineMapRowCache3D, Resource.String.offline_map_step_cache_3d),
                 _ => throw new ArgumentOutOfRangeException(nameof(step), step, null),
             };
         }
