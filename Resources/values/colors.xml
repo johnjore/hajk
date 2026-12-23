@@ -4,7 +4,7 @@
     <color name="colorPrimaryDark">#1B3147</color>
     <color name="colorAccent">#3498db</color>
 
-    <!-- The Map | Satellite switch of the map. The same colours as the switches of the 3D view -->
+    <!-- The OSM | Satellite switch of the map. The same colours as the switches of the 3D view -->
     <color name="map_switch_surface">#FFFFFF</color>
     <color name="map_switch_outline">#607D8B</color>
     <color name="map_switch_ink">#263238</color>

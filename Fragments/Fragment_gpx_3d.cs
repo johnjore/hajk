@@ -1508,6 +1508,10 @@ namespace hajk.Fragments
                 // Atlas slots are assigned across the corridor tile set. Each atlas is
                 // bounded to 4x4 tiles to limit texture size on mobile devices.
                 var orderedTiles = availableTiles.OrderBy(tile => tile.Y).ThenBy(tile => tile.X).ToList();
+
+                //The web view shows an image that it has loaded before when it is asked for the same address again,
+                //so the tiles of every set have addresses of their own
+                int tileSetId = CorridorMapTileImageStore.CreateId();
                 var tiles = orderedTiles.Select((tile, index) => (object)new
                 {
                     x = tile.X,
@@ -1516,7 +1520,7 @@ namespace hajk.Fragments
                     atlasIndex = index / DetailTilesPerAtlas,
                     atlasColumn = index % DetailAtlasColumns,
                     atlasRow = (index % DetailTilesPerAtlas) / DetailAtlasColumns,
-                    src = "/gpx3d-tiles/" + index + ".png"
+                    src = "/gpx3d-tiles/" + tileSetId + "/" + index + ".png"
                 }).ToList();
 
                 long tileDataBytes = orderedTiles.Sum(tile => (long)tile.Data.Length);
@@ -1531,7 +1535,7 @@ namespace hajk.Fragments
                     workingAtlasCanvasBytes / (1024.0 * 1024.0));
 
                 var imageStore = new CorridorMapTileImageStore(
-                    orderedTiles.Select(tile => tile.Data).ToArray());
+                    tileSetId, orderedTiles.Select(tile => tile.Data).ToArray());
                 var detailMap = new
                 {
                     atlasColumns = DetailAtlasColumns,
@@ -1730,22 +1734,33 @@ namespace hajk.Fragments
 
         private sealed class CorridorMapTileImageStore
         {
+            private static int _lastId;
+
+            private readonly int _id;
             private byte[][]? _images;
             private int _servedImageCount;
 
             public int ImageCount { get; }
             public int ServedImageCount => Volatile.Read(ref _servedImageCount);
 
-            public CorridorMapTileImageStore(byte[][] images)
+            /// <summary>The number that makes the addresses of the images of a tile set different from the ones of every other set.</summary>
+            public static int CreateId()
             {
+                return Interlocked.Increment(ref _lastId);
+            }
+
+            public CorridorMapTileImageStore(int id, byte[][] images)
+            {
+                _id = id;
                 _images = images;
                 ImageCount = images.Length;
             }
 
-            public bool TryGetImage(int index, out byte[]? image)
+            /// <summary>The image of a tile. A viewer that is still busy with an earlier tile set gets nothing, not the images of this one.</summary>
+            public bool TryGetImage(int tileSetId, int index, out byte[]? image)
             {
                 byte[][]? images = Volatile.Read(ref _images);
-                if (images != null && (uint)index < (uint)images.Length)
+                if (tileSetId == _id && images != null && (uint)index < (uint)images.Length)
                 {
                     image = images[index];
                     Interlocked.Increment(ref _servedImageCount);
@@ -1817,10 +1832,13 @@ namespace hajk.Fragments
                 string? url = request?.Url?.ToString();
                 if (url != null && url.StartsWith(DetailTileRequestPrefix, StringComparison.Ordinal))
                 {
-                    string resourceName = url.Substring(DetailTileRequestPrefix.Length);
-                    if (resourceName.EndsWith(".png", StringComparison.Ordinal) &&
-                        int.TryParse(resourceName.AsSpan(0, resourceName.Length - 4), out int tileIndex) &&
-                        Volatile.Read(ref _tileImages)?.TryGetImage(tileIndex, out byte[]? image) == true &&
+                    //The tile set, then the tile in the set, as in "3/17.png"
+                    string[] resourceName = url.Substring(DetailTileRequestPrefix.Length).Split('/');
+                    if (resourceName.Length == 2 &&
+                        resourceName[1].EndsWith(".png", StringComparison.Ordinal) &&
+                        int.TryParse(resourceName[0], out int tileSetId) &&
+                        int.TryParse(resourceName[1].AsSpan(0, resourceName[1].Length - 4), out int tileIndex) &&
+                        Volatile.Read(ref _tileImages)?.TryGetImage(tileSetId, tileIndex, out byte[]? image) == true &&
                         image != null)
                     {
                         return new WebResourceResponse(GetImageMimeType(image), null, new MemoryStream(image, writable: false));
@@ -2061,7 +2079,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <div id="fatal"></div>
 <div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
 <div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
-<div id="imagery" role="group" aria-label="Map or satellite imagery"><button type="button" data-imagery="map" aria-pressed="true" class="active">Map</button><button type="button" data-imagery="satellite" aria-pressed="false">Satellite</button></div>
+<div id="imagery" role="group" aria-label="Map or satellite imagery"><button type="button" data-imagery="map" aria-pressed="true" class="active">OSM</button><button type="button" data-imagery="satellite" aria-pressed="false">Satellite</button></div>
 <script>
 'use strict';
 const data=__GPX_DATA__;

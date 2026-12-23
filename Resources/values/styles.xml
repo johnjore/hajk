@@ -17,7 +17,7 @@
 
     <style name="AppTheme.PopupOverlay" parent="ThemeOverlay.MaterialComponents.Light" />
 
-    <!-- A button of the Map | Satellite switch of the map. It looks like the buttons of the switches of the 3D view -->
+    <!-- A button of the OSM | Satellite switch of the map. It looks like the buttons of the switches of the 3D view -->
     <style name="MapImagerySwitchButton">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
