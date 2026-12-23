@@ -209,7 +209,7 @@ namespace hajk.Utilities
             Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId, progress);
             await Task.WhenAll(elevationDownload, mapDownload);
 
-            return await mapDownload;
+            return await elevationDownload && await mapDownload;
         }
     }
 }
