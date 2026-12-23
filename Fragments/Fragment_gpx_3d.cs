@@ -697,6 +697,8 @@ namespace hajk.Fragments
                         poiIcons,
                         detailMap = corridorMapTiles?.Data,
                         imagery = GetViewerName(_imagery),
+                        colourMode = View3DPreferences.GetColourMode(),
+                        exaggeration = View3DPreferences.GetExaggeration(),
                         viewExtent = Math.Max(
                             routeMaxX - routeMinX + 2 * padding,
                             routeMaxY - routeMinY + 2 * padding),
@@ -740,6 +742,14 @@ namespace hajk.Fragments
                         else if (message.StartsWith(ImageryMessagePrefix, StringComparison.Ordinal))
                         {
                             _ = ChangeImageryAsync(message[ImageryMessagePrefix.Length..], prepared.Segments, tileClient, activeWebView);
+                        }
+                        else if (message.StartsWith(ColourModeMessagePrefix, StringComparison.Ordinal))
+                        {
+                            View3DPreferences.SetColourMode(message[ColourModeMessagePrefix.Length..]);
+                        }
+                        else if (message.StartsWith(ExaggerationMessagePrefix, StringComparison.Ordinal))
+                        {
+                            View3DPreferences.SetExaggeration(message[ExaggerationMessagePrefix.Length..]);
                         }
                     }));
                     _webView.LoadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
@@ -1423,6 +1433,8 @@ namespace hajk.Fragments
         private const string DetailReadyMessage = "HAJK_3D_DETAIL_READY";
         private const string DetailHighReadyMessage = "HAJK_3D_DETAIL_HIGH_READY";
         private const string ImageryMessagePrefix = "HAJK_3D_IMAGERY:";
+        private const string ColourModeMessagePrefix = "HAJK_3D_COLOUR:";
+        private const string ExaggerationMessagePrefix = "HAJK_3D_EXAGGERATION:";
 
         //The POI symbol whose icon marks the GPS position
         private const string GpsMarkerSymbol = "Dog";
@@ -2116,8 +2128,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <div id="fatal"></div>
 <div id="controls">
 <div id="imagery" role="group" aria-label="Map or satellite imagery"><button type="button" data-imagery="map" aria-pressed="true" class="active">OSM</button><button type="button" data-imagery="satellite" aria-pressed="false">Satellite</button></div>
-<div id="colour-mode" role="group" aria-label="Line colour mode"><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
-<div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
+<div id="colour-mode" role="group" aria-label="Line colour mode"><button type="button" data-mode="gradient">Gradient</button><button type="button" data-mode="elevation">Elevation</button></div>
+<div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1">1×</button><button type="button" data-exaggeration="2">2×</button><button type="button" data-exaggeration="3">3×</button></div>
 </div>
 <script>
 'use strict';
@@ -2140,37 +2152,38 @@ function initializeViewer(){
  // This allows closer inspection without moving the viewpoint below the terrain surface.
  const MIN_ZOOM=0.35,MAX_ZOOM=20;
  let pointers=new Map(),lastPinch=0,lastCenter=null,framePending=false;
- let routeColorMode='gradient';
- let terrainExaggeration=3;
- const verticalScale=1.5;
- const exaggerationButtons=document.querySelectorAll('#terrain-exaggeration button');
- exaggerationButtons.forEach(button=>button.addEventListener('click',()=>{
-  terrainExaggeration=Number(button.dataset.exaggeration);
-  exaggerationButtons.forEach(item=>{
-   const active=Number(item.dataset.exaggeration)===terrainExaggeration;
+ let routeColorMode=data.colourMode;
+ let terrainExaggeration=data.exaggeration;
+ function showActive(buttons,isActive){
+  buttons.forEach(item=>{
+   const active=isActive(item);
    item.classList.toggle('active',active);
    item.setAttribute('aria-pressed',String(active));
   });
+ }
+ const verticalScale=1.5;
+ const exaggerationButtons=document.querySelectorAll('#terrain-exaggeration button');
+ const showExaggeration=()=>showActive(exaggerationButtons,item=>Number(item.dataset.exaggeration)===terrainExaggeration);
+ showExaggeration();
+ exaggerationButtons.forEach(button=>button.addEventListener('click',()=>{
+  terrainExaggeration=Number(button.dataset.exaggeration);
+  showExaggeration();
+  console.log('HAJK_3D_EXAGGERATION:'+terrainExaggeration);
   scheduleDraw();
  }));
  const colourModeButtons=document.querySelectorAll('#colour-mode button');
+ const showColourMode=()=>showActive(colourModeButtons,item=>item.dataset.mode===routeColorMode);
+ showColourMode();
  colourModeButtons.forEach(button=>button.addEventListener('click',()=>{
   routeColorMode=button.dataset.mode;
-  colourModeButtons.forEach(item=>{
-   const active=item.dataset.mode===routeColorMode;
-   item.classList.toggle('active',active);
-   item.setAttribute('aria-pressed',String(active));
-  });
+  showColourMode();
+  console.log('HAJK_3D_COLOUR:'+routeColorMode);
   scheduleDraw();
  }));
  // The app has the tiles of the imagery. It answers a tap with showImagery() and replaceDetailMapTiles(), or with cancelImageryChange()
  const imageryButtons=document.querySelectorAll('#imagery button');
  window.showImagery=function(imagery){
-  imageryButtons.forEach(item=>{
-   const active=item.dataset.imagery===imagery;
-   item.classList.toggle('active',active);
-   item.setAttribute('aria-pressed',String(active));
-  });
+  showActive(imageryButtons,item=>item.dataset.imagery===imagery);
  };
  window.cancelImageryChange=function(){loadingElement.classList.add('hidden');};
  imageryButtons.forEach(button=>button.addEventListener('click',()=>{
