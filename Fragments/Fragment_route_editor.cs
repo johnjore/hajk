@@ -339,7 +339,7 @@ namespace hajk.Fragments
             }
 
             SetupNorthIndicator(view, _map);
-            Fragment_map.SetMainNorthIndicatorVisible(false);
+            Fragment_map.SetMainMapControlsVisible(false);
 
             TileLayer? visibleTileLayer = Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.TileLayerName).OfType<TileLayer>().FirstOrDefault();
             if (visibleTileLayer != null)
@@ -625,7 +625,7 @@ namespace hajk.Fragments
             _profilePoints = Array.Empty<hajk.GPX.Helpers.ElevationProfilePoint>();
             _map?.Dispose();
             _map = null;
-            Fragment_map.SetMainNorthIndicatorVisible(true);
+            Fragment_map.SetMainMapControlsVisible(true);
             base.OnDestroyView();
         }
     }

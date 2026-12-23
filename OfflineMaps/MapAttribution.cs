@@ -6,6 +6,7 @@ using Android.Widget;
 using BruTile;
 using Mapsui.Tiling.Layers;
 using Serilog;
+using SQLite;
 
 namespace hajk
 {
@@ -67,11 +68,25 @@ namespace hajk
         /// </summary>
         internal static void Apply(TileLayer tileLayer, string sourceName)
         {
+            Apply(tileLayer, GetCredits(sourceName), sourceName);
+        }
+
+        /// <summary>
+        /// Shows the credits of the satellite imagery of the provider in one line on the map, and the logo of Mapbox if the provider is Mapbox.
+        /// The credit of the tile layer itself is switched off, as it is one of the credits in the line.
+        /// </summary>
+        internal static void ApplySatellite(TileLayer tileLayer, string sourceName)
+        {
+            Apply(tileLayer, GetSatelliteCredits(sourceName), sourceName);
+        }
+
+        private static void Apply(TileLayer tileLayer, MapCredit[] credits, string sourceName)
+        {
             //Mapsui draws a credit without a text as nothing, and ignores taps on a credit without an address
             tileLayer.Attribution.Text = string.Empty;
             tileLayer.Attribution.Url = null;
 
-            Update(GetCredits(sourceName), TileCache.IsSource(sourceName, TileCache.MapboxSourceName));
+            Update(credits, TileCache.IsSource(sourceName, TileCache.MapboxSourceName));
         }
 
         /// <summary>The credits of the tile source as the attribution of its offline database. Null if it has none.</summary>
@@ -85,6 +100,18 @@ namespace hajk
         internal static string? GetSatelliteDatabaseAttribution(string sourceName, DateTime? oldestTileUtc)
         {
             return ToDatabaseAttribution(GetSatelliteCredits(sourceName, oldestTileUtc));
+        }
+
+        /// <summary>
+        /// Shows the credits of the imagery that the 3D view shows in one line, and the logo of Mapbox if the imagery is from Mapbox.
+        /// They are in the layout of the 3D view. The link to give feedback is left out: it is for the place that the 2D map shows.
+        /// </summary>
+        internal static void ApplyTo3D(Android.Views.View root, MapImagery imagery)
+        {
+            string sourceName = imagery == MapImagery.Satellite ? TileCache.GetSatelliteSourceName() : TileCache.ResolveBrowseTileServer().SourceName;
+            MapCredit[] credits = imagery == MapImagery.Satellite ? GetSatelliteCredits(sourceName) : GetCredits(sourceName);
+
+            Update(root, [.. credits.Where(credit => credit.IsAttribution)], TileCache.IsSource(sourceName, TileCache.MapboxSourceName));
         }
 
         /// <summary>Removes the credits and the logo of Mapbox from the map.</summary>
@@ -130,6 +157,19 @@ namespace hajk
             }
 
             return [];
+        }
+
+        /// <summary>The credits of the satellite imagery of a provider. The years of Copernicus Sentinel are those of the oldest tile in its offline database.</summary>
+        private static MapCredit[] GetSatelliteCredits(string sourceName)
+        {
+            //Only the credit of Copernicus Sentinel depends on the tiles
+            if (!TileCache.IsSource(sourceName, TileCache.CopernicusSourceName))
+            {
+                return GetSatelliteCredits(sourceName, oldestTileUtc: null);
+            }
+
+            using SQLiteConnection? database = TileCache.OpenExistingSatelliteDatabase(sourceName);
+            return GetSatelliteCredits(sourceName, database == null ? null : TileCache.MbTileCache.FindOldestTileDate(database));
         }
 
         /// <summary>The credits of the satellite imagery of a provider. The one of Copernicus Sentinel has the years of its data.</summary>
@@ -189,6 +229,11 @@ namespace hajk
                 return;
             }
 
+            Update(root, credits, showMapboxLogo);
+        }
+
+        private static void Update(Android.Views.View root, MapCredit[] credits, bool showMapboxLogo)
+        {
             TextView? creditsView = root.FindViewById<TextView>(Resource.Id.mapCredits);
             if (creditsView == null)
             {

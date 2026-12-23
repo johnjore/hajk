@@ -77,6 +77,7 @@ namespace hajk.Fragments
         private CancellationTokenSource? _viewLifetime;         //Cancelled when the view is destroyed
         private AndroidX.AppCompat.App.AlertDialog? _preflightDialog;
         private bool _routeLoading;                             //LoadRouteAsync disposes the elevation files once it has started
+        private MapImagery _imagery;                            //What the view shows: the map, or the satellite imagery
 
         public static Fragment_gpx_3d Create(int routeId)
         {
@@ -107,6 +108,7 @@ namespace hajk.Fragments
             }
 
             _routeLoading = false;
+            _imagery = MapImageryPreference.Get3D();
             _viewLifetime = new CancellationTokenSource();
             _ = RunPreflightAsync(view, _viewLifetime.Token);
             return view;
@@ -258,12 +260,21 @@ namespace hajk.Fragments
                 SetPreflightProgress(view, 80);
                 stageTimer.Restart();
                 HashSet<(int X, int Y)>? selectedMapTiles = null;
+
+                //The selection is cached for the map: the satellite imagery can have another zoom level
+                bool isMap = _imagery == MapImagery.Map;
                 CorridorMapTileSet? mapTiles = await Task.Run(() =>
-                    LoadCorridorMapTiles(parsed.Segments, DetailMapZoom, cachedMapSelection,
-                        selection => selectedMapTiles = selection));
+                    LoadCorridorMapTiles(parsed.Segments, GetDetailZooms(_imagery).Zoom, _imagery, isMap ? cachedMapSelection : null,
+                        selection =>
+                        {
+                            if (isMap)
+                            {
+                                selectedMapTiles = selection;
+                            }
+                        }));
                 Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Map tile lookup: {ElapsedMs} ms ({MissingTiles} missing; selection {SelectionMode})",
                     stageTimer.ElapsedMilliseconds, mapTiles?.MissingTileCount ?? -1,
-                    cachedMapSelection == null ? "calculated" : "cached");
+                    isMap && cachedMapSelection != null ? "cached" : "calculated");
                 SetPreflightProgress(view, 100);
 
                 //Not cached when a tile could not be read, so that it is read again after it has been downloaded again
@@ -330,9 +341,7 @@ namespace hajk.Fragments
                 Android.Content.Context? context = Context;
                 if (!IsAdded || context == null) return;
 
-                string mapStatus = mapTiles == null
-                    ? context.GetString(Resource.String.gpx3d_map_tiles_unchecked)
-                    : string.Format(context.GetString(Resource.String.gpx3d_map_tiles_missing), missingMapTiles);
+                string mapStatus = GetTileStatus(context, mapTiles);
                 string message = mapStatus + "\n" + string.Format(context.GetString(Resource.String.gpx3d_elevation_problems),
                     missingElevationTiles, corruptElevationTiles, missingSamples);
 
@@ -665,6 +674,7 @@ namespace hajk.Fragments
                     stageTimer.Restart();
                     CorridorMapTileSet? corridorMapTiles = prepared.CorridorMapTiles;
                     Serilog.Log.Information("Fragment_gpx_3d PERF - Reused pre-flight map corridor tile set");
+                    MapAttribution.ApplyTo3D(view, _imagery);
                     var data = new
                     {
                         gridWidth = xCoordinates.Length,
@@ -684,6 +694,7 @@ namespace hajk.Fragments
                         pois = poiPoints,
                         poiIcons,
                         detailMap = corridorMapTiles?.Data,
+                        imagery = GetViewerName(_imagery),
                         viewExtent = Math.Max(
                             routeMaxX - routeMinX + 2 * padding,
                             routeMaxY - routeMinY + 2 * padding),
@@ -714,16 +725,20 @@ namespace hajk.Fragments
                     Android.Webkit.WebView activeWebView = _webView!;
                     _webView.SetWebChromeClient(new WebChromeClientWithMemoryDiagnostics(message =>
                     {
-                        if (message == "HAJK_3D_ZOOM15_READY")
+                        if (message == DetailReadyMessage)
                         {
                             tileClient.ReleaseTileImages();
-                            LogMemoryDiagnostics("zoom 15 visible; zoom 16 loading started");
-                            _ = LoadHighZoomMapTilesAsync(prepared.Segments, prepared.CacheKey, tileClient, activeWebView);
+                            LogMemoryDiagnostics("detail map visible; high zoom loading started");
+                            _ = LoadHighZoomMapTilesAsync(prepared.Segments, prepared.CacheKey, _imagery, tileClient, activeWebView);
                         }
-                        else if (message == "HAJK_3D_ZOOM16_READY")
+                        else if (message == DetailHighReadyMessage)
                         {
                             tileClient.ReleaseTileImages();
-                            LogMemoryDiagnostics("zoom 16 uploaded; zoom 15 GPU resources released");
+                            LogMemoryDiagnostics("high zoom uploaded; previous GPU resources released");
+                        }
+                        else if (message.StartsWith(ImageryMessagePrefix, StringComparison.Ordinal))
+                        {
+                            _ = ChangeImageryAsync(message[ImageryMessagePrefix.Length..], prepared.Segments, tileClient, activeWebView);
                         }
                     }));
                     _webView.LoadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
@@ -1372,19 +1387,65 @@ namespace hajk.Fragments
         private const int DetailTilesPerAtlas = DetailAtlasColumns * DetailAtlasColumns;
         private const double DetailMapCorridorRadiusMeters = 3000;
 
+        //What the viewer logs to the console for the app, and the app gives it back with a script. The viewer has the same texts
+        private const string ViewerMessagePrefix = "HAJK_3D_";
+        private const string DetailReadyMessage = "HAJK_3D_DETAIL_READY";
+        private const string DetailHighReadyMessage = "HAJK_3D_DETAIL_HIGH_READY";
+        private const string ImageryMessagePrefix = "HAJK_3D_IMAGERY:";
+
         /// <summary>
-        /// Loads only cached zoom-15 tiles whose tile rectangles are within 3 km of a
+        /// The zoom levels that the detail map of the imagery is shown at. The tiles of the first are shown as soon as they are there. The
+        /// tiles of the second, if there is one, replace them when they are there. Satellite imagery goes no higher than the zoom level that
+        /// its provider has tiles for: that is 14 for EOX Cloudless and Copernicus Sentinel.
+        /// </summary>
+        private static (int Zoom, int? HighZoom) GetDetailZooms(MapImagery imagery)
+        {
+            if (imagery == MapImagery.Map)
+            {
+                return (DetailMapZoom, DetailMapHighZoom);
+            }
+
+            int maxZoom = TileCache.GetSatelliteMaxZoom();
+            return (Math.Min(DetailMapZoom, maxZoom), maxZoom >= DetailMapHighZoom ? DetailMapHighZoom : (int?)null);
+        }
+
+        /// <summary>The name that the viewer has for the imagery.</summary>
+        private static string GetViewerName(MapImagery imagery)
+        {
+            return imagery.ToString().ToLowerInvariant();
+        }
+
+        /// <summary>What the pre-flight check tells about the tiles of the imagery.</summary>
+        private string GetTileStatus(Android.Content.Context context, CorridorMapTileSet? tiles)
+        {
+            if (_imagery == MapImagery.Map)
+            {
+                return tiles == null
+                    ? context.GetString(Resource.String.gpx3d_map_tiles_unchecked)
+                    : string.Format(context.GetString(Resource.String.gpx3d_map_tiles_missing), tiles.MissingTileCount);
+            }
+
+            int zoom = GetDetailZooms(_imagery).Zoom;
+            return tiles == null
+                ? string.Format(context.GetString(Resource.String.gpx3d_satellite_tiles_unchecked), zoom)
+                : string.Format(context.GetString(Resource.String.gpx3d_satellite_tiles_missing), zoom, tiles.MissingTileCount);
+        }
+
+        /// <summary>
+        /// Loads only cached tiles of the zoom level whose tile rectangles are within 3 km of a
         /// continuous GPX segment. The resulting tile set forms a narrow corridor rather
         /// than a rectangular area around the GPX bounds.
         /// </summary>
         private static CorridorMapTileSet? LoadCorridorMapTiles(
-            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments, int zoom,
+            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments, int zoom, MapImagery imagery,
             IReadOnlyCollection<(int X, int Y)>? cachedSelection = null,
             Action<HashSet<(int X, int Y)>?>? selectionCaptured = null)
         {
-            //The cache of the tile source that the map shows
-            string databasePath = System.IO.Path.Combine(Fragment_Preferences.MapFolder,
-                TileCache.ResolveBrowseTileServer().SourceName + TileCache.MbTilesFileExtension);
+            //The cache of the tile source that the map shows, or the offline database of the satellite imagery provider
+            string databasePath = imagery == MapImagery.Satellite
+                ? TileCache.GetSatelliteDatabasePath(TileCache.GetSatelliteSourceName())
+                : System.IO.Path.Combine(Fragment_Preferences.MapFolder,
+                    TileCache.ResolveBrowseTileServer().SourceName + TileCache.MbTilesFileExtension);
             if (!File.Exists(databasePath) || routeSegments.Count == 0)
             {
                 return null;
@@ -1447,6 +1508,10 @@ namespace hajk.Fragments
                 // Atlas slots are assigned across the corridor tile set. Each atlas is
                 // bounded to 4x4 tiles to limit texture size on mobile devices.
                 var orderedTiles = availableTiles.OrderBy(tile => tile.Y).ThenBy(tile => tile.X).ToList();
+
+                //The web view shows an image that it has loaded before when it is asked for the same address again,
+                //so the tiles of every set have addresses of their own
+                int tileSetId = CorridorMapTileImageStore.CreateId();
                 var tiles = orderedTiles.Select((tile, index) => (object)new
                 {
                     x = tile.X,
@@ -1455,7 +1520,7 @@ namespace hajk.Fragments
                     atlasIndex = index / DetailTilesPerAtlas,
                     atlasColumn = index % DetailAtlasColumns,
                     atlasRow = (index % DetailTilesPerAtlas) / DetailAtlasColumns,
-                    src = "/gpx3d-tiles/" + index + ".png"
+                    src = "/gpx3d-tiles/" + tileSetId + "/" + index + ".png"
                 }).ToList();
 
                 long tileDataBytes = orderedTiles.Sum(tile => (long)tile.Data.Length);
@@ -1470,7 +1535,7 @@ namespace hajk.Fragments
                     workingAtlasCanvasBytes / (1024.0 * 1024.0));
 
                 var imageStore = new CorridorMapTileImageStore(
-                    orderedTiles.Select(tile => tile.Data).ToArray());
+                    tileSetId, orderedTiles.Select(tile => tile.Data).ToArray());
                 var detailMap = new
                 {
                     atlasColumns = DetailAtlasColumns,
@@ -1669,22 +1734,33 @@ namespace hajk.Fragments
 
         private sealed class CorridorMapTileImageStore
         {
+            private static int _lastId;
+
+            private readonly int _id;
             private byte[][]? _images;
             private int _servedImageCount;
 
             public int ImageCount { get; }
             public int ServedImageCount => Volatile.Read(ref _servedImageCount);
 
-            public CorridorMapTileImageStore(byte[][] images)
+            /// <summary>The number that makes the addresses of the images of a tile set different from the ones of every other set.</summary>
+            public static int CreateId()
             {
+                return Interlocked.Increment(ref _lastId);
+            }
+
+            public CorridorMapTileImageStore(int id, byte[][] images)
+            {
+                _id = id;
                 _images = images;
                 ImageCount = images.Length;
             }
 
-            public bool TryGetImage(int index, out byte[]? image)
+            /// <summary>The image of a tile. A viewer that is still busy with an earlier tile set gets nothing, not the images of this one.</summary>
+            public bool TryGetImage(int tileSetId, int index, out byte[]? image)
             {
                 byte[][]? images = Volatile.Read(ref _images);
-                if (images != null && (uint)index < (uint)images.Length)
+                if (tileSetId == _id && images != null && (uint)index < (uint)images.Length)
                 {
                     image = images[index];
                     Interlocked.Increment(ref _servedImageCount);
@@ -1713,7 +1789,7 @@ namespace hajk.Fragments
             public override bool OnConsoleMessage(ConsoleMessage? consoleMessage)
             {
                 string? message = consoleMessage?.Message();
-                if (message is "HAJK_3D_ZOOM15_READY" or "HAJK_3D_ZOOM16_READY")
+                if (message != null && message.StartsWith(ViewerMessagePrefix, StringComparison.Ordinal))
                 {
                     _onMessage(message);
                     return true;
@@ -1756,19 +1832,28 @@ namespace hajk.Fragments
                 string? url = request?.Url?.ToString();
                 if (url != null && url.StartsWith(DetailTileRequestPrefix, StringComparison.Ordinal))
                 {
-                    string resourceName = url.Substring(DetailTileRequestPrefix.Length);
-                    if (resourceName.EndsWith(".png", StringComparison.Ordinal) &&
-                        int.TryParse(resourceName.AsSpan(0, resourceName.Length - 4), out int tileIndex) &&
-                        Volatile.Read(ref _tileImages)?.TryGetImage(tileIndex, out byte[]? image) == true &&
+                    //The tile set, then the tile in the set, as in "3/17.png"
+                    string[] resourceName = url.Substring(DetailTileRequestPrefix.Length).Split('/');
+                    if (resourceName.Length == 2 &&
+                        resourceName[1].EndsWith(".png", StringComparison.Ordinal) &&
+                        int.TryParse(resourceName[0], out int tileSetId) &&
+                        int.TryParse(resourceName[1].AsSpan(0, resourceName[1].Length - 4), out int tileIndex) &&
+                        Volatile.Read(ref _tileImages)?.TryGetImage(tileSetId, tileIndex, out byte[]? image) == true &&
                         image != null)
                     {
-                        return new WebResourceResponse("image/png", null, new MemoryStream(image, writable: false));
+                        return new WebResourceResponse(GetImageMimeType(image), null, new MemoryStream(image, writable: false));
                     }
 
                     return new WebResourceResponse("text/plain", "utf-8", new MemoryStream(Array.Empty<byte>()));
                 }
 
                 return base.ShouldInterceptRequest(view, request);
+            }
+
+            /// <summary>The map tiles are PNG images, the satellite tiles are JPEG images.</summary>
+            private static string GetImageMimeType(byte[] image)
+            {
+                return image.Length > 2 && image[0] == 0xFF && image[1] == 0xD8 ? "image/jpeg" : "image/png";
             }
 
             public override void OnPageFinished(Android.Webkit.WebView? view, string? url)
@@ -1781,20 +1866,30 @@ namespace hajk.Fragments
         private async Task LoadHighZoomMapTilesAsync(
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
             string cacheKey,
+            MapImagery imagery,
             WebViewClientWithProgress tileClient,
             Android.Webkit.WebView webView)
         {
             try
             {
+                //Satellite imagery that has no tiles for the high zoom level stays as it is
+                if (GetDetailZooms(imagery).HighZoom == null)
+                {
+                    return;
+                }
+
                 var timer = Stopwatch.StartNew();
-                ThreeDPreflightCachePayload? cachedPayload = await Task.Run(() =>
-                    ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey));
+
+                //The selection is cached for the map: the satellite imagery can have other zoom levels
+                ThreeDPreflightCachePayload? cachedPayload = imagery == MapImagery.Map
+                    ? await Task.Run(() => ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey))
+                    : null;
                 HashSet<(int X, int Y)>? cachedSelection = cachedPayload != null && cachedPayload.MapTilesZoom16.Count > 0
                     ? cachedPayload.MapTilesZoom16.Select(tile => (X: tile[0], Y: tile[1])).ToHashSet()
                     : null;
                 HashSet<(int X, int Y)>? selectedTiles = null;
                 CorridorMapTileSet? highZoomTiles = await Task.Run(() =>
-                    LoadCorridorMapTiles(routeSegments, DetailMapHighZoom, cachedSelection,
+                    LoadCorridorMapTiles(routeSegments, DetailMapHighZoom, imagery, cachedSelection,
                         selection => selectedTiles = selection));
                 if (cachedPayload != null && cachedSelection == null && selectedTiles != null)
                 {
@@ -1822,14 +1917,15 @@ namespace hajk.Fragments
                 string tilesJson = JsonSerializer.Serialize(highZoomTiles.Tiles);
                 if (!webView.Post(() =>
                 {
-                    if (!IsAdded || _webView != webView)
+                    //The user can have chosen the other imagery while the tiles were loaded
+                    if (!IsAdded || _webView != webView || imagery != _imagery)
                     {
                         highZoomTiles.Images.Release();
                         return;
                     }
 
                     tileClient.SetTileImages(highZoomTiles.Images);
-                    webView.EvaluateJavascript("window.addDetailMapTiles(" + tilesJson + ");", null);
+                    webView.EvaluateJavascript("window.replaceDetailMapTiles(" + tilesJson + ",'" + DetailHighReadyMessage + "');", null);
                     LogMemoryDiagnostics("zoom 16 metadata supplied; atlas construction started");
                 }))
                 {
@@ -1840,6 +1936,80 @@ namespace hajk.Fragments
             {
                 Serilog.Log.Warning(ex, "Fragment_gpx_3d - Unable to load zoom 16 corridor; retaining zoom 15");
             }
+        }
+
+        /// <summary>
+        /// Shows the imagery that the user chose with the switch of the viewer. The tiles of its first zoom level replace the tiles that are shown.
+        /// The viewer then reports that they are shown, and the tiles of the high zoom level follow, as when the view opens.
+        /// </summary>
+        private async Task ChangeImageryAsync(
+            string imageryName,
+            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
+            WebViewClientWithProgress tileClient,
+            Android.Webkit.WebView webView)
+        {
+            try
+            {
+                if (!Enum.TryParse(imageryName, ignoreCase: true, out MapImagery imagery) || !Enum.IsDefined(imagery))
+                {
+                    Serilog.Log.Warning("Fragment_gpx_3d - The viewer asked for the unknown imagery '{Imagery}'", imageryName);
+                    CancelImageryChange(webView);
+                    return;
+                }
+
+                int zoom = GetDetailZooms(imagery).Zoom;
+                CorridorMapTileSet? tiles = await Task.Run(() => LoadCorridorMapTiles(routeSegments, zoom, imagery));
+                if (tiles == null || tiles.Tiles.Count == 0)
+                {
+                    tiles?.Images.Release();
+                    Serilog.Log.Warning("Fragment_gpx_3d - There are no {Imagery} tiles for this route at zoom {Zoom}", imagery, zoom);
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.gpx3d_no_satellite_tiles));
+                    CancelImageryChange(webView);
+                    return;
+                }
+
+                string script = "window.showImagery('" + GetViewerName(imagery) + "');" +
+                    "window.replaceDetailMapTiles(" + JsonSerializer.Serialize(tiles.Tiles) + ",'" + DetailReadyMessage + "');";
+                if (!webView.Post(() =>
+                {
+                    if (!IsAdded || _webView != webView)
+                    {
+                        tiles.Images.Release();
+                        return;
+                    }
+
+                    _imagery = imagery;
+                    MapImageryPreference.Set3D(imagery);
+                    if (webView.Parent is Android.Views.View root)
+                    {
+                        MapAttribution.ApplyTo3D(root, imagery);
+                    }
+
+                    tileClient.SetTileImages(tiles.Images);
+                    webView.EvaluateJavascript(script, null);
+                    LogMemoryDiagnostics("imagery changed; atlas construction started");
+                }))
+                {
+                    tiles.Images.Release();
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Fragment_gpx_3d - Unable to change the imagery to '{Imagery}'", imageryName);
+                CancelImageryChange(webView);
+            }
+        }
+
+        /// <summary>Tells the viewer that the imagery stays as it was, so it stops showing that it is busy.</summary>
+        private void CancelImageryChange(Android.Webkit.WebView webView)
+        {
+            webView.Post(() =>
+            {
+                if (IsAdded && _webView == webView)
+                {
+                    webView.EvaluateJavascript("window.cancelImageryChange();", null);
+                }
+            });
         }
 
         private void ShowError(Android.Views.View view, int messageId)
@@ -1894,14 +2064,13 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 @keyframes spin{to{transform:rotate(360deg)}}
 #fatal{display:none;position:fixed;inset:16px;align-items:center;justify-content:center;text-align:center;padding:18px;background:#fff;color:#263238;border:1px solid #90a4ae;border-radius:8px;z-index:10}
 #fatal.visible{display:flex}
-#colour-mode{position:fixed;top:12px;right:12px;z-index:4;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
-#colour-mode button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
-#colour-mode button.active{background:#263238;color:#fff}
-#colour-mode button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
-#terrain-exaggeration{position:fixed;top:52px;right:12px;z-index:4;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
-#terrain-exaggeration button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
-#terrain-exaggeration button.active{background:#263238;color:#fff}
-#terrain-exaggeration button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
+#colour-mode,#terrain-exaggeration,#imagery{position:fixed;right:12px;z-index:4;display:flex;padding:3px;gap:2px;border:1px solid #607d8b;border-radius:7px;background:#fff;box-shadow:0 2px 6px #0003}
+#colour-mode{top:12px}
+#terrain-exaggeration{top:52px}
+#imagery{top:92px}
+#colour-mode button,#terrain-exaggeration button,#imagery button{padding:5px 8px;border:0;border-radius:4px;background:transparent;color:#263238;font-size:12px;font-weight:600;line-height:1.2}
+#colour-mode button.active,#terrain-exaggeration button.active,#imagery button.active{background:#263238;color:#fff}
+#colour-mode button:focus-visible,#terrain-exaggeration button:focus-visible,#imagery button:focus-visible{outline:2px solid #1976d2;outline-offset:1px}
 </style>
 </head>
 <body>
@@ -1910,6 +2079,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce8ef;fon
 <div id="fatal"></div>
 <div id="colour-mode" role="group" aria-label="GPX line colour mode"><button type="button" data-mode="line" aria-label="GPX line colour" aria-pressed="false">GPX</button><button type="button" data-mode="gradient" aria-pressed="true" class="active">Gradient</button><button type="button" data-mode="elevation" aria-pressed="false">Elevation</button></div>
 <div id="terrain-exaggeration" role="group" aria-label="Terrain vertical exaggeration"><button type="button" data-exaggeration="1" aria-pressed="false">1×</button><button type="button" data-exaggeration="2" aria-pressed="false">2×</button><button type="button" data-exaggeration="3" aria-pressed="true" class="active">3×</button></div>
+<div id="imagery" role="group" aria-label="Map or satellite imagery"><button type="button" data-imagery="map" aria-pressed="true" class="active">OSM</button><button type="button" data-imagery="satellite" aria-pressed="false">Satellite</button></div>
 <script>
 'use strict';
 const data=__GPX_DATA__;
@@ -1953,6 +2123,23 @@ function initializeViewer(){
   });
   scheduleDraw();
  }));
+ // The app has the tiles of the imagery. It answers a tap with showImagery() and replaceDetailMapTiles(), or with cancelImageryChange()
+ const imageryButtons=document.querySelectorAll('#imagery button');
+ window.showImagery=function(imagery){
+  imageryButtons.forEach(item=>{
+   const active=item.dataset.imagery===imagery;
+   item.classList.toggle('active',active);
+   item.setAttribute('aria-pressed',String(active));
+  });
+ };
+ window.cancelImageryChange=function(){loadingElement.classList.add('hidden');};
+ imageryButtons.forEach(button=>button.addEventListener('click',()=>{
+  if(button.classList.contains('active'))return;
+  // The spinner also stops taps on the switch while the tiles are loaded
+  loadingElement.classList.remove('hidden');
+  console.log('HAJK_3D_IMAGERY:'+button.dataset.imagery);
+ }));
+ window.showImagery(data.imagery);
  const worldSize=40075016.68557849;
  const gridWidth=data.gridWidth,gridHeight=data.gridHeight;
  const routeColorMap={
@@ -2367,26 +2554,36 @@ function initializeViewer(){
   });
   return batches;
  }
- let detailMapZoom=15;
  let detailTerrainMeshes=buildDetailTerrainMeshes(
   data.detailMap&&data.detailMap.tiles?data.detailMap.tiles:[],
   ()=>{
    loadingElement.classList.add('hidden');
    scheduleDraw();
-   requestAnimationFrame(()=>console.log('HAJK_3D_ZOOM15_READY'));
+   requestAnimationFrame(()=>console.log('HAJK_3D_DETAIL_READY'));
   });
  if(data.detailMap)data.detailMap.tiles=[];
- window.addDetailMapTiles=function(tiles){
-  let highZoomMeshes=[];
-  highZoomMeshes=buildDetailTerrainMeshes(tiles,()=>{
-   const previousMeshes=detailTerrainMeshes;
-   detailTerrainMeshes=highZoomMeshes;
-   detailMapZoom=16;
-   for(const batch of previousMeshes){
-    gl.deleteBuffer(batch.buffer);
-    gl.deleteTexture(batch.texture);
+ function deleteDetailMeshes(meshes){
+  for(const batch of meshes){
+   gl.deleteBuffer(batch.buffer);
+   gl.deleteTexture(batch.texture);
+  }
+ }
+ // Replaces the detail map when all its atlases are built, and logs the message then. Only the latest call is shown: the atlases of an
+ // earlier call that is not done yet are thrown away.
+ let detailMapRequest=0;
+ window.replaceDetailMapTiles=function(tiles,readyMessage){
+  const request=++detailMapRequest;
+  let meshes=[];
+  meshes=buildDetailTerrainMeshes(tiles,()=>{
+   if(request!==detailMapRequest){
+    deleteDetailMeshes(meshes);
+    return;
    }
-   console.log('HAJK_3D_ZOOM16_READY');
+   const previousMeshes=detailTerrainMeshes;
+   detailTerrainMeshes=meshes;
+   deleteDetailMeshes(previousMeshes);
+   loadingElement.classList.add('hidden');
+   console.log(readyMessage);
    scheduleDraw();
   });
  };
@@ -2582,14 +2779,12 @@ function initializeViewer(){
   viewScale=Math.min(w,h*0.95)/extent*0.92;
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
 
-  // Switch automatically when the complete zoom-16 corridor has uploaded.
-  const useZoom16=detailMapZoom===16;
   gl.useProgram(detailProgram.program);setCamera(detailProgram);
   const da=detailProgram.attributes,du=detailProgram.uniforms;
   const stride=8*4;
   gl.uniform1i(du.uDetailMap,0);
   for(const batch of detailTerrainMeshes){
-   if(!batch.ready||(useZoom16?batch.zoom!==16:batch.zoom!==15))continue;
+   if(!batch.ready)continue;
    bindAttribute(batch.buffer,da.aPosition,3,stride,0);
    bindAttribute(batch.buffer,da.aUv,2,stride,3*4);
    bindAttribute(batch.buffer,da.aNormal,3,stride,5*4);
