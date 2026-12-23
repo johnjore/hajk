@@ -1,0 +1,146 @@
+using GeoTiffCOG;
+using hajk.Data;
+using hajk.Models;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace hajk.Fragments
+{
+    /// <summary>The cache of the 3D view: its key, what is in it, and preparing it ahead of opening the view.</summary>
+    public sealed partial class Fragment_gpx_3d
+    {
+        //The zoom levels that the map or a satellite imagery provider can be shown at
+        private static readonly int[] CachedSelectionZooms = [14, DetailMapZoom, DetailMapHighZoom];
+
+        /// <summary>
+        /// Prepares what the 3D view needs from the route or track, so that the view does not have to when it is opened.
+        /// What is already prepared, and still valid, is kept. The map tile images are not part of it.
+        /// </summary>
+        /// <param name="report">Is given the percentage done. It is called from a background thread.</param>
+        /// <returns><c>true</c> if the cache is ready.</returns>
+        internal static Task<bool> PrepareCacheAsync(int routeId, Action<int> report)
+        {
+            return Task.Run(async () =>
+            {
+                var elevationFiles = new Dictionary<(int Zoom, int X, int Y), GeoTiff?>();
+                try
+                {
+                    GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(routeId);
+                    if (record?.GPX == null) return false;
+
+                    string cacheKey = GetCacheKey(routeId, record.GPX);
+                    ThreeDPreflightCachePayload? payload = GetUsableCache(cacheKey);
+                    if (payload == null)
+                    {
+                        ParsedGpxData parsed = ParseGpxFor3D(record.GPX);
+                        if (parsed.PointCount < 2) return false;
+                        report(4);
+
+                        var (minX, minY, maxX, maxY, xCoordinates, zCoordinates) = BuildTerrainGrid(parsed);
+                        var diagnostics = new ElevationDiagnostics();
+                        float[] heights = SampleTerrain(xCoordinates, zCoordinates, elevationFiles, diagnostics);
+
+                        //Not cached when a tile could not be read, so that it is read again after it has been downloaded again
+                        if (diagnostics.CorruptTiles.Count > 0) return false;
+
+                        payload = ToCache(record, parsed, minX, minY, maxX, maxY, xCoordinates, zCoordinates, heights,
+                            Enumerable.Empty<(int X, int Y)>(), diagnostics);
+                    }
+                    report(77);
+
+                    var segments = FromCache(payload).Segments;
+                    foreach (int zoom in CachedSelectionZooms)
+                    {
+                        if (GetCachedSelection(payload, zoom) == null)
+                        {
+                            SetCachedSelection(payload, zoom, SelectCorridorTiles(segments, 1 << zoom));
+                        }
+
+                        //The map is shown at zoom 15 and 16, only some satellite imagery at zoom 14
+                        report(zoom == DetailMapHighZoom ? 97 : 87);
+                    }
+
+                    ThreeDPreflightCache.Put(cacheKey, payload);
+                    ThreeDPreflightCache.RemoveOtherEntries(routeId, cacheKey);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Error(ex, "Fragment_gpx_3d - Unable to prepare the 3D cache of route or track {Id}", routeId);
+                    return false;
+                }
+                finally
+                {
+                    DisposeElevationFiles(elevationFiles);
+                }
+            });
+        }
+
+        /// <summary>The key changes when the GPX or a setting of the terrain changes, not when anything else is saved.</summary>
+        private static string GetCacheKey(int routeId, string gpx)
+        {
+            return string.Join("|",
+                ThreeDPreflightCache.KeyVersion, routeId, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(gpx))),
+                DetailMapZoom, DetailMapHighZoom, DetailMapCorridorRadiusMeters,
+                Fragment_Preferences.Elevation_Tile_Zoom,
+                FineTerrainSpacing, CoarseTerrainSpacing, FineTerrainPadding,
+                MaxFineTerrainIntervals, MaxCoarseTerrainIntervals);
+        }
+
+        /// <summary>The cached entry, unless it was made without elevation tiles that are there now.</summary>
+        private static ThreeDPreflightCachePayload? GetUsableCache(string cacheKey)
+        {
+            ThreeDPreflightCachePayload? cached = ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey);
+            if (cached != null && cached.MissingElevationTiles.Any(tile =>
+                File.Exists(System.IO.Path.Combine(Fragment_Preferences.LiveData,
+                    Fragment_Preferences.GeoTiffFolder, $"{tile[0]}-{tile[1]}-{tile[2]}.tif"))))
+            {
+                Serilog.Log.Information("Fragment_gpx_3d - Cached terrain has missing source tiles that are now available; refreshing terrain samples");
+                return null;
+            }
+
+            return cached;
+        }
+
+        private static (double MinX, double MinY, double MaxX, double MaxY, double[] XCoordinates, double[] ZCoordinates) BuildTerrainGrid(ParsedGpxData parsed)
+        {
+            var (routeMinX, routeMinY, routeMaxX, routeMaxY) = parsed.Bounds;
+            const double worldSize = 40075016.68557849;
+            double maximumLatitude = Math.Min(parsed.MaximumAbsoluteLatitude, 85.05112878);
+            double latitudeCosine = Math.Cos(maximumLatitude * Math.PI / 180);
+            double projectedCorridorRadius = DetailMapCorridorRadiusMeters / Math.Max(latitudeCosine, 0.08);
+            double mapTileSize = worldSize / (1 << DetailMapZoom);
+            double padding = projectedCorridorRadius + mapTileSize * Math.Sqrt(2);
+            double minX = routeMinX - padding;
+            double minY = routeMinY - padding;
+            double maxX = routeMaxX + padding;
+            double maxY = routeMaxY + padding;
+            double[] xCoordinates = BuildTerrainAxis(minX, maxX, routeMinX, routeMaxX);
+            double[] zCoordinates = BuildTerrainAxis(minY, maxY, routeMinY, routeMaxY);
+            Array.Reverse(zCoordinates);
+            return (minX, minY, maxX, maxY, xCoordinates, zCoordinates);
+        }
+
+        /// <summary>The tiles of the corridor at the zoom level, or null if they are not cached. They are the same for every imagery.</summary>
+        private static HashSet<(int X, int Y)>? GetCachedSelection(ThreeDPreflightCachePayload? payload, int zoom)
+        {
+            List<int[]>? tiles = zoom switch
+            {
+                14 => payload?.MapTilesZoom14,
+                DetailMapZoom => payload?.MapTilesZoom15,
+                DetailMapHighZoom => payload?.MapTilesZoom16,
+                _ => null,
+            };
+
+            return tiles is { Count: > 0 } ? tiles.Select(tile => (X: tile[0], Y: tile[1])).ToHashSet() : null;
+        }
+
+        private static void SetCachedSelection(ThreeDPreflightCachePayload payload, int zoom, IEnumerable<(int X, int Y)> selection)
+        {
+            List<int[]> tiles = selection.Select(tile => new[] { tile.X, tile.Y }).ToList();
+            if (zoom == 14) payload.MapTilesZoom14 = tiles;
+            else if (zoom == DetailMapZoom) payload.MapTilesZoom15 = tiles;
+            else if (zoom == DetailMapHighZoom) payload.MapTilesZoom16 = tiles;
+        }
+    }
+}
