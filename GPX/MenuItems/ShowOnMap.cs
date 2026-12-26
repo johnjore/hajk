@@ -17,11 +17,8 @@ namespace hajk.GPX
             string layerName = vh.Name?.Text + "|" + id;
             Log.Information("Menus - Show route or track on map '{LayerName}'", layerName);
 
-            GPXDataRouteTrack? routeTrack = await RouteDatabase.GetRouteTrackAsync(id);
-            if (routeTrack?.GPX == null)
+            if (await GetRouteTrackWithGpxAsync(id, Resource.String.route_track_unavailable) is not (GPXDataRouteTrack routeTrack, _))
             {
-                Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                ShowToast(Platform.AppContext.GetString(Resource.String.route_track_unavailable));
                 return;
             }
 

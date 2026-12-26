@@ -18,11 +18,8 @@ namespace hajk.GPX
             string layerName = vh.Name?.Text + "|" + id;
             Log.Information("Menus - Follow route or track on map '{LayerName}'", layerName);
 
-            GPXDataRouteTrack? routeTrack = await RouteDatabase.GetRouteTrackAsync(id);
-            if (routeTrack?.GPX == null)
+            if (await GetRouteTrackWithGpxAsync(id, Resource.String.route_track_unavailable) is not (GPXDataRouteTrack routeTrack, string gpxXml))
             {
-                Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                ShowToast(Platform.AppContext.GetString(Resource.String.route_track_unavailable));
                 return;
             }
 
@@ -31,7 +28,7 @@ namespace hajk.GPX
             SwitchToMap(parent);
 
             //The route for the off-route detection. It is not the optimized one, so it has all waypoints. Its keywords hold the id of the route or track
-            GpxClass activeRoute = GpxClass.FromXml(routeTrack.GPX);
+            GpxClass activeRoute = GpxClass.FromXml(gpxXml);
             activeRoute.Metadata ??= new metadataType();
             activeRoute.Metadata.keywords = id.ToString();
             MainActivity.ActiveRoute = activeRoute;

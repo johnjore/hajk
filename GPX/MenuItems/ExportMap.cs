@@ -26,15 +26,11 @@ namespace hajk.GPX
 
         private static async Task ExportMapFileAsync(int id, string routeName, string requestedName)
         {
-            GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
-            if (record?.GPX == null)
+            if (await GetRouteTrackWithGpxAsync(id, Resource.String.failed_to_export_route_track_not_found) is not (GPXDataRouteTrack record, string gpxXml))
             {
-                Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export_route_track_not_found));
                 return;
             }
 
-            string gpxXml = record.GPX;
             GpxClass gpx = await Task.Run(() => GpxClass.FromXml(gpxXml));
 
             Directory.CreateDirectory(Fragment_Preferences.ShareFolder);

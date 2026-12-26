@@ -23,15 +23,11 @@ namespace hajk.GPX
 
             try
             {
-                GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
-                if (record?.GPX == null)
+                if (await GetRouteTrackWithGpxAsync(id, Resource.String.unable_to_reverse) is not (GPXDataRouteTrack record, string gpxXml))
                 {
-                    Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                    ShowToast(Platform.AppContext.GetString(Resource.String.unable_to_reverse));
                     return;
                 }
 
-                string gpxXml = record.GPX;
                 GpxClass reversed = await Task.Run(() =>
                 {
                     GpxClass gpx = GpxClass.FromXml(gpxXml);

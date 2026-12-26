@@ -1,6 +1,8 @@
 ﻿using Android.Content;
 using Android.Views;
 using Android.Widget;
+using hajk.Data;
+using hajk.Models;
 using Serilog;
 using SharpGPX;
 using SharpGPX.GPX1_1;
@@ -19,6 +21,24 @@ namespace hajk.GPX
     internal static partial class Menus
     {
         private static readonly string FallbackExportFileName = Platform.AppContext.GetString(Resource.String.export_filename);
+
+        /// <summary>
+        /// Reads a route or track that has GPX data. If there is none, it is logged and the user is told.
+        /// </summary>
+        /// <param name="failureMessageId">The string resource of the message to show when there is none</param>
+        /// <returns>The record and its GPX, or <c>null</c> if there is none</returns>
+        private static async Task<(GPXDataRouteTrack Record, string GpxXml)?> GetRouteTrackWithGpxAsync(int id, int failureMessageId)
+        {
+            GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
+            if (record?.GPX == null)
+            {
+                Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
+                ShowToast(Platform.AppContext.GetString(failureMessageId));
+                return null;
+            }
+
+            return (record, record.GPX);
+        }
 
         /// <summary>
         /// Asks for a file name, and calls <paramref name="onSubmit"/> with what the user entered when the dialog is submitted.
