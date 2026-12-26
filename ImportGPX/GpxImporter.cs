@@ -695,7 +695,7 @@ namespace hajk
                 Descent = 0,
                 Description = description,
                 GPX = gpxXml,
-                GPXStartLocation = FormatLocation(parsed.Positions[0]),
+                GPXStartLocation = PositionHandler.FormatLatLon(parsed.Positions[0].Latitude, parsed.Positions[0].Longitude),
                 LineColor = GPX.GarminGpx.ReadLineColor(gpxXml, type),
             };
             record.Id = await RouteDatabase.SaveRouteTrackAsync(record);
@@ -804,12 +804,9 @@ namespace hajk
                 //Records saved before the start location was stored
                 if (string.IsNullOrEmpty(record.GPXStartLocation))
                 {
-                    wptType? firstPoint = record.GPXType == GPXType.Track
-                        ? gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).FirstOrDefault()
-                        : gpx.Routes.SelectMany(route => route.rtept).FirstOrDefault();
-                    if (firstPoint != null)
+                    if (GPXUtils.GPXUtils.GetStartPoint(gpx) is { } firstPoint)
                     {
-                        record.GPXStartLocation = FormatLocation(ToPosition(firstPoint));
+                        record.GPXStartLocation = PositionHandler.FormatLatLon((double)firstPoint.lat, (double)firstPoint.lon);
                     }
                 }
 
@@ -1050,11 +1047,6 @@ namespace hajk
                 ele = (decimal)position.Elevation,
                 eleSpecified = position.ElevationSpecified,
             };
-        }
-
-        private static string FormatLocation(Position position)
-        {
-            return $"{position.Latitude.ToString(CultureInfo.InvariantCulture)},{position.Longitude.ToString(CultureInfo.InvariantCulture)}";
         }
 
         #endregion

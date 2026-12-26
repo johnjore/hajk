@@ -154,6 +154,16 @@ namespace GPXUtils
             }
         }
 
+        /// <summary>
+        /// The first point of the first route, or if there are no routes, of the first track.
+        /// </summary>
+        /// <returns>The point, or <c>null</c> if there are no points</returns>
+        public static wptType? GetStartPoint(GpxClass gpx)
+        {
+            return gpx.Routes.SelectMany(route => route.rtept).FirstOrDefault()
+                ?? gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).FirstOrDefault();
+        }
+
         private static Position ToPosition(wptType waypoint)
         {
             return new Position((double)waypoint.lat, (double)waypoint.lon, 0, false, null);
@@ -206,6 +216,14 @@ namespace GPXUtils
 
     public class PositionHandler
     {
+        /// <summary>
+        /// A location as it is stored: "latitude,longitude", invariant culture.
+        /// </summary>
+        public static string FormatLatLon(double latitude, double longitude)
+        {
+            return $"{latitude.ToString(CultureInfo.InvariantCulture)},{longitude.ToString(CultureInfo.InvariantCulture)}";
+        }
+
         private const double EarthRadiusInMeters = 6371008.7714;
         private const double MetersPerKilometer = 1000.0;
         private const double MetersPerMile = 1609.344;

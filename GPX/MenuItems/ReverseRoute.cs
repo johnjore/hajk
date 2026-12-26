@@ -6,7 +6,6 @@ using hajk.Progressbar;
 using Serilog;
 using SharpGPX;
 using SharpGPX.GPX1_1;
-using System.Globalization;
 
 namespace hajk.GPX
 {
@@ -56,9 +55,9 @@ namespace hajk.GPX
 
                 record.Name += ReversedSuffix;
                 record.Description += ReversedSuffix;
-                if (GetStartPoint(reversed) is { } start)
+                if (GPXUtils.GPXUtils.GetStartPoint(reversed) is { } start)
                 {
-                    record.GPXStartLocation = $"{start.lat.ToString(CultureInfo.InvariantCulture)},{start.lon.ToString(CultureInfo.InvariantCulture)}";
+                    record.GPXStartLocation = GPXUtils.PositionHandler.FormatLatLon((double)start.lat, (double)start.lon);
                 }
 
                 record.GPX = reversed.ToXml();

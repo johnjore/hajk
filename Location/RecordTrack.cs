@@ -477,7 +477,7 @@ namespace hajk
                 ImageBase64String = thumbnail,
                 ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(distance_km, ascent),
                 NaismithTravelTime = Naismith.CalculateTravelTime(distance_km, ascent, descent),
-                GPXStartLocation = $"{start.lat.ToString(CultureInfo.InvariantCulture)},{start.lon.ToString(CultureInfo.InvariantCulture)}",
+                GPXStartLocation = PositionHandler.FormatLatLon((double)start.lat, (double)start.lon),
             };
 
             await RouteDatabase.SaveRouteTrackAsync(routeTrack);

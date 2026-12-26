@@ -110,16 +110,6 @@ namespace hajk.GPX
         }
 
         /// <summary>
-        /// The first point of the first route, or if there are no routes, of the first track.
-        /// </summary>
-        /// <returns>The point, or <c>null</c> if there are no points</returns>
-        private static wptType? GetStartPoint(GpxClass gpx)
-        {
-            return gpx.Routes.SelectMany(route => route.rtept).FirstOrDefault()
-                ?? gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).FirstOrDefault();
-        }
-
-        /// <summary>
         /// Shows a message to the user. Can be called from any thread.
         /// </summary>
         private static void ShowToast(string message)
