@@ -257,7 +257,7 @@ namespace hajk
             _sessionActive = true;
 
             //Rebuild the elevation totals from what has been recorded already (a restored recording)
-            RollingElevationAnalyzer.Initialize(smoothingWindow: 3, noiseBand: 0.35, minimumGain: 4.0);
+            RollingElevationAnalyzer.Reset();
             foreach (wptType waypoint in recording.Waypoints.Where(point => point.eleSpecified))
             {
                 RollingElevationAnalyzer.AddElevation(GetRawElevation(waypoint));

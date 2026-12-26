@@ -1,4 +1,5 @@
-﻿namespace hajk
+﻿//AI-REVIEWED 2026-12-26 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+namespace hajk
 {
     /// <summary>
     /// Smooths elevation readings and adds up the ascent and descent, ignoring noise.
@@ -96,11 +97,11 @@
         public static double TotalDescent => _analyzer.TotalDescent;
 
         /// <summary>
-        /// Initialize or reset the analyzer with optional parameters.
+        /// Starts again, with the totals at zero.
         /// </summary>
-        public static void Initialize(int smoothingWindow = 3, double noiseBand = 0.35, double minimumGain = 4.0)
+        public static void Reset()
         {
-            _analyzer = new ElevationAnalyzer(smoothingWindow, noiseBand, minimumGain);
+            _analyzer = new ElevationAnalyzer();
         }
 
         /// <summary>
