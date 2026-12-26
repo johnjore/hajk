@@ -166,7 +166,7 @@ namespace hajk.Progressbar
         {
             try
             {
-                View content = LayoutInflater.From(activity)?.Inflate(Resource.Layout.offline_map_progress_dialog, null)
+                Android.Views.View content = LayoutInflater.From(activity)?.Inflate(Resource.Layout.offline_map_progress_dialog, null)
                     ?? throw new InvalidOperationException("The layout could not be inflated");
 
                 _positionView = FindView<TextView>(content, Resource.Id.offlineMapPosition);
@@ -177,7 +177,7 @@ namespace hajk.Progressbar
                 foreach (DownloadStep step in Enum.GetValues<DownloadStep>())
                 {
                     (int rowId, int labelResourceId) = GetStepResources(step);
-                    View row = FindView<View>(content, rowId);
+                    Android.Views.View row = FindView<Android.Views.View>(content, rowId);
 
                     if (!steps.Contains(step))
                     {
@@ -242,7 +242,7 @@ namespace hajk.Progressbar
             }
         }
 
-        private static T FindView<T>(View parent, int id) where T : View
+        private static T FindView<T>(Android.Views.View parent, int id) where T : Android.Views.View
         {
             return parent.FindViewById<T>(id) ?? throw new InvalidOperationException($"The layout has no view {id}");
         }
