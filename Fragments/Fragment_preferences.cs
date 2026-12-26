@@ -211,7 +211,13 @@ namespace hajk
         /// </summary>
         private void SetUpDefaultSourceCheckBoxes(int settingKeyResource, IReadOnlyList<MapSource> sources)
         {
-            string settingKey = GetString(settingKeyResource);
+            string? settingKey = GetString(settingKeyResource);
+            if (settingKey == null)
+            {
+                Serilog.Log.Error("Fragment_Preferences - There is no preference key for resource {Resource}", settingKeyResource);
+                return;
+            }
+
             string defaultSource = Preferences.Get(settingKey, sources[0].Name);
 
             var checkBoxes = new List<CheckBoxPreference>();

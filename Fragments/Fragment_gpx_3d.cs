@@ -452,9 +452,9 @@ namespace hajk.Fragments
         private void ClosePage()
         {
             //Popping after the state has been saved throws
-            if (IsAdded && !ParentFragmentManager.IsStateSaved)
+            if (IsAdded && ParentFragmentManager is { IsStateSaved: false } manager)
             {
-                ParentFragmentManager.PopBackStack();
+                manager.PopBackStack();
             }
         }
 

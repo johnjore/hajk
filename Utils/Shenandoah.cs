@@ -83,7 +83,8 @@ namespace hajk
         /// </summary>
         public static void UpdateTextField(TextView? field, float shenandoahScale, bool compact = false)
         {
-            if (field == null)
+            Android.Content.Context? context = field?.Context;
+            if (field == null || context == null)
             {
                 Serilog.Log.Error("Shenandoah - There is no text field to show the scale and rating in");
                 return;
@@ -91,14 +92,14 @@ namespace hajk
 
             if (!IsAvailable(shenandoahScale))
             {
-                field.Text = compact ? string.Format(field.Context.GetString(Resource.String.shenandoah_compact), NotAvailable()) : string.Format(field.Context.GetString(Resource.String.shenandoah_full), NotAvailable());
+                field.Text = compact ? string.Format(context.GetString(Resource.String.shenandoah_compact), NotAvailable()) : string.Format(context.GetString(Resource.String.shenandoah_full), NotAvailable());
                 field.SetTextColor(NotAvailableColor);
                 return;
             }
 
             field.Text = compact
-                ? string.Format(field.Context.GetString(Resource.String.shenandoah_rating_compact), char.ConvertFromUtf32(0x1f39a), shenandoahScale, CalculateRating(shenandoahScale))
-                : string.Format(field.Context.GetString(Resource.String.shenandoah_rating_full), char.ConvertFromUtf32(0x1f39a), shenandoahScale, CalculateRating(shenandoahScale));
+                ? string.Format(context.GetString(Resource.String.shenandoah_rating_compact), char.ConvertFromUtf32(0x1f39a), shenandoahScale, CalculateRating(shenandoahScale))
+                : string.Format(context.GetString(Resource.String.shenandoah_rating_full), char.ConvertFromUtf32(0x1f39a), shenandoahScale, CalculateRating(shenandoahScale));
             field.SetTextColor(FindRating(shenandoahScale).Color);
         }
 
