@@ -428,6 +428,7 @@
 <string name="shenandoah_rating_compact">Shen {0} {1:N0}/{2}</string>
 <string name="shenandoah_rating_full">{0} {1:N0} / {2}</string>
 <string name="route_editor_map_tiles_progress">Map tiles: {0}/{1} downloaded</string>
+<string name="route_editor_satellite_tiles_progress">Satellite tiles: {0}/{1} downloaded</string>
 <string name="route_editor_elevation_tiles_progress">Elevation tiles: {0}/{1} downloaded</string>
 <string name="location_service_channel_name">walkabout app service</string>
 <string name="poi_symbol_drinking_water">Drinking Water</string>

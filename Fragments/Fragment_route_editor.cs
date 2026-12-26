@@ -536,6 +536,7 @@ namespace hajk.Fragments
                 }
 
                 var mapStatus = await Task.Run(() => DownloadRasterImageMap.GetTileStatus(gpx, routeTrack.Id));
+                var satelliteStatus = await Task.Run(() => DownloadRasterImageMap.GetSatelliteTileStatus(gpx, routeTrack.Id));
                 var elevationStatus = await Task.Run(() => Elevation.GetTileStatus(gpx));
                 if (viewDestroyed.IsCancellationRequested)
                 {
@@ -544,6 +545,8 @@ namespace hajk.Fragments
 
                 SetHtml(view, Resource.Id.editRouteMapTiles,
                     string.Format(context.GetString(Resource.String.route_editor_map_tiles_progress), mapStatus.Total - mapStatus.Missing, mapStatus.Total));
+                SetHtml(view, Resource.Id.editRouteSatelliteTiles,
+                    string.Format(context.GetString(Resource.String.route_editor_satellite_tiles_progress), satelliteStatus.Total - satelliteStatus.Missing, satelliteStatus.Total));
                 SetHtml(view, Resource.Id.editRouteElevationTiles,
                     string.Format(context.GetString(Resource.String.route_editor_elevation_tiles_progress), elevationStatus.Total - elevationStatus.Missing, elevationStatus.Total));
             }
@@ -578,7 +581,7 @@ namespace hajk.Fragments
                 {
                     progress.StartItem(_routeTrack.Name);
                     Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress);
-                    Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, _routeTrack.Id, progress);
+                    Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, gpx, _routeTrack.Id, progress);
                     await Task.WhenAll(elevationDownload, mapDownload);
                     elevationDownloaded = await elevationDownload;
                     tilesDownloaded = await mapDownload;

@@ -49,7 +49,7 @@ namespace hajk.GPX
             //Make sure all tiles are in the tile cache, then copy them
             using (OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(DownloadStep.Navigation))
             {
-                await DownloadRasterImageMap.DownloadMapAsync(gpx.GetBounds(), id, progress);
+                await DownloadRasterImageMap.DownloadMapAsync(gpx.GetBounds(), gpx, id, progress);
 
                 if (progress.IsCancelled)
                 {
