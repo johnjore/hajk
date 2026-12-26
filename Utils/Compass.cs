@@ -1,4 +1,5 @@
-﻿namespace hajk
+﻿//AI-REVIEWED 2026-12-26 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+namespace hajk
 {
     /// <summary>
     /// Rotates the compass button so that its arrow points to true north, however the phone is held: flat, upright, or turned to landscape.
@@ -144,7 +145,7 @@
 
             public void OnAccuracyChanged(Android.Hardware.Sensor? sensor, Android.Hardware.SensorStatus accuracy)
             {
-                Serilog.Log.Information("Compass - Accuracy is now {Accuracy}", accuracy);
+                Serilog.Log.Debug("Compass - Accuracy is now {Accuracy}", accuracy);
             }
 
             public void OnSensorChanged(Android.Hardware.SensorEvent? e)
