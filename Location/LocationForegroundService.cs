@@ -280,7 +280,7 @@ namespace hajk
             _currentLocation = location;
 
             RecordTrack.OnLocationChanged(location);
-            LocationUpdater.UpdateLocationMarker(Preferences.Get("TrackLocation", false), location);
+            LocationUpdater.UpdateLocationMarker(Preferences.Get(Fragment_Preferences.TrackLocationKey, false), location);
 
             //A subscriber that fails must not stop the updates
             try

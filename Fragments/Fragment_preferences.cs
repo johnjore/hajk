@@ -47,6 +47,7 @@ namespace hajk
         public static readonly bool EnableBackupAtStartup = true;       //Enable backup when starting app (once per day)
         public static readonly bool EnableWakeLock = true;              //Enable the usage of wakelock to get GPS data?
         public const string EnableLogKey = "EnableLog";                 //Preference key of the "Enable log" setting
+        public const string TrackLocationKey = "TrackLocation";         //Preference key: the map follows the current location
 #if DEBUG
         public static readonly bool EnableLog = true;                   //Send log messages to Sentry. On by default in DEBUG builds
 #else
