@@ -1,6 +1,7 @@
 using GeoTiffCOG;
 using hajk.Data;
 using hajk.Models;
+using Mapsui.Projections;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -48,7 +49,19 @@ namespace hajk.Fragments
                     }
                     report(77);
 
-                    var segments = FromCache(payload).Segments;
+                    ParsedGpxData cachedGpx = FromCache(payload);
+                    var segments = cachedGpx.Segments;
+                    float[] validHeights = payload.Heights.Where(float.IsFinite).OrderBy(height => height).ToArray();
+
+                    //Without any elevation there is no 3D view, so there is nothing to drape the line on
+                    if (payload.RouteGeometrySegments == null && validHeights.Length > 0)
+                    {
+                        SetCachedGeometry(payload, BuildRouteGeometry(record.GPXType, segments, cachedGpx.GpxElevationCount,
+                            payload.XCoordinates, payload.ZCoordinates, payload.Heights, GetFallbackElevation(validHeights),
+                            (payload.MinX + payload.MaxX) / 2, (payload.MinY + payload.MaxY) / 2));
+                    }
+                    report(80);
+
                     foreach (int zoom in CachedSelectionZooms)
                     {
                         if (GetCachedSelection(payload, zoom) == null)
@@ -74,6 +87,85 @@ namespace hajk.Fragments
                     DisposeElevationFiles(elevationFiles);
                 }
             });
+        }
+
+        /// <summary>The height of a route point that has no elevation at all: the median of the terrain.</summary>
+        private static double GetFallbackElevation(float[] sortedValidHeights) => sortedValidHeights[sortedValidHeights.Length / 2];
+
+        /// <summary>The line of the route or track, draped on the terrain, relative to the centre of the terrain grid.</summary>
+        private static RenderedRouteGeometry BuildRouteGeometry(GPXType gpxType,
+            List<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments, int gpxElevationCount,
+            double[] xCoordinates, double[] zCoordinates, float[] heights, double fallbackElevation,
+            double originX, double originY)
+        {
+            double[] localXCoordinates = xCoordinates.Select(x => x - originX).ToArray();
+            double[] localZCoordinates = zCoordinates.Select(y => y - originY).ToArray();
+            var renderedSegments = new List<ThreeDPreflightRouteSegment>();
+            int renderedPoints = 0;
+            int terrainElevations = 0;
+            int interpolatedElevations = 0;
+            int terrainSurfaceCorrections = 0;
+
+            foreach (var sourceSegment in routeSegments)
+            {
+                var segment = new List<(double X, double Z, double? H)>(sourceSegment.Count);
+                foreach (var point in sourceSegment)
+                {
+                    var (x, y) = SphericalMercator.FromLonLat(point.Longitude, point.Latitude);
+                    double? elevation = point.Elevation;
+                    if (gpxType == GPXType.Route || !elevation.HasValue)
+                    {
+                        double? terrainElevation = TrySampleTerrainMeshElevation(
+                            x, y, xCoordinates, zCoordinates, heights, out double sampledElevation)
+                            ? sampledElevation : null;
+                        if (terrainElevation.HasValue)
+                        {
+                            elevation = terrainElevation;
+                            terrainElevations++;
+                        }
+                    }
+
+                    segment.Add((x - originX, y - originY, elevation));
+                }
+
+                interpolatedElevations += FillMissingRouteElevations(segment, fallbackElevation);
+                if (segment.Count >= 2)
+                {
+                    var drapedSegment = ConformSegmentToTerrainMesh(
+                        segment, localXCoordinates, localZCoordinates, heights,
+                        out int segmentSurfaceCorrections);
+                    terrainSurfaceCorrections += segmentSurfaceCorrections;
+                    var coordinates = new float[drapedSegment.Count * 3];
+                    for (int i = 0; i < drapedSegment.Count; i++)
+                    {
+                        coordinates[i * 3] = (float)drapedSegment[i].X;
+                        coordinates[i * 3 + 1] = (float)drapedSegment[i].H!.Value;
+                        coordinates[i * 3 + 2] = (float)drapedSegment[i].Z;
+                    }
+
+                    renderedSegments.Add(new ThreeDPreflightRouteSegment { coordinates = coordinates });
+                    renderedPoints += drapedSegment.Count;
+                }
+            }
+
+            return new RenderedRouteGeometry
+            {
+                Segments = renderedSegments,
+                PointCount = renderedPoints,
+                TerrainElevationCount = terrainElevations,
+                InterpolatedElevationCount = interpolatedElevations,
+                TerrainSurfaceCorrectionCount = terrainSurfaceCorrections,
+                GpxElevationCount = gpxElevationCount
+            };
+        }
+
+        private static void SetCachedGeometry(ThreeDPreflightCachePayload payload, RenderedRouteGeometry geometry)
+        {
+            payload.RouteGeometrySegments = geometry.Segments;
+            payload.RouteGeometryPointCount = geometry.PointCount;
+            payload.RouteTerrainElevationCount = geometry.TerrainElevationCount;
+            payload.RouteInterpolatedElevationCount = geometry.InterpolatedElevationCount;
+            payload.RouteSurfaceCorrectionCount = geometry.TerrainSurfaceCorrectionCount;
         }
 
         /// <summary>The key changes when the GPX or a setting of the terrain changes, not when anything else is saved.</summary>

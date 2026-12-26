@@ -496,12 +496,9 @@ namespace hajk.Fragments
                         return;
                     }
 
-                    double fallbackElevation = validTerrainHeights[validTerrainHeights.Length / 2];
+                    double fallbackElevation = GetFallbackElevation(validTerrainHeights);
                     double originX = (minX + maxX) / 2;
                     double originY = (minY + maxY) / 2;
-                    double[] localXCoordinates = xCoordinates.Select(x => x - originX).ToArray();
-                    double[] localZCoordinates = zCoordinates.Select(y => y - originY).ToArray();
-
                     stageTimer.Restart();
                     ThreeDPreflightCachePayload? geometryCache = await Task.Run(() =>
                         ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(prepared.CacheKey));
@@ -522,74 +519,13 @@ namespace hajk.Fragments
                     }
                     else
                     {
-                        routeGeometry = await Task.Run(() =>
-                        {
-                            var renderedSegments = new List<ThreeDPreflightRouteSegment>();
-                            int renderedPoints = 0;
-                            int terrainElevations = 0;
-                            int interpolatedElevations = 0;
-                            int terrainSurfaceCorrections = 0;
-
-                            foreach (var sourceSegment in routeSegments)
-                            {
-                                var segment = new List<(double X, double Z, double? H)>(sourceSegment.Count);
-                                foreach (var point in sourceSegment)
-                                {
-                                    var (x, y) = SphericalMercator.FromLonLat(point.Longitude, point.Latitude);
-                                    double? elevation = point.Elevation;
-                                    if (record.GPXType == GPXType.Route || !elevation.HasValue)
-                                    {
-                                        double? terrainElevation = TrySampleTerrainMeshElevation(
-                                            x, y, xCoordinates, zCoordinates, heights, out double sampledElevation)
-                                            ? sampledElevation : null;
-                                        if (terrainElevation.HasValue)
-                                        {
-                                            elevation = terrainElevation;
-                                            terrainElevations++;
-                                        }
-                                    }
-
-                                    segment.Add((x - originX, y - originY, elevation));
-                                }
-
-                                interpolatedElevations += FillMissingRouteElevations(segment, fallbackElevation);
-                                if (segment.Count >= 2)
-                                {
-                                    var drapedSegment = ConformSegmentToTerrainMesh(
-                                        segment, localXCoordinates, localZCoordinates, heights,
-                                        out int segmentSurfaceCorrections);
-                                    terrainSurfaceCorrections += segmentSurfaceCorrections;
-                                    var coordinates = new float[drapedSegment.Count * 3];
-                                    for (int i = 0; i < drapedSegment.Count; i++)
-                                    {
-                                        coordinates[i * 3] = (float)drapedSegment[i].X;
-                                        coordinates[i * 3 + 1] = (float)drapedSegment[i].H!.Value;
-                                        coordinates[i * 3 + 2] = (float)drapedSegment[i].Z;
-                                    }
-
-                                    renderedSegments.Add(new ThreeDPreflightRouteSegment { coordinates = coordinates });
-                                    renderedPoints += drapedSegment.Count;
-                                }
-                            }
-
-                            return new RenderedRouteGeometry
-                            {
-                                Segments = renderedSegments,
-                                PointCount = renderedPoints,
-                                TerrainElevationCount = terrainElevations,
-                                InterpolatedElevationCount = interpolatedElevations,
-                                TerrainSurfaceCorrectionCount = terrainSurfaceCorrections,
-                                GpxElevationCount = prepared.GpxElevationCount
-                            };
-                        });
+                        routeGeometry = await Task.Run(() => BuildRouteGeometry(record.GPXType, routeSegments,
+                            prepared.GpxElevationCount, xCoordinates, zCoordinates, heights, fallbackElevation,
+                            originX, originY));
 
                         if (geometryCache != null)
                         {
-                            geometryCache.RouteGeometrySegments = routeGeometry.Segments;
-                            geometryCache.RouteGeometryPointCount = routeGeometry.PointCount;
-                            geometryCache.RouteTerrainElevationCount = routeGeometry.TerrainElevationCount;
-                            geometryCache.RouteInterpolatedElevationCount = routeGeometry.InterpolatedElevationCount;
-                            geometryCache.RouteSurfaceCorrectionCount = routeGeometry.TerrainSurfaceCorrectionCount;
+                            SetCachedGeometry(geometryCache, routeGeometry);
                             await Task.Run(() => ThreeDPreflightCache.Put(prepared.CacheKey, geometryCache));
                         }
                     }
