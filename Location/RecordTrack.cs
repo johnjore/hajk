@@ -461,7 +461,6 @@ namespace hajk
 
             float distance_km = (float)(CalculateDistanceMeters(recording.Waypoints) / 1000.0);
             (int ascent, int descent) = Elevation.CalculateAscentDescent(track.Tracks[0]);
-            (int hours, int minutes) = Naismith.CalculateTime(distance_km, Fragment_Preferences.naismith_speed_kmh, ascent, descent);
 
             string? thumbnail = await DisplayMapItems.CreateThumbnailAsync(GPXType.Track, track);
 
@@ -477,7 +476,7 @@ namespace hajk
                 GPX = track.ToXml(),
                 ImageBase64String = thumbnail,
                 ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(distance_km, ascent),
-                NaismithTravelTime = $"{hours:D2}:{minutes:D2}",
+                NaismithTravelTime = Naismith.CalculateTravelTime(distance_km, ascent, descent),
                 GPXStartLocation = $"{start.lat.ToString(CultureInfo.InvariantCulture)},{start.lon.ToString(CultureInfo.InvariantCulture)}",
             };
 

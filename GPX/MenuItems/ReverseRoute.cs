@@ -42,8 +42,7 @@ namespace hajk.GPX
                 //The distance is the same. Ascent and descent change places, and so do the travel time and the difficulty
                 (record.Ascent, record.Descent) = (record.Descent, record.Ascent);
 
-                (int hours, int minutes) = Naismith.CalculateTime(record.Distance, Fragment_Preferences.naismith_speed_kmh, record.Ascent, record.Descent);
-                record.NaismithTravelTime = $"{hours:D2}:{minutes:D2}";
+                record.NaismithTravelTime = Naismith.CalculateTravelTime(record.Distance, record.Ascent, record.Descent);
                 record.ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(record.Distance, record.Ascent);
 
                 //Without a new thumbnail, the one of the original is kept. It shows the same line

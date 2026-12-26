@@ -814,8 +814,7 @@ namespace hajk
                 }
 
                 //Naismith travel time
-                (int travelHours, int travelMinutes) = Naismith.CalculateTime(record.Distance, Fragment_Preferences.naismith_speed_kmh, record.Ascent, record.Descent);
-                record.NaismithTravelTime = $"{travelHours:D2}:{travelMinutes:D2}";
+                record.NaismithTravelTime = Naismith.CalculateTravelTime(record.Distance, record.Ascent, record.Descent);
 
                 //Shenandoah's hiking difficulty
                 record.ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(record.Distance, record.Ascent);
