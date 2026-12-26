@@ -115,17 +115,6 @@ namespace hajk.Data
         /// <summary>
         /// Deletes a POI.
         /// </summary>
-        /// <returns>The number of rows deleted.</returns>
-        public static Task<int> DeletePOIAsync(GPXDataPOI poi)
-        {
-            ArgumentNullException.ThrowIfNull(poi);
-
-            return _database.DeleteAsync(poi);
-        }
-
-        /// <summary>
-        /// Deletes a POI by Id.
-        /// </summary>
         /// <returns>The number of rows deleted (0 if the POI does not exist).</returns>
         public static Task<int> DeletePOIAsync(int id)
         {
