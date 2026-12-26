@@ -250,7 +250,7 @@ namespace hajk
 
             GPXDataRouteTrack routeTrack = info.RouteTrack;
             SetText(view, Resource.Id.textView1, $"{TravelTimeSymbol} {routeTrack.NaismithTravelTime}");
-            ShenandoahsHikingDifficulty.UpdateTextField(view.FindViewById<TextView>(Resource.Id.textView3), routeTrack.ShenandoahsScale, ShenandoahsHikingDifficulty.CalculateRating(routeTrack.ShenandoahsScale));
+            ShenandoahsHikingDifficulty.UpdateTextField(view.FindViewById<TextView>(Resource.Id.textView3), routeTrack.ShenandoahsScale);
 
             string distanceTitle = string.Format(Android.App.Application.Context.GetString(Resource.String.route_distance_summary), routeTrack.Distance, routeTrack.Ascent, routeTrack.Descent);
             ShowPlot(view, Resource.Id.oxyPlot2, CreatePlotModel(routeTrack.Name, distanceTitle, [info.Profile], showLegend: false));
