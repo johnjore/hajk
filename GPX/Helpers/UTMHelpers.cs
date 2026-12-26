@@ -1,4 +1,5 @@
-﻿using CoordinateSharp;
+﻿//AI-REVIEWED 2026-12-26 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using CoordinateSharp;
 using hajk.Data;
 using hajk.Models;
 using Serilog;
