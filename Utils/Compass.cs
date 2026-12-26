@@ -144,7 +144,7 @@
 
             public void OnAccuracyChanged(Android.Hardware.Sensor? sensor, Android.Hardware.SensorStatus accuracy)
             {
-                Serilog.Log.Information("Compass - Accuracy is now {Accuracy}", accuracy);
+                Serilog.Log.Debug("Compass - Accuracy is now {Accuracy}", accuracy);
             }
 
             public void OnSensorChanged(Android.Hardware.SensorEvent? e)
