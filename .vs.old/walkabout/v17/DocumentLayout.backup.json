@@ -1,0 +1,137 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "C:\\Data\\Development\\hajk\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{A08B612A-EE54-44EE-BBB3-9E2515CAAF3A}|hajk.csproj|c:\\data\\development\\hajk\\mainactivity.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{A08B612A-EE54-44EE-BBB3-9E2515CAAF3A}|hajk.csproj|solutionrelative:mainactivity.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{A08B612A-EE54-44EE-BBB3-9E2515CAAF3A}|hajk.csproj|c:\\data\\development\\hajk\\utils\\status_recording.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{A08B612A-EE54-44EE-BBB3-9E2515CAAF3A}|hajk.csproj|solutionrelative:utils\\status_recording.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{A08B612A-EE54-44EE-BBB3-9E2515CAAF3A}|hajk.csproj|c:\\data\\development\\hajk\\fragments\\fragment_posinfo.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{A08B612A-EE54-44EE-BBB3-9E2515CAAF3A}|hajk.csproj|solutionrelative:fragments\\fragment_posinfo.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{A08B612A-EE54-44EE-BBB3-9E2515CAAF3A}|hajk.csproj|c:\\data\\development\\hajk\\gpx\\menuitems\\followroute.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{A08B612A-EE54-44EE-BBB3-9E2515CAAF3A}|hajk.csproj|solutionrelative:gpx\\menuitems\\followroute.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 1,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedHeight": 328,
+          "SelectedChildIndex": 13,
+          "Children": [
+            {
+              "$type": "Bookmark",
+              "Name": "ST:136:0:{75188d03-9892-4ae2-abf1-207126247ce5}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:131:0:{75188d03-9892-4ae2-abf1-207126247ce5}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:128:0:{75188d03-9892-4ae2-abf1-207126247ce5}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:130:0:{75188d03-9892-4ae2-abf1-207126247ce5}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:132:0:{75188d03-9892-4ae2-abf1-207126247ce5}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:129:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:128:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:128:0:{1fc202d4-d401-403c-9834-5b218574bb67}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:129:0:{75188d03-9892-4ae2-abf1-207126247ce5}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:135:0:{75188d03-9892-4ae2-abf1-207126247ce5}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:134:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:131:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{aa2115a1-9712-457b-9047-dbb71ca2cdd2}"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "MainActivity.cs",
+              "DocumentMoniker": "C:\\Data\\Development\\hajk\\MainActivity.cs",
+              "RelativeDocumentMoniker": "MainActivity.cs",
+              "ToolTip": "C:\\Data\\Development\\hajk\\MainActivity.cs",
+              "RelativeToolTip": "MainActivity.cs",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAABkAAAAVAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2025-08-06T05:13:25.359Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 2,
+              "Title": "Fragment_posinfo.cs",
+              "DocumentMoniker": "C:\\Data\\Development\\hajk\\Fragments\\Fragment_posinfo.cs",
+              "RelativeDocumentMoniker": "Fragments\\Fragment_posinfo.cs",
+              "ToolTip": "C:\\Data\\Development\\hajk\\Fragments\\Fragment_posinfo.cs",
+              "RelativeToolTip": "Fragments\\Fragment_posinfo.cs",
+              "ViewState": "AgIAABUAAAAAAAAAAAAuwBUAAABHAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2025-07-26T06:28:06.921Z"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 3,
+              "Title": "FollowRoute.cs",
+              "DocumentMoniker": "C:\\Data\\Development\\hajk\\GPX\\MenuItems\\FollowRoute.cs",
+              "RelativeDocumentMoniker": "GPX\\MenuItems\\FollowRoute.cs",
+              "ToolTip": "C:\\Data\\Development\\hajk\\GPX\\MenuItems\\FollowRoute.cs",
+              "RelativeToolTip": "GPX\\MenuItems\\FollowRoute.cs",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAABIAAAATAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2025-08-02T09:11:48.334Z"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 1,
+              "Title": "Status_Recording.cs",
+              "DocumentMoniker": "C:\\Data\\Development\\hajk\\Utils\\Status_Recording.cs",
+              "RelativeDocumentMoniker": "Utils\\Status_Recording.cs",
+              "ToolTip": "C:\\Data\\Development\\hajk\\Utils\\Status_Recording.cs",
+              "RelativeToolTip": "Utils\\Status_Recording.cs",
+              "ViewState": "AgIAAAMBAAAAAAAAAAASwAwBAAANAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2025-08-02T09:26:54.641Z"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

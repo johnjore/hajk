@@ -1,0 +1,172 @@
+﻿using Android.Content;
+using Android.Provider;
+using AndroidX.Fragment.App;
+using hajk.Fragments;
+using SharpCompress.Common;
+using SharpCompress.Readers;
+
+namespace hajk;
+
+internal static class Restore
+{
+    private const string MimeType = "application/zip";
+    private const string DialogTag = "dialog";
+
+    public static void ShowRestoreDialogAsync()
+    {
+        SafServices.OnFileSelected = uri => _ = RestoreFromUriAsync(uri);
+        SafServices.LaunchFilePicker(Platform.CurrentActivity, MimeType);
+    }
+
+    public static string? GetDisplayNameFromUri(Context? context, Android.Net.Uri uri)
+    {
+        using var cursor = context?.ContentResolver?.Query(uri, null, null, null, null);
+        if (cursor is null || !cursor.MoveToFirst())
+            return null;
+
+        int nameIndex = cursor.GetColumnIndex(IOpenableColumns.DisplayName);
+        return nameIndex >= 0 ? cursor.GetString(nameIndex) : null;
+    }
+
+    private static async Task RestoreFromUriAsync(Android.Net.Uri uri)
+    {
+        try
+        {
+            string tempFolder = Path.Combine(Fragment_Preferences.rootPath, "Temp");
+
+            await MainThread.InvokeOnMainThreadAsync(() =>
+            {
+                Progressbar.UpdateProgressBar.Progress = 0;
+                Progressbar.UpdateProgressBar.MessageBody = string.Empty;
+                _ = Progressbar.UpdateProgressBar.CreateGUIAsync("Unpacking archive");
+            });
+
+            bool unpacked = await Task.Run(() => UnpackArchive(Platform.AppContext, uri, tempFolder));
+            if (!unpacked)
+            {
+                Serilog.Log.Error("Failed to unpack archive file");
+                return;
+            }
+
+            await MainThread.InvokeOnMainThreadAsync(ShowRestoreDialog);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "Failed to restore archive");
+            await MainThread.InvokeOnMainThreadAsync(Progressbar.UpdateProgressBar.Dismiss);
+        }
+    }
+
+    private static void ShowRestoreDialog()
+    {
+        FragmentActivity? activity = Platform.CurrentActivity as FragmentActivity;
+        if (activity is null)
+            return;
+
+        FragmentTransaction fragmentTransaction = activity.SupportFragmentManager.BeginTransaction();
+        Fragment? previousFragment = activity.SupportFragmentManager.FindFragmentByTag(DialogTag);
+        if (previousFragment is not null)
+            fragmentTransaction.Remove(previousFragment);
+
+        fragmentTransaction.AddToBackStack(null);
+        Fragment_restore dialogFragment = Fragment_restore.NewInstace(null);
+        dialogFragment.Show(fragmentTransaction, DialogTag);
+    }
+
+    private static bool UnpackArchive(Context context, Android.Net.Uri uri, string tempFolder)
+    {
+        string? filename = GetDisplayNameFromUri(context, uri);
+        if (string.IsNullOrWhiteSpace(filename))
+            return false;
+
+        Serilog.Log.Information("Source file: {SourceFile}", filename);
+
+        try
+        {
+            Directory.CreateDirectory(tempFolder);
+            int fileCount = CountFiles(context, uri);
+            if (fileCount == 0)
+            {
+                Serilog.Log.Warning("Archive contains no files: {SourceFile}", filename);
+                return false;
+            }
+
+            double progressIncrement = 100d / fileCount;
+            Serilog.Log.Information("Archive contains {FileCount} files", fileCount);
+
+            using Stream stream = context.ContentResolver?.OpenInputStream(uri)
+                ?? throw new IOException("Could not open the selected archive.");
+            using var reader = ReaderFactory.OpenReader(stream);
+            double progress = 0;
+            string destinationRoot = Path.GetFullPath(tempFolder);
+
+            while (reader.MoveToNextEntry())
+            {
+                if (reader.Entry.IsDirectory || string.IsNullOrEmpty(reader.Entry.Key))
+                    continue;
+
+                string entryPath = GetSafeEntryPath(destinationRoot, reader.Entry.Key);
+                progress += progressIncrement;
+                double currentProgress = progress;
+                string entryName = Path.GetFileName(entryPath);
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    Progressbar.UpdateProgressBar.Progress = currentProgress;
+                    Progressbar.UpdateProgressBar.MessageBody = entryName;
+                });
+
+                Serilog.Log.Information("Extracting file: {EntryPath}; progress: {Progress}", entryPath, currentProgress);
+                reader.WriteEntryToDirectory(destinationRoot, new ExtractionOptions
+                {
+                    ExtractFullPath = true,
+                    Overwrite = true
+                });
+            }
+
+            foreach (string file in Directory.GetFiles(destinationRoot))
+                Serilog.Log.Debug("Restored file: {File}", file);
+
+            MainThread.BeginInvokeOnMainThread(Progressbar.UpdateProgressBar.Dismiss);
+            Serilog.Log.Information("Archive unpacked successfully");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "Failed to unpack archive");
+            MainThread.BeginInvokeOnMainThread(Progressbar.UpdateProgressBar.Dismiss);
+            return false;
+        }
+    }
+
+    private static int CountFiles(Context context, Android.Net.Uri uri)
+    {
+        using Stream stream = context.ContentResolver?.OpenInputStream(uri)
+            ?? throw new IOException("Could not open the selected archive.");
+        using var reader = ReaderFactory.OpenReader(stream);
+        int fileCount = 0;
+
+        while (reader.MoveToNextEntry())
+        {
+            if (!reader.Entry.IsDirectory && !string.IsNullOrEmpty(reader.Entry.Key))
+                fileCount++;
+        }
+
+        return fileCount;
+    }
+
+    private static string GetSafeEntryPath(string destinationRoot, string entryKey)
+    {
+        string normalizedEntryKey = entryKey
+            .Replace('/', Path.DirectorySeparatorChar)
+            .Replace('\\', Path.DirectorySeparatorChar);
+        string entryPath = Path.GetFullPath(Path.Combine(destinationRoot, normalizedEntryKey));
+        string rootWithSeparator = destinationRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? destinationRoot
+            : destinationRoot + Path.DirectorySeparatorChar;
+
+        if (!entryPath.StartsWith(rootWithSeparator, StringComparison.Ordinal))
+            throw new InvalidDataException($"Archive entry escapes the destination folder: {entryKey}");
+
+        return entryPath;
+    }
+}
