@@ -1,5 +1,4 @@
 ﻿using GeoTiffCOG.Struture;
-using System.Text;
 
 namespace GeoTiffCOG
 {
@@ -41,12 +40,6 @@ namespace GeoTiffCOG
                 zmax = Math.Max(zmax, pt.Elevation ?? double.MinValue);
             }
             return new BoundingBox(xmin, xmax, ymin, ymax, zmin, zmax);
-        }
-        public static string CreateMD5(string input)
-        {
-            // MD5 is only used to derive a stable cache folder name from the URL, not for anything security related
-            byte[] inputBytes = Encoding.ASCII.GetBytes(input);
-            return Convert.ToHexString(System.Security.Cryptography.MD5.HashData(inputBytes));
         }
     }
 }

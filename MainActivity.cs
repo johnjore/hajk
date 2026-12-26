@@ -416,7 +416,7 @@ namespace hajk
             //Return from the 3D viewer or the route editor to the route/track list that opened it
             if (ProcessFragmentChanges.IsPageOverListShown(SupportFragmentManager))
             {
-                SupportFragmentManager.PopBackStack();
+                SupportFragmentManager?.PopBackStack();
                 return;
             }
 

@@ -28,24 +28,6 @@ namespace GeoTiffCOG
         {
             get { return _tiffSource; }
         }
-        public GeoTiff(Uri urlCOG, string directoryCache)
-        {
-            Tiff.SetErrorHandler(_traceLogHandler);
-            _tiff = Tiff.ClientOpen("tiff", "r", null, new TiffSteamCustom(urlCOG.ToString(), directoryCache));
-            _tiffSource = urlCOG.ToString();
-
-            metadata = this.ParseMetaData(new DEMFileDefinition());
-        }
-
-        public GeoTiff(Uri urlCOG, string directoryCache, System.Net.IWebProxy webProxy, System.Net.ICredentials credentials)
-        {
-            Tiff.SetErrorHandler(_traceLogHandler);
-            _tiff = Tiff.ClientOpen("tiff", "r", null, new TiffSteamCustom(urlCOG.ToString(), directoryCache, webProxy, credentials));
-            _tiffSource = urlCOG.ToString();
-
-            metadata = this.ParseMetaData(new DEMFileDefinition());
-        }
-
         public GeoTiff(string tiffPath)
         {
             Tiff.SetErrorHandler(_traceLogHandler);

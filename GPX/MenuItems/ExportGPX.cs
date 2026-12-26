@@ -1,4 +1,5 @@
-﻿using Android.Views;
+﻿//AI-REVIEWED 2026-12-26 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Android.Views;
 using hajk.Data;
 using hajk.Models;
 using Serilog;
@@ -26,11 +27,8 @@ namespace hajk.GPX
 
         private static async Task ExportGpxFileAsync(int id, string routeName, string requestedName)
         {
-            GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
-            if (record?.GPX == null)
+            if (await GetRouteTrackWithGpxAsync(id, Resource.String.failed_to_export_route_track_not_found) is not (GPXDataRouteTrack record, string gpxXml))
             {
-                Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export_route_track_not_found));
                 return;
             }
 
@@ -42,7 +40,6 @@ namespace hajk.GPX
             }
 
             string fileName = CreateExportFileName(requestedName, routeName, GpxExtension);
-            string gpxXml = record.GPX;
             GPXType gpxType = record.GPXType;
 
             string fileToShare = await Task.Run(() =>

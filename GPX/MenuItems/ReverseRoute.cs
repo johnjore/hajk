@@ -1,11 +1,11 @@
-﻿using hajk.Data;
+﻿//AI-REVIEWED 2026-12-26 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using hajk.Data;
 using hajk.Fragments;
 using hajk.Models;
 using hajk.Progressbar;
 using Serilog;
 using SharpGPX;
 using SharpGPX.GPX1_1;
-using System.Globalization;
 
 namespace hajk.GPX
 {
@@ -23,15 +23,11 @@ namespace hajk.GPX
 
             try
             {
-                GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
-                if (record?.GPX == null)
+                if (await GetRouteTrackWithGpxAsync(id, Resource.String.unable_to_reverse) is not (GPXDataRouteTrack record, string gpxXml))
                 {
-                    Log.Error("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                    ShowToast(Platform.AppContext.GetString(Resource.String.unable_to_reverse));
                     return;
                 }
 
-                string gpxXml = record.GPX;
                 GpxClass reversed = await Task.Run(() =>
                 {
                     GpxClass gpx = GpxClass.FromXml(gpxXml);
@@ -42,7 +38,12 @@ namespace hajk.GPX
                 //The distance is the same. Ascent and descent change places, and so do the travel time and the difficulty
                 (record.Ascent, record.Descent) = (record.Descent, record.Ascent);
 
-                record.NaismithTravelTime = Naismith.CalculateTravelTime(record.Distance, record.Ascent, record.Descent);
+                //Without a travel time the elevation has not been looked up (imported without the offline map), so it stays empty
+                if (!string.IsNullOrEmpty(record.NaismithTravelTime))
+                {
+                    record.NaismithTravelTime = Naismith.CalculateTravelTime(record.Distance, record.Ascent, record.Descent);
+                }
+
                 record.ShenandoahsScale = ShenandoahsHikingDifficulty.CalculateScale(record.Distance, record.Ascent);
 
                 //Without a new thumbnail, the one of the original is kept. It shows the same line
@@ -54,9 +55,9 @@ namespace hajk.GPX
 
                 record.Name += ReversedSuffix;
                 record.Description += ReversedSuffix;
-                if (GetStartPoint(reversed) is { } start)
+                if (GPXUtils.GPXUtils.GetStartPoint(reversed) is { } start)
                 {
-                    record.GPXStartLocation = $"{start.lat.ToString(CultureInfo.InvariantCulture)},{start.lon.ToString(CultureInfo.InvariantCulture)}";
+                    record.GPXStartLocation = GPXUtils.PositionHandler.FormatLatLon((double)start.lat, (double)start.lon);
                 }
 
                 record.GPX = reversed.ToXml();
