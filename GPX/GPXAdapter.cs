@@ -296,7 +296,7 @@ namespace hajk.Adapter
                         Menus.ExportMap(vh, parent);
                         break;
                     case var id when id == Resource.Id.gpx_menu_saveofflinemap:
-                        await Menus.DownloadAndSaveOfflineMap(vh);
+                        await Menus.DownloadAndSaveOfflineMap(vh.Id);
                         break;
                     case var id when id == Resource.Id.gpx_menu_showin3d:
                         Menus.ShowIn3D(vh, parent);
