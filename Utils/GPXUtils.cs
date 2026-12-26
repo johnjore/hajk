@@ -216,6 +216,10 @@ namespace GPXUtils
 
     public class PositionHandler
     {
+        private const double EarthRadiusInMeters = 6371008.7714;
+        private const double MetersPerKilometer = 1000.0;
+        private const double MetersPerMile = 1609.344;
+
         /// <summary>
         /// A location as it is stored: "latitude,longitude", invariant culture.
         /// </summary>
@@ -223,10 +227,6 @@ namespace GPXUtils
         {
             return $"{latitude.ToString(CultureInfo.InvariantCulture)},{longitude.ToString(CultureInfo.InvariantCulture)}";
         }
-
-        private const double EarthRadiusInMeters = 6371008.7714;
-        private const double MetersPerKilometer = 1000.0;
-        private const double MetersPerMile = 1609.344;
 
         /// <summary>
         /// The bearing in degrees clockwise from north, from a point to another one on a flat map (x is east, y is north).

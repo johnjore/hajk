@@ -13,7 +13,6 @@ using Serilog;
 using SharpGPX;
 using SharpGPX.Extensions.Garmin;
 using SharpGPX.GPX1_1;
-using System.Globalization;
 using System.Xml;
 
 namespace hajk

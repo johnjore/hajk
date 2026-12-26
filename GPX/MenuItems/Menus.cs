@@ -5,8 +5,6 @@ using Android.Widget;
 using hajk.Data;
 using hajk.Models;
 using Serilog;
-using SharpGPX;
-using SharpGPX.GPX1_1;
 using System.Globalization;
 
 namespace hajk.GPX
