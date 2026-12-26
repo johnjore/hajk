@@ -55,7 +55,7 @@ namespace hajk
         /// the database is not open, tiles could not be downloaded, or the user cancelled.</returns>
         public static Task<bool> DownloadMapAsync(boundsType bounds, int id, OfflineMapProgress progress)
         {
-            return RunStepAsync(progress, DownloadStep.Navigation, async () =>
+            return progress.RunAsync(DownloadStep.Navigation, async () =>
             {
                 string? urlTemplate = await GetBulkDownloadUrlTemplateAsync();
                 if (urlTemplate == null)
@@ -145,7 +145,7 @@ namespace hajk
         /// the database can't be opened, tiles could not be downloaded, or the user cancelled.</returns>
         public static Task<bool> DownloadSatelliteMapAsync(boundsType bounds, int id, OfflineMapProgress progress)
         {
-            return RunStepAsync(progress, DownloadStep.Satellite, async () =>
+            return progress.RunAsync(DownloadStep.Satellite, async () =>
             {
                 SatelliteProvider? satellite = await PrepareSatelliteProviderAsync();
                 if (satellite == null)
@@ -165,17 +165,6 @@ namespace hajk
                 return await DownloadMapTilesAsync(new TileDownloadTarget(database, satellite.CreateRequest, satellite.Server.MaxZoom,
                     DownloadStep.Satellite, Resource.String.failed_to_download_satellite_tiles, IsJpeg), bounds, id, progress);
             });
-        }
-
-        /// <summary>Runs a step of the progress view, and shows how it ended.</summary>
-        private static async Task<bool> RunStepAsync(OfflineMapProgress progress, DownloadStep step, Func<Task<bool>> download)
-        {
-            progress.Start(step);
-
-            bool succeeded = await download();
-            progress.End(step, succeeded ? StepOutcome.Done : StepOutcome.Failed);
-
-            return succeeded;
         }
 
         /// <summary>

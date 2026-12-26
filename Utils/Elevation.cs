@@ -61,14 +61,9 @@ namespace hajk
         /// Download Elevation data files (GeoTiff) from AWS S3 bucket
         /// </summary>
         /// <returns><c>true</c> if all the tiles are available. <c>false</c> if the tiles could not be determined, or some failed to download.</returns>
-        public static async Task<bool> DownloadElevationData(GpxClass gpx, OfflineMapProgress progress, boundsType? bounds = null)
+        public static Task<bool> DownloadElevationData(GpxClass gpx, OfflineMapProgress progress, boundsType? bounds = null)
         {
-            progress.Start(DownloadStep.Elevation);
-
-            bool succeeded = await DownloadMissingTilesAsync(gpx, progress, bounds);
-            progress.End(DownloadStep.Elevation, succeeded ? StepOutcome.Done : StepOutcome.Failed);
-
-            return succeeded;
+            return progress.RunAsync(DownloadStep.Elevation, () => DownloadMissingTilesAsync(gpx, progress, bounds));
         }
 
         private static async Task<bool> DownloadMissingTilesAsync(GpxClass gpx, OfflineMapProgress progress, boundsType? bounds)

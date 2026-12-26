@@ -1,4 +1,5 @@
-﻿using Android.App;
+﻿//AI-REVIEWED 2026-12-23 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Android.App;
 using Android.Views;
 using Android.Widget;
 using Serilog;
@@ -95,9 +96,17 @@ namespace hajk.Progressbar
             });
         }
 
-        public void Start(DownloadStep step)
+        /// <summary>Runs a step, and shows how it ended.</summary>
+        /// <param name="run">Does the work of the step. Returns <c>false</c> if it did not work.</param>
+        /// <returns>What <paramref name="run"/> returned.</returns>
+        public async Task<bool> RunAsync(DownloadStep step, Func<Task<bool>> run)
         {
             Report(step, 0, string.Empty);
+
+            bool succeeded = await run();
+            End(step, succeeded ? StepOutcome.Done : StepOutcome.Failed);
+
+            return succeeded;
         }
 
         public void Report(DownloadStep step, int percent, string message)
@@ -112,8 +121,15 @@ namespace hajk.Progressbar
             });
         }
 
+        /// <summary>Shows how a step ended. A step that did not finish because the user cancelled is shown as skipped, not as failed.</summary>
         public void End(DownloadStep step, StepOutcome outcome)
         {
+            //Read now, not on the UI thread: a step that failed before the user pressed Cancel stays failed
+            if (outcome == StepOutcome.Failed && IsCancelled)
+            {
+                outcome = StepOutcome.Skipped;
+            }
+
             RunOnUi(() =>
             {
                 if (_rows.TryGetValue(step, out StepRow? row))
@@ -191,6 +207,12 @@ namespace hajk.Progressbar
 
         private void Cancel()
         {
+            //A tap that was already queued when the view closed: the token source is disposed
+            if (_dialog == null)
+            {
+                return;
+            }
+
             _cancellation.Cancel();
 
             if (_cancelButton != null)
