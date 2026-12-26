@@ -32,16 +32,7 @@ namespace hajk.Fragments
                 return null;
             }
 
-            view.SetBackgroundColor(Android.Graphics.Color.White);
-            Dialog?.Window?.RequestFeature(WindowFeatures.NoTitle);
-            Dialog?.Window?.SetSoftInputMode(SoftInput.AdjustResize);
-            Dialog?.SetCanceledOnTouchOutside(false);
-
-            Android.Widget.Button? cancelButton = view.FindViewById<Android.Widget.Button>(Resource.Id.btnCancel);
-            if (cancelButton != null)
-            {
-                cancelButton.Click += (_, _) => Dismiss();
-            }
+            PoiEntryDialog.SetUp(this, view);
 
             Android.Widget.Button? addButton = view.FindViewById<Android.Widget.Button>(Resource.Id.btnAddPOI);
             InputFields? fields = FindFields(view);
