@@ -53,7 +53,7 @@ namespace hajk.Fragments
                     {
                         if (GetCachedSelection(payload, zoom) == null)
                         {
-                            SetCachedSelection(payload, zoom, SelectCorridorTiles(segments, 1 << zoom));
+                            SetCachedSelection(payload, zoom, TileCorridor.Select(segments, 1 << zoom));
                         }
 
                         //The map is shown at zoom 15 and 16, only some satellite imagery at zoom 14
