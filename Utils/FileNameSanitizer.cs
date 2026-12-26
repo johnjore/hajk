@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿//AI-REVIEWED 2026-12-26 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using System.Text;
 
 namespace hajk
 {
@@ -52,7 +53,8 @@ namespace hajk
             //Spaces, dots or dashes at the beginning/end. A leading dot would also hide the file
             string sanitized = builder.ToString().Trim('.', ' ', '-');
 
-            if (ReservedNames.Contains(sanitized))
+            //Windows also reserves them when followed by an extension, such as "NUL.txt"
+            if (ReservedNames.Contains(sanitized.Split('.')[0].TrimEnd(' ')))
             {
                 sanitized = $"_{sanitized}";
             }

@@ -303,7 +303,7 @@ namespace hajk
             //Restore recording checkpoint file? Not awaited, as it waits for the user to answer
             _ = RecordTrack.RestoreCheckpointAsync();
 
-            RunStep("Clean share folder", () => Share.CleanSharefolder());
+            RunStep("Clean share folder", () => Share.CleanShareFolder());
 
             Log.Debug("Notify user if battery save mode is enabled?");
             RunStep("Battery save mode notification", () => Utilities.BatteryOptimization.NotifyWhenEnergySaverIsOn());
