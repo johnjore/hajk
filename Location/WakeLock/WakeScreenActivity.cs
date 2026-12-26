@@ -43,6 +43,19 @@ public sealed class WakeScreenActivity : Activity
     {
         base.OnCreate(savedInstanceState);
 
+        lock (Gate)
+        {
+            _current = this;
+        }
+
+        //The wake-up can end before the system gets round to starting this activity, and then there was nothing
+        //for Hide() to close. Checked after _current is set, so a wake-up ending from here on finds the activity
+        if (!Alarms.WaitingForLocation)
+        {
+            Finish();
+            return;
+        }
+
         if (OperatingSystem.IsAndroidVersionAtLeast(27))
         {
             SetShowWhenLocked(true);
@@ -61,11 +74,6 @@ public sealed class WakeScreenActivity : Activity
         {
             attributes.ScreenBrightness = 0.01f;
             Window!.Attributes = attributes;
-        }
-
-        lock (Gate)
-        {
-            _current = this;
         }
 
         _safetyTimer = new CancellationTokenSource();
