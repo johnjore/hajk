@@ -577,7 +577,7 @@ namespace hajk
                         minlon = poi.Lon,
                         maxlon = poi.Lon,
                     };
-                    await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId, progress);
+                    await DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, route: null, DownloadRasterImageMap.PoiReferenceId, progress);
                 }
 
                 return true;
@@ -772,7 +772,7 @@ namespace hajk
                 string? thumbnail = null;
                 string? lineColor = record.LineColor;
                 GPXType type = record.GPXType;
-                Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, id, progress, async () =>
+                Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, gpx, id, progress, async () =>
                 {
                     await progress.RunAsync(DownloadStep.Thumbnail, async () =>
                     {

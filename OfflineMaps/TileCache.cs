@@ -793,11 +793,12 @@ namespace hajk
             public static bool HasFreshTileReference(int zoomLevel, int tileColumn, int tmsRow, DateTime freshAfterUtc, int id)
             {
                 SQLiteConnection? connection = SqlConn;
-                if (connection == null)
-                {
-                    return false;
-                }
+                return connection != null && HasFreshTileReference(connection, zoomLevel, tileColumn, tmsRow, freshAfterUtc, id);
+            }
 
+            /// <summary>Checks whether a fresh tile of the database is referenced by a particular route or track.</summary>
+            public static bool HasFreshTileReference(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow, DateTime freshAfterUtc, int id)
+            {
                 lock (connection)
                 {
                     MapTile? tile = LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);

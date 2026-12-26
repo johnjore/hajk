@@ -71,7 +71,7 @@ namespace hajk.GPX
                 using (OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(DownloadStep.Navigation, DownloadStep.Satellite))
                 {
                     progress.StartItem(record.Name);
-                    await DownloadRasterImageMap.DownloadOfflineMapAsync(reversed.GetBounds(), newId, progress);
+                    await DownloadRasterImageMap.DownloadOfflineMapAsync(reversed.GetBounds(), reversed, newId, progress);
                 }
 
                 Fragment_gpx.mAdapter?.UpdateItems(record.GPXType);

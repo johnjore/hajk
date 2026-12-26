@@ -1,4 +1,6 @@
 ﻿using Mapsui.Projections;
+using SharpGPX;
+using SharpGPX.GPX1_1;
 
 namespace hajk
 {
@@ -8,6 +10,24 @@ namespace hajk
     internal static class TileCorridor
     {
         internal const double RadiusMeters = 3000;
+
+        /// <summary>The lines of the routes and track segments. They are kept apart, so no corridor is added between them.</summary>
+        internal static List<List<(double Latitude, double Longitude, double? Elevation)>> GetSegments(GpxClass gpx)
+        {
+            IEnumerable<IEnumerable<wptType>> lines = gpx.Routes.Select(route => (IEnumerable<wptType>)route.rtept)
+                .Concat(gpx.Tracks.SelectMany(track => track.trkseg).Select(segment => (IEnumerable<wptType>)segment.trkpt));
+
+            return lines
+                .Select(line => line.Select(point => ((double)point.lat, (double)point.lon, (double?)null)).ToList())
+                .ToList();
+        }
+
+        /// <summary>The tiles of the zoom level that are within <see cref="RadiusMeters"/> of the lines.</summary>
+        internal static IEnumerable<AwesomeTiles.Tile> GetTiles(
+            IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> segments, int zoom)
+        {
+            return Select(segments, 1 << zoom).Select(tile => new AwesomeTiles.Tile(tile.X, tile.Y, zoom));
+        }
 
         /// <summary>The map tiles within <see cref="RadiusMeters"/> of the route or track.</summary>
         internal static HashSet<(int X, int Y)> Select(

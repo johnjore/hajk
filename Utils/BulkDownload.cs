@@ -206,7 +206,7 @@ namespace hajk.Utilities
 
             //Get all missing elevation and map tiles, at the same time
             Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress);
-            Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, DownloadRasterImageMap.PoiReferenceId, progress);
+            Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(bounds, route: null, DownloadRasterImageMap.PoiReferenceId, progress);
             await Task.WhenAll(elevationDownload, mapDownload);
 
             return await elevationDownload && await mapDownload;

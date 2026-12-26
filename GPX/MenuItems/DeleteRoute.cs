@@ -125,6 +125,19 @@ namespace hajk.GPX
                         }
                     }
 
+                    //The satellite tiles follow the route or track, and can be outside its bounds
+                    if (satelliteDatabase != null)
+                    {
+                        var segments = TileCorridor.GetSegments(gpx);
+                        for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
+                        {
+                            foreach (AwesomeTiles.Tile tile in TileCorridor.GetTiles(segments, zoom))
+                            {
+                                await MBTilesWriter.PurgeMapTile(satelliteDatabase, id, tile);
+                            }
+                        }
+                    }
+
                     Log.Debug("Menus - Released {Count} tiles of route or track {Id}", doneTiles, id);
                 });
             }
