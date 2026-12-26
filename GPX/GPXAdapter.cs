@@ -80,8 +80,7 @@ namespace hajk.Adapter
                     : $"{TravelTimeSymbol} {item.NaismithTravelTime ?? notAvailable}";
 
                 //Shenandoah's Hiking Difficulty
-                string rating = ShenandoahsHikingDifficulty.CalculateRating(item.ShenandoahsScale);
-                ShenandoahsHikingDifficulty.UpdateTextField(vh.ShenandoahsHikingDifficulty, item.ShenandoahsScale, rating, compact: landscape);
+                ShenandoahsHikingDifficulty.UpdateTextField(vh.ShenandoahsHikingDifficulty, item.ShenandoahsScale, compact: landscape);
 
                 //Show the map or the elevation plot, whichever this item was showing. The views are reused, so clear what the previous item left in them
                 bool showElevation = _showingElevation.Contains(item.Id);
