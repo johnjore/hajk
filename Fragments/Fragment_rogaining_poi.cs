@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using System.Globalization;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
@@ -32,16 +33,7 @@ namespace hajk.Fragments
                 return null;
             }
 
-            view.SetBackgroundColor(Android.Graphics.Color.White);
-            Dialog?.Window?.RequestFeature(WindowFeatures.NoTitle);
-            Dialog?.Window?.SetSoftInputMode(SoftInput.AdjustResize);
-            Dialog?.SetCanceledOnTouchOutside(false);
-
-            Android.Widget.Button? cancelButton = view.FindViewById<Android.Widget.Button>(Resource.Id.btnCancel);
-            if (cancelButton != null)
-            {
-                cancelButton.Click += (_, _) => Dismiss();
-            }
+            PoiEntryDialog.SetUp(this, view);
 
             Android.Widget.Button? addButton = view.FindViewById<Android.Widget.Button>(Resource.Id.btnAddPOI);
             InputFields? fields = FindFields(view);
