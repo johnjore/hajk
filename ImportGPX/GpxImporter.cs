@@ -758,21 +758,21 @@ namespace hajk
                     return false;
                 }
 
-                //Also download the surroundings of the route/track, as the 3D terrain view shows them.
-                boundsType tileBounds = ExpandTileBounds(routeBounds);
+                //Elevation is also needed for the surroundings of the route/track, as the 3D terrain view shows them.
+                boundsType elevationBounds = ExpandElevationBounds(routeBounds);
 
                 //Terrain elevation is required by the 3D viewer even when the GPX already
                 //contains recorded elevations. Download DEM coverage independently from
                 //the optional lookup used to fill missing GPX point elevations.
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
                 //All downloads run at the same time. A step that did not work says so in the progress view
-                Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress, tileBounds);
+                Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress, elevationBounds);
 
                 //The thumbnail only needs the map tiles, so it does not wait for the other downloads
                 string? thumbnail = null;
                 string? lineColor = record.LineColor;
                 GPXType type = record.GPXType;
-                Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(tileBounds, gpx, id, progress, async () =>
+                Task<bool> mapDownload = DownloadRasterImageMap.DownloadOfflineMapAsync(routeBounds, gpx, id, progress, async () =>
                 {
                     await progress.RunAsync(DownloadStep.Thumbnail, async () =>
                     {
@@ -847,12 +847,10 @@ namespace hajk
         }
 
         /// <summary>
-        /// Expands route/track bounds to cover the 3 km 3D map corridor and the
-        /// surrounding zoom-15 map-tile footprints used by the terrain sampler.
-        /// The same conservative bounds are used for all normal map zoom levels
-        /// and the DEM download; map zoom-level behaviour is otherwise unchanged.
+        /// Expands route/track bounds for the DEM download, to cover the terrain of the 3D
+        /// view: the 3 km corridor and the surrounding zoom-15 map-tile footprints.
         /// </summary>
-        private static boundsType ExpandTileBounds(boundsType bounds)
+        private static boundsType ExpandElevationBounds(boundsType bounds)
         {
             const double terrainCorridorRadiusMeters = 3_000;
             const double zoom15TileFootprintPaddingMeters = 1_730;

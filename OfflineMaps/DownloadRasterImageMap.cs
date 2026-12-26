@@ -50,10 +50,13 @@ namespace hajk
         /// <param name="IsValidTile">Checks the downloaded data before it is saved. Null: the data is not checked.</param>
         private sealed record TileDownloadTarget(SQLiteConnection Database, TileRequestFactory CreateRequest, int MaxZoom, DownloadStep Step, int FailedResourceId, Func<byte[], bool>? IsValidTile = null);
 
-        /// <summary>Downloads all missing/stale tiles of the map source selected in the preferences for the bounds, and adds the id to the reference of every tile.</summary>
+        /// <summary>
+        /// Downloads all missing/stale tiles of the map source selected in the preferences along the route or track (of the bounds if there
+        /// is none), and adds the id to the reference of every tile.
+        /// </summary>
         /// <returns><c>true</c> if the map is complete. <c>false</c> if the tile source can't be used for downloading (the user is told why),
         /// the database is not open, tiles could not be downloaded, or the user cancelled.</returns>
-        public static Task<bool> DownloadMapAsync(boundsType bounds, int id, OfflineMapProgress progress)
+        public static Task<bool> DownloadMapAsync(boundsType bounds, GpxClass? route, int id, OfflineMapProgress progress)
         {
             return progress.RunAsync(DownloadStep.Navigation, async () =>
             {
@@ -74,15 +77,15 @@ namespace hajk
                 }
 
                 return await DownloadMapTilesAsync(new TileDownloadTarget(database, CreateGetRequestFactory(urlTemplate), Fragment_Preferences.MaxZoom,
-                    DownloadStep.Navigation, Resource.String.failed_to_download_map_tiles), zoom => GPXUtils.GPXUtils.GetTileRange(zoom, bounds), id, progress);
+                    DownloadStep.Navigation, Resource.String.failed_to_download_map_tiles), TilesToDownload(bounds, route), id, progress);
             });
         }
 
         /// <summary>
-        /// Downloads the tiles of an offline map, at the same time: the map tiles of the bounds and the satellite tiles along the route or track. The map tiles are skipped if
+        /// Downloads the tiles of an offline map along the route or track: the map tiles and the satellite tiles, at the same time. The map tiles are skipped if
         /// OpenStreetMap is the map source, as it does not allow bulk downloads (<see cref="ReportSkippedMapTiles"/> tells the user).
         /// </summary>
-        /// <param name="route">The route or track that the satellite tiles follow. Null (a POI): the satellite tiles are those of the bounds.</param>
+        /// <param name="route">The route or track that the satellite tiles follow. Null (a POI): the tiles are those of the bounds.</param>
         /// <param name="afterMapDownload">Run when the map tiles are done, while the satellite tiles may still be downloading. Not run if the user cancelled.</param>
         /// <returns><c>true</c> if all the tiles that are downloaded are complete. <c>false</c> if the user cancelled.</returns>
         public static async Task<bool> DownloadOfflineMapAsync(boundsType bounds, GpxClass? route, int id, OfflineMapProgress progress, Func<Task>? afterMapDownload = null)
@@ -92,7 +95,7 @@ namespace hajk
                 return false;
             }
 
-            Task<bool> mapDownload = DownloadMapUnlessSkippedAsync(bounds, id, progress);
+            Task<bool> mapDownload = DownloadMapUnlessSkippedAsync(bounds, route, id, progress);
             Task<bool> satelliteDownload = DownloadSatelliteMapAsync(bounds, route, id, progress);
             Task followUp = RunAfterMapDownloadAsync(mapDownload, progress, afterMapDownload);
             bool[] downloaded = await Task.WhenAll(mapDownload, satelliteDownload);
@@ -111,7 +114,7 @@ namespace hajk
             }
         }
 
-        private static Task<bool> DownloadMapUnlessSkippedAsync(boundsType bounds, int id, OfflineMapProgress progress)
+        private static Task<bool> DownloadMapUnlessSkippedAsync(boundsType bounds, GpxClass? route, int id, OfflineMapProgress progress)
         {
             if (IsOpenStreetMapSelected())
             {
@@ -119,7 +122,7 @@ namespace hajk
                 return Task.FromResult(true);
             }
 
-            return DownloadMapAsync(bounds, id, progress);
+            return DownloadMapAsync(bounds, route, id, progress);
         }
 
         /// <summary>
@@ -162,14 +165,9 @@ namespace hajk
                     return false;
                 }
 
-                var segments = route == null ? null : TileCorridor.GetSegments(route);
-                Func<int, IEnumerable<AwesomeTiles.Tile>?> getTiles = segments == null
-                    ? zoom => GPXUtils.GPXUtils.GetTileRange(zoom, bounds)
-                    : zoom => TileCorridor.GetTiles(segments, zoom);
-
                 //All satellite imagery providers deliver JPEG images
                 return await DownloadMapTilesAsync(new TileDownloadTarget(database, satellite.CreateRequest, satellite.Server.MaxZoom,
-                    DownloadStep.Satellite, Resource.String.failed_to_download_satellite_tiles, IsJpeg), getTiles, id, progress);
+                    DownloadStep.Satellite, Resource.String.failed_to_download_satellite_tiles, IsJpeg), TilesToDownload(bounds, route), id, progress);
             });
         }
 
@@ -199,6 +197,18 @@ namespace hajk
             }
 
             return new SatelliteProvider(server, (zoom, x, y) => CopernicusTiles.CreateRequestAsync(server.UrlTemplate, zoom, x, y));
+        }
+
+        /// <summary>The tiles of a zoom level: those along the route or track, or those of the bounds if there is none.</summary>
+        private static Func<int, IEnumerable<AwesomeTiles.Tile>?> TilesToDownload(boundsType bounds, GpxClass? route)
+        {
+            if (route == null)
+            {
+                return zoom => GPXUtils.GPXUtils.GetTileRange(zoom, bounds);
+            }
+
+            var segments = TileCorridor.GetSegments(route);
+            return zoom => TileCorridor.GetTiles(segments, zoom);
         }
 
         /// <summary>Downloads the missing/stale tiles into the target, and shows the progress.</summary>
@@ -248,24 +258,19 @@ namespace hajk
             }
         }
 
-        /// <summary>Counts the map tiles covering a GPX and how many are missing or stale.</summary>
+        /// <summary>Counts the map tiles along a route or track and how many are missing or stale.</summary>
         internal static (int Total, int Missing) GetTileStatus(GpxClass gpx, int id)
         {
+            var segments = TileCorridor.GetSegments(gpx);
             int total = 0;
             int missing = 0;
 
             for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
             {
-                AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(zoom, gpx);
-                if (range == null)
-                {
-                    continue;
-                }
-
                 int zoomTotal = 0;
                 int zoomMissing = 0;
                 DateTime cutoff = GetFreshnessCutoffUtc();
-                foreach (AwesomeTiles.Tile tile in range)
+                foreach (AwesomeTiles.Tile tile in TileCorridor.GetTiles(segments, zoom))
                 {
                     zoomTotal++;
                     if (!MbTileCache.HasFreshTileReference(zoom, tile.X, OsmToTms(zoom, tile.Y), cutoff, id))
@@ -764,7 +769,8 @@ namespace hajk
 
         private static void ExportTiles(GpxClass gpx, SQLiteConnection exportDb, TileProgress progress)
         {
-            var work = PlanZoomLevels(zoom => GPXUtils.GPXUtils.GetTileRange(zoom, gpx), Fragment_Preferences.MaxZoom, progress, database: null, CancellationToken.None);
+            var segments = TileCorridor.GetSegments(gpx);
+            var work = PlanZoomLevels(zoom => TileCorridor.GetTiles(segments, zoom), Fragment_Preferences.MaxZoom, progress, database: null, CancellationToken.None);
 
             int exported = 0;
             int skipped = 0;

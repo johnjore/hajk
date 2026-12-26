@@ -59,7 +59,7 @@ namespace hajk.GPX
         }
 
         /// <summary>
-        /// Removes the id from the references of the map tiles and satellite tiles that cover the route or track, at every zoom level that is
+        /// Removes the id from the references of the map tiles and satellite tiles along the route or track, at every zoom level that is
         /// downloaded. The tiles are in the active map database and in the database of the selected satellite imagery provider.
         /// </summary>
         private static async Task RemoveTileReferencesAsync(int id, string gpxXml)
@@ -72,17 +72,25 @@ namespace hajk.GPX
                 {
                     GpxClass gpx = GpxClass.FromXml(gpxXml);
 
-                    var ranges = new List<AwesomeTiles.TileRange>();
+                    //The tiles along the route or track, which can be outside its bounds, and those of the bounds, which were
+                    //downloaded by earlier versions
+                    var segments = TileCorridor.GetSegments(gpx);
+                    var tiles = new List<AwesomeTiles.Tile>();
                     for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
                     {
+                        IEnumerable<AwesomeTiles.Tile> zoomTiles = TileCorridor.GetTiles(segments, zoom);
+
                         AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(zoom, gpx);
                         if (range == null)
                         {
                             Log.Warning("Menus - No tile range for zoom level {Zoom} of route or track {Id}", zoom, id);
-                            continue;
+                        }
+                        else
+                        {
+                            zoomTiles = zoomTiles.Concat(range);
                         }
 
-                        ranges.Add(range);
+                        tiles.AddRange(zoomTiles.DistinctBy(tile => (tile.X, tile.Y)));
                     }
 
                     SQLiteConnection? mapDatabase = TileCache.MbTileCache.SqlConn;
@@ -94,47 +102,30 @@ namespace hajk.GPX
                     //A provider without a database has nothing to release
                     using SQLiteConnection? satelliteDatabase = TileCache.OpenExistingSatelliteDatabase(TileCache.GetSatelliteSourceName());
 
-                    int totalTiles = ranges.Sum(range => range.Count);
                     int doneTiles = 0;
                     int lastPercent = -1;
 
-                    foreach (AwesomeTiles.TileRange range in ranges)
+                    foreach (AwesomeTiles.Tile tile in tiles)
                     {
-                        foreach (AwesomeTiles.Tile tile in range)
+                        if (mapDatabase != null)
                         {
-                            if (mapDatabase != null)
-                            {
-                                await MBTilesWriter.PurgeMapTile(mapDatabase, id, tile);
-                            }
-
-                            if (satelliteDatabase != null)
-                            {
-                                await MBTilesWriter.PurgeMapTile(satelliteDatabase, id, tile);
-                            }
-
-                            doneTiles++;
-
-                            //Only update the progress bar when the percentage changes
-                            int percent = doneTiles * 100 / totalTiles;
-                            if (percent != lastPercent)
-                            {
-                                lastPercent = percent;
-                                Progressbar.UpdateProgressBar.Progress = percent;
-                                Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneTiles, totalTiles);
-                            }
+                            await MBTilesWriter.PurgeMapTile(mapDatabase, id, tile);
                         }
-                    }
 
-                    //The satellite tiles follow the route or track, and can be outside its bounds
-                    if (satelliteDatabase != null)
-                    {
-                        var segments = TileCorridor.GetSegments(gpx);
-                        for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
+                        if (satelliteDatabase != null)
                         {
-                            foreach (AwesomeTiles.Tile tile in TileCorridor.GetTiles(segments, zoom))
-                            {
-                                await MBTilesWriter.PurgeMapTile(satelliteDatabase, id, tile);
-                            }
+                            await MBTilesWriter.PurgeMapTile(satelliteDatabase, id, tile);
+                        }
+
+                        doneTiles++;
+
+                        //Only update the progress bar when the percentage changes
+                        int percent = doneTiles * 100 / tiles.Count;
+                        if (percent != lastPercent)
+                        {
+                            lastPercent = percent;
+                            Progressbar.UpdateProgressBar.Progress = percent;
+                            Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneTiles, tiles.Count);
                         }
                     }
 
