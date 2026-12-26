@@ -69,7 +69,7 @@ namespace hajk
                 //Sanity
                 Log.Debug("Set RecordingTrack to false - sanity check");
                 Preferences.Set("RecordingTrack", false);
-                Preferences.Set("TrackLocation", false);
+                Preferences.Set(Fragment_Preferences.TrackLocationKey, false);
 
                 await RequestPermissionsAsync();
                 await StartLocationServiceAsync();
@@ -660,8 +660,8 @@ namespace hajk
         private void FabOnClick(object? sender, EventArgs? eventArgs)
         {
             //Toggle tracking
-            bool tracking = !Preferences.Get("TrackLocation", true);
-            Preferences.Set("TrackLocation", tracking);
+            bool tracking = !Preferences.Get(Fragment_Preferences.TrackLocationKey, true);
+            Preferences.Set(Fragment_Preferences.TrackLocationKey, tracking);
 
             //Floating Button
             FloatingActionButton? fabCompass = FindViewById<FloatingActionButton>(Resource.Id.fabCompass);
