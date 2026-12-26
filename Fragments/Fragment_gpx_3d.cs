@@ -876,7 +876,7 @@ namespace hajk.Fragments
             int firstKnown = -1;
             for (int i = 0; i < points.Count; i++)
             {
-                if (points[i].H.HasValue && double.IsFinite(points[i].H.Value))
+                if (points[i].H is double elevation && double.IsFinite(elevation))
                 {
                     firstKnown = i;
                     break;
@@ -897,7 +897,7 @@ namespace hajk.Fragments
             int previousKnown = firstKnown;
             for (int i = firstKnown + 1; i < points.Count; i++)
             {
-                if (!points[i].H.HasValue || !double.IsFinite(points[i].H.Value)) continue;
+                if (points[i].H is not double elevation || !double.IsFinite(elevation)) continue;
                 if (i - previousKnown > 1)
                 {
                     double totalDistance = 0;
