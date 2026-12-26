@@ -35,8 +35,7 @@
             android:layout_weight="1"
             android:gravity="center"
             android:text="@string/utm_zone"
-            android:textSize="20sp"
-            app:layout_constraintTop_toBottomOf="@+id/lblMapFeatures" />
+            android:textSize="20sp" />
 
         <TextView
             android:id="@+id/lblScale"
@@ -45,8 +44,7 @@
             android:layout_weight="1"
             android:gravity="center"
             android:text="@string/utm_scale"
-            android:textSize="20sp"
-            app:layout_constraintTop_toBottomOf="@+id/lblMapFeatures" />
+            android:textSize="20sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -123,8 +121,6 @@
             android:layout_marginStart="20dp"
             android:text="@string/utm_x_label"
             android:textSize="20sp"
-            android:inputType="number"
-            android:imeOptions="actionNext"
             android:singleLine="true" />
 
         <EditText
@@ -185,7 +181,6 @@
         android:id="@+id/OffsetXY"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_below="@+id/lblUTMHeading"
         android:layout_marginTop="5dp"
         android:orientation="horizontal"
         tools:layout_editor_absoluteX="0dp"
@@ -249,7 +244,6 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:layout_marginTop="20dp"
-        android:layout_centerHorizontal="true"
         android:layout_marginBottom="20dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
