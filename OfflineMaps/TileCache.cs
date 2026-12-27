@@ -144,7 +144,7 @@ namespace hajk
                 return new TileServerLookup(TileServerStatus.UnknownSource, sourceName, sourceName, string.Empty);
             }
 
-            string displayName = mapSource.DisplayNameResourceId != 0 ? GetString(mapSource.DisplayNameResourceId) : mapSource.Name;
+            string displayName = GetString(mapSource.DisplayNameResourceId);
 
             string urlTemplate;
             if (IsSource(sourceName, CustomSourceName))

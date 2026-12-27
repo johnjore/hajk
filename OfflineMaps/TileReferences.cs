@@ -7,7 +7,8 @@ namespace hajk
 {
     /// <summary>
     /// Helpers for the "reference" column of a tile: a JSON list with the ids of the GPX files that use the tile,
-    /// e.g. [3,17]. Older versions stored a single id as plain text, e.g. 3. An empty value means a browsing tile.
+    /// e.g. [3,17]. The POIs share one id of their own, DownloadRasterImageMap.PoiReferenceId.
+    /// Older versions stored a single id as plain text, e.g. 3. An empty value means a browsing tile.
     /// </summary>
     internal static class TileReferences
     {

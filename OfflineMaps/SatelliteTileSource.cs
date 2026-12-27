@@ -39,9 +39,13 @@ namespace hajk
                 return tile;
             }
 
-            tile = await DownloadRasterImageMap.DownloadSatelliteTileAsync(_createRequest, index.Level, index.Col, index.Row, cancellationToken ?? CancellationToken.None);
+            CancellationToken token = cancellationToken ?? CancellationToken.None;
+            tile = await DownloadRasterImageMap.DownloadSatelliteTileAsync(_createRequest, index.Level, index.Col, index.Row, token);
             if (tile == null)
             {
+                //A cancelled download also has no tile. It is not a failed one
+                token.ThrowIfCancellationRequested();
+
                 //Not null: that is a tile that does not exist, and the map would not ask for it again
                 throw new HttpRequestException($"The satellite tile {index.Level}/{index.Col}/{index.Row} could not be downloaded");
             }
