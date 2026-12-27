@@ -24,7 +24,7 @@ namespace hajk
         /// <summary>
         /// Shows a dialog with a plain text message. A button is only shown when its result is not <see cref="MessageResult.None"/>.
         /// </summary>
-        /// <returns>The button pressed. <see cref="MessageResult.Cancel"/> if the dialog was dismissed, or <see cref="MessageResult.None"/> if it could not be shown.</returns>
+        /// <returns>The button pressed. <see cref="MessageResult.Cancel"/> if the dialog was dismissed, or <see cref="MessageResult.None"/> if it could not be shown or its activity was destroyed.</returns>
         public async Task<MessageResult> ShowAsync(
             string title,
             string message,
@@ -81,7 +81,39 @@ namespace hajk
                 }
             });
 
-            return await completion.Task;
+            return await WaitForAnswerAsync(target, completion, MessageResult.None);
+        }
+
+        /// <summary>
+        /// Waits for the answer from a dialog. Android removes a dialog without any event when its activity is destroyed,
+        /// for example when dark mode or the font size is changed, so that is watched for here.
+        /// </summary>
+        /// <returns>The answer, or <paramref name="noAnswer"/> if the activity was destroyed first</returns>
+        internal static async Task<T> WaitForAnswerAsync<T>(Activity activity, TaskCompletionSource<T> completion, T noAnswer)
+        {
+            void OnActivityStateChanged(object? sender, ActivityStateChangedEventArgs e)
+            {
+                if (e.State == Microsoft.Maui.ApplicationModel.ActivityState.Destroyed && e.Activity.Equals(activity))
+                {
+                    completion.TrySetResult(noAnswer);
+                }
+            }
+
+            Platform.ActivityStateChanged += OnActivityStateChanged;
+            try
+            {
+                //It may have been destroyed before the line above
+                if (activity.IsDestroyed)
+                {
+                    completion.TrySetResult(noAnswer);
+                }
+
+                return await completion.Task;
+            }
+            finally
+            {
+                Platform.ActivityStateChanged -= OnActivityStateChanged;
+            }
         }
 
         /// <summary>
