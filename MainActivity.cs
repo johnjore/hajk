@@ -54,6 +54,9 @@ namespace hajk
 
             ConfigureLogging();
 
+            //All GPX files are written as UTF-8. SharpGPX writes UTF-16 unless told otherwise, and the setting is for the whole app
+            GpxClass.XmlWriterSettings.Encoding = System.Text.Encoding.UTF8;
+
             //Disable Mapsui logging
             Mapsui.Widgets.InfoWidgets.LoggingWidget.ShowLoggingInMap = Mapsui.Widgets.ActiveMode.No;
 
