@@ -11,7 +11,7 @@ namespace hajk
     /// <summary>
     /// Shows a message dialog and returns the button the user pressed.
     /// </summary>
-    /// <param name="activity">Activity to show the dialog on. When it is null or finishing, the current activity is used.</param>
+    /// <param name="activity">Activity to show the dialog on. When it is null, finishing or destroyed, the current activity is used.</param>
     public sealed class MessageDialog(Activity? activity)
     {
         public enum MessageResult
@@ -139,7 +139,7 @@ namespace hajk
         }
 
         /// <summary>
-        /// Returns the activity to show a dialog on: the given one, or the current one if that is null or being closed.
+        /// Returns the activity to show a dialog on: the given one, or the current one if that is null, being closed or destroyed.
         /// Waits a little while for a new activity when the old one is being closed, for example during a screen change.
         /// </summary>
         /// <returns>The activity, or <c>null</c> if there was none to use in time</returns>
@@ -149,7 +149,7 @@ namespace hajk
 
             for (int attempt = 0; attempt < ActivityRetryAttempts; attempt++)
             {
-                if (candidate is { IsFinishing: false })
+                if (candidate is { IsFinishing: false, IsDestroyed: false })
                 {
                     return candidate;
                 }
