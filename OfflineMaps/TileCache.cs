@@ -435,6 +435,9 @@ namespace hajk
                 connection.CreateTable<MapTile>();
                 connection.CreateIndex("tile_index", "tiles", new string[] { "zoom_level", "tile_column", "tile_row" }, true);
 
+                //For the oldest tile (see FindOldestTileDate()). Without it the whole database is read and sorted to find it
+                connection.CreateIndex("createdate_index", "tiles", "createDate");
+
                 string appName = GetString(Resource.String.app_name);
                 string minZoom = Fragment_Preferences.MinZoom.ToString(CultureInfo.InvariantCulture);
                 string maxZoom = Fragment_Preferences.MaxZoom.ToString(CultureInfo.InvariantCulture);
