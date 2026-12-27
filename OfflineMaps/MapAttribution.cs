@@ -176,8 +176,25 @@ namespace hajk
                 return GetSatelliteCredits(sourceName, oldestTileUtc: null);
             }
 
-            using SQLiteConnection? database = TileCache.OpenExistingSatelliteDatabase(sourceName);
-            return GetSatelliteCredits(sourceName, database == null ? null : TileCache.MbTileCache.FindOldestTileDate(database));
+            return GetSatelliteCredits(sourceName, FindOldestSatelliteTileDate(sourceName));
+        }
+
+        /// <summary>
+        /// When the oldest tile of the satellite imagery provider was downloaded. Null if there are no tiles, or the database can't
+        /// be read: the credit is then for the data of today, and the map and the 3D view are shown all the same.
+        /// </summary>
+        private static DateTime? FindOldestSatelliteTileDate(string sourceName)
+        {
+            try
+            {
+                using SQLiteConnection? database = TileCache.OpenExistingSatelliteDatabase(sourceName);
+                return database == null ? null : TileCache.MbTileCache.FindOldestTileDate(database);
+            }
+            catch (Exception ex)
+            {
+                Log.Write(ex.LogLevel(), ex, "MapAttribution - Failed to read the oldest tile of '{Source}'", sourceName);
+                return null;
+            }
         }
 
         /// <summary>The credits of the satellite imagery of a provider. The one of Copernicus Sentinel has the years of its data.</summary>
