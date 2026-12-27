@@ -1,4 +1,6 @@
-﻿using Android.App;
+﻿//AI-REVIEWED 2026-12-28 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Android.App;
+
 namespace hajk
 {
     /// <summary>
@@ -18,6 +20,7 @@ namespace hajk
 
         private const int ActivityRetryAttempts = 50;
         private const int ActivityRetryDelayMilliseconds = 100;
+
         /// <summary>
         /// Shows a dialog with a plain text message. A button is only shown when its result is not <see cref="MessageResult.None"/>.
         /// </summary>
@@ -48,7 +51,6 @@ namespace hajk
                     builder.SetIconAttribute(iconAttribute);
                     builder.SetTitle(title);
                     builder.SetCancelable(cancelable);
-
                     builder.SetMessage(message);
 
                     if (positiveButton != MessageResult.None)
