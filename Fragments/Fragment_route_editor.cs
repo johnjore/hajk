@@ -133,7 +133,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Fragment_route_editor - InitializeEditorAsync()");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Fragment_route_editor - InitializeEditorAsync()");
             }
         }
 
@@ -235,7 +235,7 @@ namespace hajk.Fragments
                     }
                     catch (Exception ex)
                     {
-                        Serilog.Log.Error(ex, "Fragment_route_editor - Save");
+                        Serilog.Log.Write(ex.LogLevel(), ex, "Fragment_route_editor - Save");
                         Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.route_track_save_failed));
                         saveButton.Enabled = true;
                     }
@@ -552,7 +552,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Fragment_route_editor - UpdateTileStatusAsync()");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Fragment_route_editor - UpdateTileStatusAsync()");
             }
         }
 
@@ -609,7 +609,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Fragment_route_editor - DownloadMissingTilesAsync()");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Fragment_route_editor - DownloadMissingTilesAsync()");
                 Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.tile_download_failed));
             }
         }

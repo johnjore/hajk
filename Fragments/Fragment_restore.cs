@@ -222,7 +222,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "Restore - Failed to run the restore");
+                Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Fatal), ex, "Restore - Failed to run the restore");
                 failed.Add(Platform.AppContext.GetString(Resource.String.restore_failed_unexpected));
             }
             finally
@@ -255,7 +255,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Restore - '{Stage}' failed", title);
+                Serilog.Log.Write(ex.LogLevel(), ex, "Restore - '{Stage}' failed", title);
                 return false;
             }
             finally
@@ -312,14 +312,14 @@ namespace hajk.Fragments
                 SettingsBackup? settings = JsonSerializer.Deserialize<SettingsBackup>(File.ReadAllText(SettingsBackupFile));
                 if (settings == null)
                 {
-                    Serilog.Log.Error("Restore - The settings file is empty");
+                    Serilog.Log.Information("Restore - The settings file is empty");
                     return false;
                 }
 
                 //Without this check the settings that are not in an older file would be restored as 0 and false
                 if (settings.Format != SettingsBackup.CurrentFormat)
                 {
-                    Serilog.Log.Error("Restore - The settings file has format {Format}, this version of the app reads format {Expected}. The preferences are not restored", settings.Format, SettingsBackup.CurrentFormat);
+                    Serilog.Log.Information("Restore - The settings file has format {Format}, this version of the app reads format {Expected}. The preferences are not restored", settings.Format, SettingsBackup.CurrentFormat);
                     return false;
                 }
 
@@ -389,7 +389,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Restore - Failed to restore the preferences");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Restore - Failed to restore the preferences");
                 return false;
             }
 
@@ -444,7 +444,7 @@ namespace hajk.Fragments
             int total = backup.Table<GPXDataRouteTrack>().Count();
             if (total == 0)
             {
-                Serilog.Log.Warning("Restore - There are no routes or tracks in the backup");
+                Serilog.Log.Information("Restore - There are no routes or tracks in the backup");
                 return true;
             }
 
@@ -519,7 +519,7 @@ namespace hajk.Fragments
                 int total = backup.Table<GPXDataPOI>().Count();
                 if (total == 0)
                 {
-                    Serilog.Log.Warning("Restore - There are no POIs in the backup");
+                    Serilog.Log.Information("Restore - There are no POIs in the backup");
                     return true;
                 }
 
@@ -585,7 +585,7 @@ namespace hajk.Fragments
             string[] backupFiles = Directory.GetFiles(MapBackupFolder, "*" + TileCache.MbTilesFileExtension);
             if (backupFiles.Length == 0)
             {
-                Serilog.Log.Warning("Restore - There are no map tile databases in the backup");
+                Serilog.Log.Information("Restore - There are no map tile databases in the backup");
                 return true;
             }
 
@@ -634,7 +634,7 @@ namespace hajk.Fragments
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Error(ex, "Restore - Failed to restore the map tiles of '{File}'", fileName);
+                    Serilog.Log.Write(ex.LogLevel(), ex, "Restore - Failed to restore the map tiles of '{File}'", fileName);
                     succeeded = false;
                 }
             }
@@ -820,7 +820,7 @@ namespace hajk.Fragments
             string[] backupFiles = Directory.GetFiles(ElevationBackupFolder);
             if (backupFiles.Length == 0)
             {
-                Serilog.Log.Warning("Restore - There are no elevation files in the backup");
+                Serilog.Log.Information("Restore - There are no elevation files in the backup");
                 return true;
             }
 
@@ -841,7 +841,7 @@ namespace hajk.Fragments
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Error(ex, "Restore - Failed to restore the elevation file '{File}'", fileName);
+                    Serilog.Log.Write(ex.LogLevel(), ex, "Restore - Failed to restore the elevation file '{File}'", fileName);
                     succeeded = false;
                 }
             }
@@ -862,7 +862,7 @@ namespace hajk.Fragments
                     }
                     catch (Exception ex)
                     {
-                        Serilog.Log.Error(ex, "Restore - Failed to remove the elevation file '{File}'", existingFile);
+                        Serilog.Log.Write(ex.LogLevel(), ex, "Restore - Failed to remove the elevation file '{File}'", existingFile);
                         succeeded = false;
                     }
                 }

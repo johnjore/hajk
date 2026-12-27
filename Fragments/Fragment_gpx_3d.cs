@@ -335,7 +335,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "3D pre-flight validation failed");
+                Serilog.Log.Write(ex.LogLevel(), ex, "3D pre-flight validation failed");
                 DisposeElevationFiles(elevationFiles);
                 ShowError(view, Resource.String.gpx3d_preflight_failed);
             }
@@ -351,7 +351,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Fragment_gpx_3d - Unable to download the tiles for the 3D view");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Fragment_gpx_3d - Unable to download the tiles for the 3D view");
             }
 
             if (!viewDestroyed.IsCancellationRequested)
@@ -695,7 +695,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Fragment_gpx_3d - Failed to create 3D view");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Fragment_gpx_3d - Failed to create 3D view");
                 ShowError(view, Resource.String.gpx3d_view_failed);
             }
         }
@@ -1524,7 +1524,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "Fragment_gpx_3d - Unable to read high-resolution GPX corridor tiles");
+                Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "Fragment_gpx_3d - Unable to read high-resolution GPX corridor tiles");
                 return null;
             }
             finally
@@ -1740,7 +1740,7 @@ namespace hajk.Fragments
                 }
                 if (highZoomTiles == null)
                 {
-                    Serilog.Log.Warning("Fragment_gpx_3d - Zoom 16 corridor lookup failed; retaining zoom 15");
+                    Serilog.Log.Information("Fragment_gpx_3d - Zoom 16 corridor lookup failed; retaining zoom 15");
                     return;
                 }
 
@@ -1752,7 +1752,7 @@ namespace hajk.Fragments
                 if (!highZoomTiles.IsComplete)
                 {
                     highZoomTiles.Images.Release();
-                    Serilog.Log.Warning("Fragment_gpx_3d - Zoom 16 corridor is incomplete; retaining zoom 15 as the fallback layer");
+                    Serilog.Log.Information("Fragment_gpx_3d - Zoom 16 corridor is incomplete; retaining zoom 15 as the fallback layer");
                     return;
                 }
 
@@ -1776,7 +1776,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "Fragment_gpx_3d - Unable to load zoom 16 corridor; retaining zoom 15");
+                Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "Fragment_gpx_3d - Unable to load zoom 16 corridor; retaining zoom 15");
             }
         }
 
@@ -1804,7 +1804,7 @@ namespace hajk.Fragments
                 if (tiles == null || tiles.Tiles.Count == 0)
                 {
                     tiles?.Images.Release();
-                    Serilog.Log.Warning("Fragment_gpx_3d - There are no {Imagery} tiles for this route at zoom {Zoom}", imagery, zoom);
+                    Serilog.Log.Information("Fragment_gpx_3d - There are no {Imagery} tiles for this route at zoom {Zoom}", imagery, zoom);
                     Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.gpx3d_no_satellite_tiles));
                     CancelImageryChange(webView);
                     return;
@@ -1837,7 +1837,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Fragment_gpx_3d - Unable to change the imagery to '{Imagery}'", imageryName);
+                Serilog.Log.Write(ex.LogLevel(), ex, "Fragment_gpx_3d - Unable to change the imagery to '{Imagery}'", imageryName);
                 CancelImageryChange(webView);
             }
         }

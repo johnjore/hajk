@@ -65,7 +65,7 @@ namespace hajk.Progressbar
             Activity? activity = Platform.CurrentActivity;
             if (activity == null)
             {
-                Log.Warning("OfflineMapProgress - There is no current activity to show the progress on");
+                Log.Information("OfflineMapProgress - There is no current activity to show the progress on");
                 return progress;
             }
 

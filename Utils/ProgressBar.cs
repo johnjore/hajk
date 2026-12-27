@@ -60,7 +60,7 @@ namespace hajk.Progressbar
             Activity? activity = Platform.CurrentActivity;
             if (activity == null)
             {
-                Serilog.Log.Warning("ProgressBar - There is no current activity to show '{Title}' on", title);
+                Serilog.Log.Information("ProgressBar - There is no current activity to show '{Title}' on", title);
                 EndSession(session);
                 return Task.CompletedTask;
             }

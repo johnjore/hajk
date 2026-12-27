@@ -78,7 +78,7 @@ namespace hajk
             Activity? activity = Platform.CurrentActivity;
             if (activity == null)
             {
-                Serilog.Log.Error("Backup - No activity to show the backup dialog on");
+                Serilog.Log.Information("Backup - No activity to show the backup dialog on");
                 return;
             }
 
@@ -100,7 +100,7 @@ namespace hajk
 
                 if (!checkedItems.Any(selected => selected))
                 {
-                    Serilog.Log.Warning("Backup - No backup selections");
+                    Serilog.Log.Information("Backup - No backup selections");
                     Toast.MakeText(Platform.AppContext, Platform.AppContext.GetString(Resource.String.nothing_to_backup), ToastLength.Long)?.Show();
                     return;
                 }
@@ -154,7 +154,7 @@ namespace hajk
         {
             if (Interlocked.Exchange(ref _backupRunning, 1) == 1)
             {
-                Serilog.Log.Warning("Backup - A backup is already running");
+                Serilog.Log.Information("Backup - A backup is already running");
                 ShowToast(Platform.AppContext.GetString(Resource.String.backup_already_running));
                 return;
             }
@@ -194,7 +194,7 @@ namespace hajk
                 //Check this first: collecting the files (map tiles can be gigabytes) is no use when the archive can not be written.
                 else if (!SafServices.IsFolderWritable(Platform.AppContext))
                 {
-                    Serilog.Log.Error("Backup - The selected backup folder is not writable");
+                    Serilog.Log.Information("Backup - The selected backup folder is not writable");
                     failureMessage = Platform.AppContext.GetString(Resource.String.backup_folder_not_writable);
                     success = false;
                 }
@@ -206,7 +206,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Backup - Crashed while performing the backup");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Backup - Crashed while performing the backup");
                 success = false;
             }
             finally
@@ -336,7 +336,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Backup - Failed to create the backup of the settings/preferences");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Backup - Failed to create the backup of the settings/preferences");
                 return false;
             }
 
@@ -362,7 +362,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Backup - Failed to create the backup of {Description}", description);
+                Serilog.Log.Write(ex.LogLevel(), ex, "Backup - Failed to create the backup of {Description}", description);
                 return false;
             }
 
@@ -413,7 +413,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Backup - Failed to create the backup of the map tile databases");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Backup - Failed to create the backup of the map tile databases");
                 return false;
             }
 
@@ -447,7 +447,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Backup - Failed to create the backup of the GeoTiff files");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Backup - Failed to create the backup of the GeoTiff files");
                 return false;
             }
 
@@ -483,7 +483,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Backup - Failed to create the working folder '{Folder}'", backupFolder);
+                Serilog.Log.Write(ex.LogLevel(), ex, "Backup - Failed to create the working folder '{Folder}'", backupFolder);
                 return null;
             }
         }
@@ -517,7 +517,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Backup - Failed to remove the old backups");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Backup - Failed to remove the old backups");
                 return false;
             }
 

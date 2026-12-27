@@ -100,7 +100,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Fragment_rogaining_poi - Failed to add the rogaining POI");
+                Log.Write(ex.LogLevel(), ex, "Fragment_rogaining_poi - Failed to add the rogaining POI");
                 Utils.Misc.ShowToast(Android.App.Application.Context.GetString(Resource.String.failed_to_add_poi_database));
             }
             finally

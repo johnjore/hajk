@@ -73,7 +73,7 @@ namespace hajk
             catch (Exception ex)
             {
                 //For example, when the location permission has not been granted
-                Serilog.Log.Warning(ex, "LocationForegroundService - Failed to get the last known location");
+                Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "LocationForegroundService - Failed to get the last known location");
                 return null;
             }
         }
@@ -91,7 +91,7 @@ namespace hajk
             string? action = intent?.Action;
             if (action == null)
             {
-                Serilog.Log.Warning("LocationForegroundService - OnStartCommand() - The intent or its action is null");
+                Serilog.Log.Information("LocationForegroundService - OnStartCommand() - The intent or its action is null");
                 return StartCommandResult.Sticky;
             }
 
@@ -200,7 +200,8 @@ namespace hajk
                 string provider = SelectProvider(locationManager);
                 if (provider.Length == 0)
                 {
-                    Serilog.Log.Error("LocationForegroundService - There is no enabled location provider, there will be no location updates");
+                    Serilog.Log.Information("LocationForegroundService - There is no enabled location provider, there will be no location updates");
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.location_turned_off));
                     return;
                 }
 
@@ -211,7 +212,7 @@ namespace hajk
             catch (Exception ex)
             {
                 //For example, a SecurityException when the location permission has not been granted
-                Serilog.Log.Error(ex, "LocationForegroundService - Failed to request location updates");
+                Serilog.Log.Write(ex.LogLevel(), ex, "LocationForegroundService - Failed to request location updates");
             }
         }
 

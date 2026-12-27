@@ -78,7 +78,7 @@ namespace hajk.GPX
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Menus - Failed to reverse route or track {Id}", id);
+                Log.Write(ex.LogLevel(), ex, "Menus - Failed to reverse route or track {Id}", id);
                 ShowToast(Platform.AppContext.GetString(Resource.String.reverse_failed));
             }
         }

@@ -55,7 +55,7 @@ namespace hajk
                 if (!sensorManager.RegisterListener(listener, sensor, Android.Hardware.SensorDelay.Ui))
                 {
                     listener.Dispose();
-                    Serilog.Log.Warning("Compass - The compass sensor could not be started");
+                    Serilog.Log.Information("Compass - The compass sensor could not be started");
                     return;
                 }
 

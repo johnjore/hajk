@@ -95,7 +95,7 @@ namespace hajk
             Activity? target = await MessageDialog.GetUsableActivityAsync(activity);
             if (target == null)
             {
-                Serilog.Log.Error("PoiDialog - No usable activity to show '{Title}'", title);
+                Serilog.Log.Information("PoiDialog - No usable activity to show '{Title}'", title);
                 return null;
             }
 

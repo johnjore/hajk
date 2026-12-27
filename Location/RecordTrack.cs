@@ -122,7 +122,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "RecordTrack - StartRecording()");
+                Log.Write(ex.LogLevel(), ex, "RecordTrack - StartRecording()");
             }
         }
 
@@ -207,7 +207,7 @@ namespace hajk
                 if (answer != MessageDialog.MessageResult.Yes)
                 {
                     //The dialog could not be shown. Do not throw the recording away without an answer
-                    Log.Warning("RecordTrack - StopRecordingAsync() - The dialog could not be shown, the checkpoint file is kept");
+                    Log.Information("RecordTrack - StopRecordingAsync() - The dialog could not be shown, the checkpoint file is kept");
                     return false;
                 }
 
@@ -218,7 +218,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "RecordTrack - StopRecordingAsync()");
+                Log.Write(ex.LogLevel(), ex, "RecordTrack - StopRecordingAsync()");
                 await new MessageDialog(Platform.CurrentActivity).ShowAsync(Platform.AppContext.GetString(Resource.String.track_title), Platform.AppContext.GetString(Resource.String.track_could_not_be_saved));
                 return false;
             }
@@ -506,7 +506,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "RecordTrack - SaveCheckpoint() - Failed to save '{File}'", Fragment_Preferences.CheckpointGPX);
+                Log.Write(ex.LogLevel(), ex, "RecordTrack - SaveCheckpoint() - Failed to save '{File}'", Fragment_Preferences.CheckpointGPX);
             }
         }
 
@@ -529,7 +529,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "RecordTrack - Failed to delete the checkpoint file");
+                Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "RecordTrack - Failed to delete the checkpoint file");
             }
         }
 
@@ -568,7 +568,7 @@ namespace hajk
 
                 if (answer != MessageDialog.MessageResult.Yes)
                 {
-                    Log.Warning("RecordTrack - RestoreCheckpointAsync() - The dialog could not be shown. The checkpoint file is kept");
+                    Log.Information("RecordTrack - RestoreCheckpointAsync() - The dialog could not be shown. The checkpoint file is kept");
                     return;
                 }
 
@@ -587,7 +587,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "RecordTrack - RestoreCheckpointAsync() - Failed to resume from the checkpoint file");
+                Log.Write(ex.LogLevel(), ex, "RecordTrack - RestoreCheckpointAsync() - Failed to resume from the checkpoint file");
             }
         }
 

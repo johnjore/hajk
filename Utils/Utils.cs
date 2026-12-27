@@ -31,7 +31,7 @@ namespace Utils
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to empty folder '{DirectoryName}'", directoryName);
+                Serilog.Log.Write(ex.LogLevel(), ex, "Failed to empty folder '{DirectoryName}'", directoryName);
             }
         }
 
@@ -53,7 +53,7 @@ namespace Utils
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 //A file can disappear while the folder is enumerated (a tile cache that is being written to), and this is only used to show a size
-                Serilog.Log.Warning(ex, "Utils - Could not calculate the size of '{Directory}'", directory.FullName);
+                Serilog.Log.Information(ex, "Utils - Could not calculate the size of '{Directory}'", directory.FullName);
                 return 0;
             }
         }
@@ -93,7 +93,7 @@ namespace Utils
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Utils - ExtractInitialMap()");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Utils - ExtractInitialMap()");
             }
         }
 
@@ -174,7 +174,7 @@ namespace Utils
             Activity? activity = Platform.CurrentActivity;
             if (activity?.Resources == null)
             {
-                Serilog.Log.Error("Utils - PromptToConfirmExit(): there is no activity to show the prompt on");
+                Serilog.Log.Information("Utils - PromptToConfirmExit(): there is no activity to show the prompt on");
                 return;
             }
 
@@ -199,7 +199,7 @@ namespace Utils
             catch (Exception ex)
             {
                 //Nothing is waiting for this task. Exit anyway
-                Serilog.Log.Error(ex, "Utils - Failed to end the track recording on exit");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Utils - Failed to end the track recording on exit");
             }
 
             MainThread.BeginInvokeOnMainThread(() => Platform.CurrentActivity?.FinishAffinity());

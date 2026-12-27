@@ -59,7 +59,7 @@ namespace hajk.Data
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Warning(ex, "3D preflight cache read failed for {CacheKey}", key);
+                    Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "3D preflight cache read failed for {CacheKey}", key);
                     return null;
                 }
             }
@@ -79,7 +79,7 @@ namespace hajk.Data
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Warning(ex, "3D preflight cache write failed for {CacheKey}", key);
+                    Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "3D preflight cache write failed for {CacheKey}", key);
                 }
             }
         }
@@ -115,7 +115,7 @@ namespace hajk.Data
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Warning(ex, "3D preflight cache clean-up failed");
+                    Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "3D preflight cache clean-up failed");
                 }
             }
         }

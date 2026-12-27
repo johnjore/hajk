@@ -28,7 +28,7 @@ namespace hajk
             Android.App.Activity? activity = Platform.CurrentActivity;
             if (activity == null)
             {
-                Serilog.Log.Error("Restore - There is no current activity to show the file picker on");
+                Serilog.Log.Information("Restore - There is no current activity to show the file picker on");
                 return;
             }
 
@@ -44,7 +44,7 @@ namespace hajk
             {
                 if (Platform.CurrentActivity == null)
                 {
-                    Serilog.Log.Warning("Restore - There is no activity to show the message '{Title}' on", title);
+                    Serilog.Log.Information("Restore - There is no activity to show the message '{Title}' on", title);
                     return;
                 }
 
@@ -89,7 +89,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Restore - Failed to show the restore options");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Restore - Failed to show the restore options");
                 Utils.Misc.EmptyFolder(TempFolder);
             }
         }
@@ -98,7 +98,7 @@ namespace hajk
         {
             if (Platform.CurrentActivity is not FragmentActivity activity || activity.IsFinishing)
             {
-                Serilog.Log.Error("Restore - There is no activity to show the restore options on");
+                Serilog.Log.Information("Restore - There is no activity to show the restore options on");
                 Utils.Misc.EmptyFolder(TempFolder);
                 return;
             }
@@ -157,7 +157,8 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Restore - Failed to unpack the archive");
+                //A file that is not a backup, or is cut short, is not a problem in the code
+                Serilog.Log.Write(ex is InvalidDataException or EndOfStreamException ? Serilog.Events.LogEventLevel.Information : ex.LogLevel(), ex, "Restore - Failed to unpack the archive");
                 return false;
             }
         }
@@ -187,7 +188,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "Restore - The file can't be read in place");
+                Serilog.Log.Information(ex, "Restore - The file can't be read in place");
             }
 
             //Others only give a stream of bytes (cloud storage): keep a copy of the file, which is removed when it is closed

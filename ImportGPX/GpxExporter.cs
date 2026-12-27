@@ -30,7 +30,7 @@ namespace hajk
             {
                 if (!SafServices.IsFolderSelected(Platform.AppContext))
                 {
-                    Log.Warning("GpxExporter - Cannot export POIs, no backup folder has been selected");
+                    Log.Information("GpxExporter - Cannot export POIs, no backup folder has been selected");
                     ShowToast(Platform.AppContext.GetString(Resource.String.select_backup_folder_before_exporting));
                     return false;
                 }
@@ -38,7 +38,7 @@ namespace hajk
                 List<GPXDataPOI> pois = await POIDatabase.GetPOIsByNameAsync(name);
                 if (pois.Count == 0)
                 {
-                    Log.Warning("GpxExporter - No POIs named '{PoiName}' to export", name);
+                    Log.Information("GpxExporter - No POIs named '{PoiName}' to export", name);
                     ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.no_pois_named_to_export), name));
                     return false;
                 }
@@ -77,7 +77,7 @@ namespace hajk
 
                 if (!await SafServices.CopyFileToSafAsync(Platform.AppContext, tempFile))
                 {
-                    Log.Error("GpxExporter - Failed to copy '{FileName}' to the backup folder", fileName);
+                    Log.Information("GpxExporter - Failed to copy '{FileName}' to the backup folder", fileName);
                     ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export_pois_backup_folder));
                     return false;
                 }
@@ -88,7 +88,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "GpxExporter - Failed to export POIs named '{PoiName}'", name);
+                Log.Write(ex.LogLevel(), ex, "GpxExporter - Failed to export POIs named '{PoiName}'", name);
                 ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export_pois));
                 return false;
             }
@@ -111,7 +111,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "GpxExporter - Could not delete temporary file '{Path}'", path);
+                Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "GpxExporter - Could not delete temporary file '{Path}'", path);
             }
         }
 

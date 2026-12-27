@@ -85,7 +85,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Fragment_gps_poi - Failed to add the POI at '{Input}'", input);
+                Log.Write(ex.LogLevel(), ex, "Fragment_gps_poi - Failed to add the POI at '{Input}'", input);
                 Utils.Misc.ShowToast(Android.App.Application.Context.GetString(Resource.String.failed_to_add_poi));
                 addButton.Enabled = true;
             }

@@ -136,7 +136,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Fragment_posinfo - Failed to show the position information");
+                Log.Write(ex.LogLevel(), ex, "Fragment_posinfo - Failed to show the position information");
             }
         }
 

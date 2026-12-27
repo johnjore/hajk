@@ -158,7 +158,7 @@ namespace hajk
                 (Position? mapOnRoute, int mapIndex) = MapInformation.FindClosestWayPoint(route, mapPosition);
                 if (gpsOnRoute == null || mapOnRoute == null || gpsIndex < 0 || mapIndex < 0)
                 {
-                    Log.Warning("PositionInfoPage - No waypoint of the route is closest to the GPS position (index {GpsIndex}) or the tapped position (index {MapIndex})", gpsIndex, mapIndex);
+                    Log.Information("PositionInfoPage - No waypoint of the route is closest to the GPS position (index {GpsIndex}) or the tapped position (index {MapIndex})", gpsIndex, mapIndex);
                     return new RouteInfo(Android.App.Application.Context.GetString(Resource.String.cannot_calculate_route_position), wholeRoute);
                 }
 

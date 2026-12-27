@@ -150,7 +150,8 @@ namespace hajk
             var currentLocation = LocationForegroundService.GetLocation();
             if (currentLocation == null)
             {
-                Serilog.Log.Warning("GpxData - No location data to calculate the distance from here");
+                Serilog.Log.Information("GpxData - No location data to calculate the distance from here");
+                Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.no_gps_position));
                 return null;
             }
 

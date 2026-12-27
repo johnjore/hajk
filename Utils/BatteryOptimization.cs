@@ -43,7 +43,7 @@ namespace hajk.Utilities
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "BatteryOptimization - Failed to ask for an exemption from battery optimization");
+                Log.Write(ex.LogLevel(), ex, "BatteryOptimization - Failed to ask for an exemption from battery optimization");
             }
         }
 

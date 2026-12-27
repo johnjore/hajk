@@ -20,7 +20,7 @@ internal static class ScreenWake
     {
         if (!OperatingSystem.IsAndroidVersionAtLeast(26))
         {
-            Log.Warning("Turning the screen on needs Android 8 or newer, skipped");
+            Log.Information("Turning the screen on needs Android 8 or newer, skipped");
             return;
         }
 
@@ -68,7 +68,7 @@ internal static class ScreenWake
 
         if (OperatingSystem.IsAndroidVersionAtLeast(34) && !notificationManager.CanUseFullScreenIntent())
         {
-            Log.Warning("Full-screen intents are not allowed for hajk, the screen will not turn on");
+            Log.Information("Full-screen intents are not allowed for hajk, the screen will not turn on");
         }
 
         Intent intent = new(context, typeof(WakeScreenActivity));
