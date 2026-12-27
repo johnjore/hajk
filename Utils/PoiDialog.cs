@@ -57,7 +57,7 @@ namespace hajk
         /// <param name="cancelable">True if back and tapping outside the dialog may close it</param>
         /// <param name="initialName">The text the Name field starts with. Use the name of the POI when editing</param>
         /// <param name="initialDescription">The text the Description field starts with. Use the description of the POI when editing</param>
-        /// <returns>What the user did, or <c>null</c> if the dialog could not be shown</returns>
+        /// <returns>What the user did, or <c>null</c> if the dialog could not be shown or its activity was destroyed</returns>
         public async Task<PoiDialogResult?> ShowAsync(
             string title,
             string message,
@@ -166,7 +166,7 @@ namespace hajk
                 }
             });
 
-            return await completion.Task;
+            return await MessageDialog.WaitForAnswerAsync(target, completion, null);
         }
 
         private static EditText CreateNameEdit(Context context, string? initialName)

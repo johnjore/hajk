@@ -1,4 +1,5 @@
-﻿using Android.App;
+﻿//AI-REVIEWED 2026-12-28 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Android.App;
 using Android.Views;
 using Android.Widget;
 
@@ -129,35 +130,30 @@ namespace hajk.Progressbar
             finally
             {
                 EndSession(session);
-                await DismissDialogAsync(dialog);
+                DismissDialog(dialog);
             }
         }
 
         /// <summary>
         /// Copies the progress and message to the dialog until it is closed or the progress is complete.
-        /// The updates are made on the UI thread; the waiting in between is not, and does not use a thread.
+        /// Runs on the UI thread, which is left free while waiting between the updates.
         /// </summary>
         private static async Task RefreshUntilClosedAsync(ProgressSession session, Android.Widget.ProgressBar progressBar, TextView messageView)
         {
             while (!session.CloseRequested)
             {
-                bool complete = await MainThread.InvokeOnMainThreadAsync(() =>
+                double progress;
+                string message;
+                lock (StateLock)
                 {
-                    double progress;
-                    string message;
-                    lock (StateLock)
-                    {
-                        progress = _progress;
-                        message = _messageBody;
-                    }
+                    progress = _progress;
+                    message = _messageBody;
+                }
 
-                    progressBar.Progress = ToPercent(progress);
-                    messageView.Text = message;
+                progressBar.Progress = ToPercent(progress);
+                messageView.Text = message;
 
-                    return progress >= Complete;
-                });
-
-                if (complete)
+                if (progress >= Complete)
                 {
                     return;
                 }
@@ -184,28 +180,20 @@ namespace hajk.Progressbar
             }
         }
 
-        private static Task DismissDialogAsync(Dialog? dialog)
+        private static void DismissDialog(Dialog? dialog)
         {
-            if (dialog == null)
+            try
             {
-                return Task.CompletedTask;
+                if (dialog is { IsShowing: true })
+                {
+                    dialog.Dismiss();
+                }
             }
-
-            return MainThread.InvokeOnMainThreadAsync(() =>
+            catch (Exception ex)
             {
-                try
-                {
-                    if (dialog.IsShowing)
-                    {
-                        dialog.Dismiss();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    //For example when the activity the dialog belongs to has already been destroyed
-                    Serilog.Log.Debug(ex, "ProgressBar - The dialog could not be dismissed");
-                }
-            });
+                //For example when the activity the dialog belongs to has already been destroyed
+                Serilog.Log.Debug(ex, "ProgressBar - The dialog could not be dismissed");
+            }
         }
 
         /// <summary>

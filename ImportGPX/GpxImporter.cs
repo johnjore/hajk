@@ -367,7 +367,7 @@ namespace hajk
                 }
             });
 
-            return await completion.Task;
+            return await MessageDialog.WaitForAnswerAsync(activity, completion, null);
         }
 
         private static void AddDescription(LinearLayout content, Context context, string message)
