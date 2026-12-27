@@ -132,19 +132,16 @@ namespace Utils
         }
 
         /// <summary>
-        /// The point on the line from p1 to p2, <paramref name="interval"/> meters from p1. X is the latitude, Y the longitude.
+        /// The position on the line from p1 to p2, <paramref name="interval"/> meters from p1
         /// </summary>
         /// <param name="distance">The distance from p1 to p2 in meters</param>
-        public static Mapsui.MPoint CalculateNofM(GPXUtils.Position p1, GPXUtils.Position p2, float distance, double interval)
+        public static (double Latitude, double Longitude) Interpolate(GPXUtils.Position p1, GPXUtils.Position p2, float distance, double interval)
         {
             //Two identical positions have no line between them
             double fraction = distance > 0 ? interval / distance : 0;
 
-            return new Mapsui.MPoint()
-            {
-                X = p1.Latitude + (fraction * (p2.Latitude - p1.Latitude)),
-                Y = p1.Longitude + (fraction * (p2.Longitude - p1.Longitude)),
-            };
+            return (p1.Latitude + (fraction * (p2.Latitude - p1.Latitude)),
+                    p1.Longitude + (fraction * (p2.Longitude - p1.Longitude)));
         }
 
         public static bool ClearTrackRoutesFromMap()
