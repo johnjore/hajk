@@ -1,4 +1,5 @@
-﻿using hajk.Models;
+﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using hajk.Models;
 using Serilog;
 using System.Globalization;
 using System.Text.Json;

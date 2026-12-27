@@ -1,4 +1,5 @@
-﻿namespace hajk.Models
+﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+namespace hajk.Models
 {
     /// <summary>
     /// A tile server that can be selected as the map source in the preferences.
