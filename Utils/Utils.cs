@@ -9,7 +9,7 @@ namespace Utils
 {
     public static class Misc
     {
-        private const string InitialMapAsset = "OpenStreetMap.mbtiles";
+        private const string InitialMapFile = "OpenStreetMap.mbtiles";
 
         /// <summary>
         /// Deletes a folder and everything in it, no confirmation
@@ -59,12 +59,13 @@ namespace Utils
         }
 
         /// <summary>
-        /// Copies the world map included in the app to <paramref name="dbFile"/>, unless the file exists
+        /// Copies the world map included in the app to <paramref name="mapFolder"/>, unless it is already there
         /// </summary>
-        public static void ExtractInitialMap(Activity? activity, string dbFile)
+        public static void ExtractInitialMap(Activity? activity, string mapFolder)
         {
             try
             {
+                string dbFile = Path.Combine(mapFolder, InitialMapFile);
                 Serilog.Log.Debug("Checking if '{DbFile}' exists", dbFile);
 
                 if (File.Exists(dbFile))
@@ -83,7 +84,7 @@ namespace Utils
 
                 //A file is only visible under its final name when it is complete. An interrupted copy would otherwise be used as the map
                 string temporaryFile = dbFile + ".tmp";
-                using (Stream asset = activity.Assets.Open(InitialMapAsset))
+                using (Stream asset = activity.Assets.Open(InitialMapFile))
                 using (var writeStream = new FileStream(temporaryFile, FileMode.Create, FileAccess.Write))
                 {
                     asset.CopyTo(writeStream);

@@ -65,7 +65,7 @@ namespace hajk
                 EnsureFolders();
 
                 //Extract initial map, if not there
-                Utils.Misc.ExtractInitialMap(this, Fragment_Preferences.MapFolder + "/" + "OpenStreetMap.mbtiles");
+                Utils.Misc.ExtractInitialMap(this, Fragment_Preferences.MapFolder);
 
                 SetupGui();
 
