@@ -33,7 +33,7 @@ namespace hajk.GPX
             }
             catch (XmlException ex)
             {
-                Serilog.Log.Warning(ex, "GarminGpx - Unable to read the {GpxType} line colour", type);
+                Serilog.Log.Information(ex, "GarminGpx - Unable to read the {GpxType} line colour", type);
                 return null;
             }
         }

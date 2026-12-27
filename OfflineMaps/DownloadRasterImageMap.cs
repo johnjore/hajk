@@ -24,6 +24,8 @@ namespace hajk
         /// <summary>Reference stored on the tiles downloaded for a POI. No GPX has this id, so deleting a GPX never removes them, and they are not purged as stale.</summary>
         internal const int PoiReferenceId = 999999;
 
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> RefusedHosts = new();
+
         private const int MaxDownloadAttempts = 3;
         private const int RetryDelayMilliseconds = 1000;
         private const string ExportTileFormat = "png";
@@ -253,7 +255,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "DownloadRasterImageMap - DownloadMapTilesAsync()");
+                Log.Write(ex.LogLevel(), ex, "DownloadRasterImageMap - DownloadMapTilesAsync()");
                 return false;
             }
         }
@@ -338,7 +340,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "DownloadRasterImageMap - CountTiles()");
+                Log.Write(ex.LogLevel(), ex, "DownloadRasterImageMap - CountTiles()");
             }
 
             return (totalTiles, missingTiles);
@@ -415,7 +417,7 @@ namespace hajk
                     }
                     catch (Exception ex)
                     {
-                        Log.Error(ex, "Failed to process tile {Zoom}/{X}/{Y}", zoom, tile.X, tile.Y);
+                        Log.Write(ex.LogLevel(), ex, "Failed to process tile {Zoom}/{X}/{Y}", zoom, tile.X, tile.Y);
                         Interlocked.Increment(ref failedDownloads);
                     }
 
@@ -425,7 +427,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "DownloadRasterImageMap - DownloadTilesAsync()");
+                Log.Write(ex.LogLevel(), ex, "DownloadRasterImageMap - DownloadTilesAsync()");
             }
 
             return failedDownloads;
@@ -480,7 +482,7 @@ namespace hajk
             if (!isValidTile(data))
             {
                 //A server under heavy load can answer with a web page instead of the tile
-                Log.Warning("Tile {Zoom}/{X}/{Y} is not the expected type of image, it is not saved", zoom, x, y);
+                Log.Information("Tile {Zoom}/{X}/{Y} is not the expected type of image, it is not saved", zoom, x, y);
                 return null;
             }
 
@@ -559,6 +561,15 @@ namespace hajk
             return true;
         }
 
+        //A map has many tiles: the user is told once for each server, not once for each tile
+        private static void TellUserDownloadWasRefused(string host)
+        {
+            if (RefusedHosts.TryAdd(host, true))
+            {
+                Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.map_server_refused));
+            }
+        }
+
         private static async Task<(DownloadOutcome Outcome, byte[]? Data)> TryDownloadAsync(Func<Task<HttpRequestMessage>> createRequest, CancellationToken cancellationToken)
         {
             //The URL is not logged: it contains the access token
@@ -578,7 +589,18 @@ namespace hajk
                     || response.StatusCode == HttpStatusCode.TooManyRequests
                     || (int)response.StatusCode >= 500;
 
-                Log.Warning("Download failed with status {StatusCode}", (int)response.StatusCode);
+                //The token or the credentials are refused, which only the user can fix. A token endpoint may use 400 for that
+                bool refused = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                    || (response.StatusCode == HttpStatusCode.BadRequest && request.RequestUri?.AbsoluteUri == CopernicusTiles.TokenUrl);
+                if (refused)
+                {
+                    TellUserDownloadWasRefused(request.RequestUri?.Host ?? string.Empty);
+                }
+
+                //A missing tile or a server that is busy or broken is nothing to report. Anything else means the request is wrong
+                bool expected = refused || retryable || response.StatusCode == HttpStatusCode.NotFound;
+                Log.Write(expected ? Serilog.Events.LogEventLevel.Information : Serilog.Events.LogEventLevel.Warning,
+                    "Download failed with status {StatusCode}", (int)response.StatusCode);
                 return (retryable ? DownloadOutcome.Retryable : DownloadOutcome.Permanent, null);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -588,12 +610,12 @@ namespace hajk
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                Log.Warning(ex, "Download failed");
+                Log.Information(ex, "Download failed");
                 return (DownloadOutcome.Retryable, null);
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "DownloadRasterImageMap - TryDownloadAsync()");
+                Log.Write(ex.LogLevel(), ex, "DownloadRasterImageMap - TryDownloadAsync()");
                 return (DownloadOutcome.Permanent, null);
             }
         }
@@ -605,7 +627,7 @@ namespace hajk
                 var tileSource = TileCache.CreateTileSource();
                 if (tileSource == null)
                 {
-                    Log.Error("TileSource is null");
+                    Log.Information("TileSource is null");
 
                     //Without a tile layer there is nothing to give credit for
                     MapAttribution.Hide();
@@ -623,7 +645,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "DownloadRasterImageMap - LoadTileLayer()");
+                Log.Write(ex.LogLevel(), ex, "DownloadRasterImageMap - LoadTileLayer()");
             }
         }
 
@@ -749,7 +771,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "DownloadRasterImageMap - ExportMapTilesAsync()");
+                Log.Write(ex.LogLevel(), ex, "DownloadRasterImageMap - ExportMapTilesAsync()");
             }
             finally
             {
@@ -784,7 +806,7 @@ namespace hajk
                             {
                                 //Never downloaded
                                 skipped++;
-                                Log.Warning("Tile {Zoom}/{X}/{Y} is not in the tile cache and is not exported", zoom, tile.X, tile.Y);
+                                Log.Information("Tile {Zoom}/{X}/{Y} is not in the tile cache and is not exported", zoom, tile.X, tile.Y);
                             }
                             else
                             {
@@ -799,7 +821,7 @@ namespace hajk
                         catch (Exception ex)
                         {
                             skipped++;
-                            Log.Error(ex, "Failed to export tile {Zoom}/{X}/{Y}", zoom, tile.X, tile.Y);
+                            Log.Write(ex.LogLevel(), ex, "Failed to export tile {Zoom}/{X}/{Y}", zoom, tile.X, tile.Y);
                         }
 
                         progress.TileProcessed(wasMissing: false);

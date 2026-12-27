@@ -181,7 +181,7 @@ namespace hajk
             boundsType? bounds = gpx.GetBounds();
             if (bounds == null)
             {
-                Serilog.Log.Warning("DisplayMapItems - The GPX has no bounds, no thumbnail created");
+                Serilog.Log.Information("DisplayMapItems - The GPX has no bounds, no thumbnail created");
                 return null;
             }
 
@@ -347,7 +347,7 @@ namespace hajk
             }
             catch (TimeoutException)
             {
-                Serilog.Log.Warning("DisplayMapItems - Not all tiles arrived in time for the thumbnail");
+                Serilog.Log.Information("DisplayMapItems - Not all tiles arrived in time for the thumbnail");
             }
 
             await WaitForLayersAsync(map);

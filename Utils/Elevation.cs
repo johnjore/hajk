@@ -106,7 +106,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Elevation - DownloadMissingTilesAsync()");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Elevation - DownloadMissingTilesAsync()");
                 return false;
             }
         }
@@ -133,7 +133,7 @@ namespace hajk
                     DownloadResult result = await DownloadTileAsync(tile, GetTileFileName(tile), progress.CancellationToken);
                     if (result == DownloadResult.Failed)
                     {
-                        Serilog.Log.Warning("Failed to download elevation tile x/y: {X}/{Y}, id: {Id}", tile.X, tile.Y, tile.Id);
+                        Serilog.Log.Information("Failed to download elevation tile x/y: {X}/{Y}, id: {Id}", tile.X, tile.Y, tile.Id);
                     }
 
                     //Counted and reported together, so the progress never goes backwards
@@ -160,7 +160,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Elevation - DownloadElevationTilesAsync()");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Elevation - DownloadElevationTilesAsync()");
 
                 //The tiles that were not reached did not download
                 failedCount = tiles.Count - doneCount;
@@ -349,7 +349,7 @@ namespace hajk
                 {
                     if (group.Key == null || !File.Exists(group.Key))
                     {
-                        Serilog.Log.Warning("Elevation tile is missing, no elevation for {Count} points: '{FileName}'", group.Count(), group.Key);
+                        Serilog.Log.Information("Elevation tile is missing, no elevation for {Count} points: '{FileName}'", group.Count(), group.Key);
                         foreach (wptType point in group)
                         {
                             SetMissing(point);
@@ -378,7 +378,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Elevation - Failed to update GPX with elevation data");
+                Serilog.Log.Write(ex.LogLevel(), ex, "Elevation - Failed to update GPX with elevation data");
                 progress.End(DownloadStep.Elevation, StepOutcome.Failed);
                 return;
             }
@@ -402,12 +402,12 @@ namespace hajk
                 else
                 {
                     SetMissing(point);
-                    Serilog.Log.Warning("Elevation data is lower than -100m, {Elevation}, for x:{X} and y:{Y} in {FileName}", elevation, easting, northing, fileName);
+                    Serilog.Log.Information("Elevation data is lower than -100m, {Elevation}, for x:{X} and y:{Y} in {FileName}", elevation, easting, northing, fileName);
                 }
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Failed to lookup elevation data for x:{X} and y:{Y} in {FileName}", easting, northing, fileName);
+                Serilog.Log.Write(ex.LogLevel(), ex, "Failed to lookup elevation data for x:{X} and y:{Y} in {FileName}", easting, northing, fileName);
                 SetMissing(point);
             }
         }

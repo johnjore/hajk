@@ -76,7 +76,7 @@ namespace hajk
                 return false;
             }
 
-            Log.Warning("TileCache - Can't use OpenStreetMap as a bulk download server, its map tiles are not downloaded");
+            Log.Information("TileCache - Can't use OpenStreetMap as a bulk download server, its map tiles are not downloaded");
             Utils.Misc.ShowToast(GetString(Resource.String.cannot_download_openstreetmap));
             return true;
         }
@@ -214,7 +214,7 @@ namespace hajk
                     break;
 
                 case TileServerStatus.NotConfigured:
-                    Log.Error("MapSource '{SourceName}' has no URL configured", lookup.SourceName);
+                    Log.Information("MapSource '{SourceName}' has no URL configured", lookup.SourceName);
                     await ShowTileServerMessageAsync(Platform.AppContext.GetString(Resource.String.server_required_title), string.Format(Platform.AppContext.GetString(Resource.String.source_requires_server), lookup.DisplayName));
                     break;
 
@@ -256,7 +256,7 @@ namespace hajk
 
             if (IsSource(server.SourceName, OpenStreetMapSourceName))
             {
-                Log.Warning("Can't use OpenStreetMap as a bulk download server");
+                Log.Information("Can't use OpenStreetMap as a bulk download server");
                 await ShowTileServerMessageAsync(Platform.AppContext.GetString(Resource.String.download_not_possible_title), Platform.AppContext.GetString(Resource.String.openstreetmap_bulk_download_message));
                 return null;
             }
@@ -306,7 +306,7 @@ namespace hajk
                 else
                 {
                     //Browsing still works without an offline cache
-                    Log.Error("Unable to open tile cache '{Database}', continuing without a persistent cache", databasePath);
+                    Log.Information("Unable to open tile cache '{Database}', continuing without a persistent cache", databasePath);
                     cache.Dispose();
                 }
 
@@ -360,7 +360,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "TileCache - OpenSatelliteDatabase() - the attribution of '{Source}' could not be saved", sourceName);
+                Log.Write(ex.LogLevel(), ex, "TileCache - OpenSatelliteDatabase() - the attribution of '{Source}' could not be saved", sourceName);
                 database.Dispose();
                 return null;
             }
@@ -383,7 +383,7 @@ namespace hajk
             SQLiteConnection? database = OpenSatelliteDatabase(sourceName);
             if (database == null)
             {
-                Log.Error("TileCache - The satellite database of '{Source}' is not open, its tiles are not kept", sourceName);
+                Log.Information("TileCache - The satellite database of '{Source}' is not open, its tiles are not kept", sourceName);
                 return new NullCache();
             }
 
@@ -412,7 +412,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "TileCache - Failed to create the map folder");
+                Log.Write(ex.LogLevel(), ex, "TileCache - Failed to create the map folder");
             }
         }
 
@@ -471,7 +471,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "TileCache - OpenOrCreateDatabase()");
+                Log.Write(ex.LogLevel(), ex, "TileCache - OpenOrCreateDatabase()");
                 connection?.Dispose();
             }
 
@@ -578,7 +578,7 @@ namespace hajk
                 }
                 catch (Exception ex)
                 {
-                    Log.Error(ex, "TileCache - Add()");
+                    Log.Write(ex.LogLevel(), ex, "TileCache - Add()");
                 }
             }
 
@@ -624,7 +624,7 @@ namespace hajk
                 }
                 catch (Exception ex)
                 {
-                    Log.Error(ex, "TileCache - Find()");
+                    Log.Write(ex.LogLevel(), ex, "TileCache - Find()");
                     return null;
                 }
             }

@@ -297,7 +297,11 @@ namespace hajk
                 }
                 catch (Exception ex)
                 {
-                    Log.Error(ex, "MapAttribution - Failed to open the page of a credit");
+                    Log.Write(ex.LogLevel(), ex, "MapAttribution - Failed to open the page of a credit");
+                    if (ex is ActivityNotFoundException)
+                    {
+                        Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.no_app_to_open_page));
+                    }
                 }
             }
         }

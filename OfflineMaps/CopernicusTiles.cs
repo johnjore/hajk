@@ -14,7 +14,7 @@ namespace hajk
     /// </summary>
     internal static class CopernicusTiles
     {
-        private const string TokenUrl = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token";
+        internal const string TokenUrl = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token";
         private const string DataType = "sentinel-2-l2a";
         private const string WebMercatorCrs = "http://www.opengis.net/def/crs/EPSG/0/3857";
         private const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
@@ -124,7 +124,7 @@ namespace hajk
 
             if (response == null)
             {
-                Log.Error("Copernicus - Unable to get an access token");
+                Log.Information("Copernicus - Unable to get an access token");
                 return null;
             }
 

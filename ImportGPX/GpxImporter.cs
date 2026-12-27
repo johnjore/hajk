@@ -54,7 +54,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "GpxImporter - ImportFromFilePickerAsync()");
+                Log.Write(ex.LogLevel(), ex, "GpxImporter - ImportFromFilePickerAsync()");
                 ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_import_gpx));
             }
         }
@@ -78,7 +78,8 @@ namespace hajk
                 string? contents = await ReadContentAsync(uri);
                 if (string.IsNullOrEmpty(contents))
                 {
-                    Log.Error("GpxImporter - The content of '{Uri}' is empty or could not be read", uri);
+                    Log.Information("GpxImporter - The content of '{Uri}' is empty or could not be read", uri);
+                    await ShowMessageAsync($"'{uri.LastPathSegment}'", Platform.AppContext.GetString(Resource.String.invalid_gpx_file));
                     return;
                 }
 
@@ -101,7 +102,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "GpxImporter - ImportFromIntentAsync()");
+                Log.Write(ex.LogLevel(), ex, "GpxImporter - ImportFromIntentAsync()");
                 ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_import_gpx));
             }
         }
@@ -167,7 +168,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "GpxImporter - Failed to read '{FileName}'", file.FileName);
+                Log.Write(ex.LogLevel(), ex, "GpxImporter - Failed to read '{FileName}'", file.FileName);
                 return null;
             }
         }
@@ -203,7 +204,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "GpxImporter - The contents have a GPX namespace, but could not be parsed");
+                Log.Information(ex, "GpxImporter - The contents have a GPX namespace, but could not be parsed");
                 return null;
             }
         }
@@ -269,7 +270,7 @@ namespace hajk
             Activity? activity = await MessageDialog.GetUsableActivityAsync(Platform.CurrentActivity);
             if (activity == null)
             {
-                Log.Error("GpxImporter - No usable activity to show the import selection for '{FileName}'", fileName);
+                Log.Information("GpxImporter - No usable activity to show the import selection for '{FileName}'", fileName);
                 return null;
             }
 
@@ -495,7 +496,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "GpxImporter - ImportAsync()");
+                Log.Write(ex.LogLevel(), ex, "GpxImporter - ImportAsync()");
                 ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_import_gpx));
             }
         }
@@ -583,7 +584,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "GpxImporter - Failed to import POI '{Name}'", waypoint.name);
+                Log.Write(ex.LogLevel(), ex, "GpxImporter - Failed to import POI '{Name}'", waypoint.name);
                 return false;
             }
         }
@@ -613,7 +614,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "GpxImporter - Failed to import route '{Name}'", route.name);
+                Log.Write(ex.LogLevel(), ex, "GpxImporter - Failed to import route '{Name}'", route.name);
                 return false;
             }
         }
@@ -673,7 +674,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "GpxImporter - Failed to import track '{Name}'", track.name);
+                Log.Write(ex.LogLevel(), ex, "GpxImporter - Failed to import track '{Name}'", track.name);
                 return false;
             }
         }
@@ -752,7 +753,7 @@ namespace hajk
                 boundsType? routeBounds = gpx.GetBounds();
                 if (routeBounds == null)
                 {
-                    Log.Error("GpxImporter - Unable to get the bounds of route or track {Id}", id);
+                    Log.Information("GpxImporter - Unable to get the bounds of route or track {Id}", id);
                     ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.unable_to_update_item), record.Name));
                     return false;
                 }
@@ -783,7 +784,7 @@ namespace hajk
 
                 if (!await elevationDownload && !progress.IsCancelled)
                 {
-                    Log.Warning("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
+                    Log.Information("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
                 }
 
                 if (progress.IsCancelled)
@@ -835,7 +836,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "GpxImporter - Failed to update route or track {Id}", id);
+                Log.Write(ex.LogLevel(), ex, "GpxImporter - Failed to update route or track {Id}", id);
                 ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_update_item), record?.Name));
                 return false;
             }

@@ -78,7 +78,7 @@ namespace hajk.Fragments
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Error(ex, "Fragment_gpx_3d - Unable to prepare the 3D cache of route or track {Id}", routeId);
+                    Serilog.Log.Write(ex.LogLevel(), ex, "Fragment_gpx_3d - Unable to prepare the 3D cache of route or track {Id}", routeId);
                     return false;
                 }
                 finally

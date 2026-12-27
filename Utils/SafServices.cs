@@ -153,7 +153,7 @@ namespace hajk
                 }
                 else
                 {
-                    Serilog.Log.Warning("SAF - Could not delete old backup '{FileName}'", file.Name);
+                    Serilog.Log.Information("SAF - Could not delete old backup '{FileName}'", file.Name);
                 }
             }
 
@@ -193,14 +193,14 @@ namespace hajk
             DocumentFile? baseFolder = GetBaseFolder(context);
             if (baseFolder == null)
             {
-                Serilog.Log.Error("SAF - No backup folder is selected, or it is not a folder");
+                Serilog.Log.Information("SAF - No backup folder is selected, or it is not a folder");
                 return false;
             }
 
             //Make sure target is writeable
             if (!baseFolder.CanWrite())
             {
-                Serilog.Log.Error("SAF - Target folder is not writable: {Uri}", baseFolder.Uri);
+                Serilog.Log.Information("SAF - Target folder is not writable: {Uri}", baseFolder.Uri);
                 return false;
             }
 
@@ -223,7 +223,7 @@ namespace hajk
                 using Stream? zip = targetFile.Uri == null ? null : context.ContentResolver?.OpenOutputStream(targetFile.Uri, "w");
                 if (zip == null)
                 {
-                    Serilog.Log.Error("SAF - Could not open '{Uri}' for writing", targetFile.Uri);
+                    Serilog.Log.Information("SAF - Could not open '{Uri}' for writing", targetFile.Uri);
                     DeleteQuietly(targetFile);
                     return false;
                 }
@@ -250,7 +250,7 @@ namespace hajk
             catch (Exception ex)
             {
                 //The streams are closed by now. Don't leave an empty or partial backup behind
-                Serilog.Log.Error(ex, "SAF - Failed to create the backup file");
+                Serilog.Log.Write(ex.LogLevel(), ex, "SAF - Failed to create the backup file");
                 DeleteQuietly(targetFile);
                 return false;
             }
@@ -278,7 +278,7 @@ namespace hajk
             DocumentFile? targetFolder = GetBaseFolder(context);
             if (targetFolder == null || !targetFolder.CanWrite())
             {
-                Serilog.Log.Error("SAF - The backup folder is not selected, or it can not be written to");
+                Serilog.Log.Information("SAF - The backup folder is not selected, or it can not be written to");
                 return false;
             }
 
@@ -293,7 +293,7 @@ namespace hajk
                 targetFile = targetFolder.CreateFile(GetMimeType(sourceFilePath) ?? DefaultMimeType, fileName);
                 if (targetFile == null)
                 {
-                    Serilog.Log.Error("SAF - Could not create '{FileName}' in the backup folder", fileName);
+                    Serilog.Log.Information("SAF - Could not create '{FileName}' in the backup folder", fileName);
                     return false;
                 }
 
@@ -301,7 +301,7 @@ namespace hajk
                 using Stream? output = targetFile.Uri == null ? null : context.ContentResolver?.OpenOutputStream(targetFile.Uri);
                 if (output == null)
                 {
-                    Serilog.Log.Error("SAF - Could not open '{Uri}' for writing", targetFile.Uri);
+                    Serilog.Log.Information("SAF - Could not open '{Uri}' for writing", targetFile.Uri);
                     DeleteQuietly(targetFile);
                     return false;
                 }
@@ -311,7 +311,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "SAF - Error copying '{FileName}'", fileName);
+                Serilog.Log.Write(ex.LogLevel(), ex, "SAF - Error copying '{FileName}'", fileName);
 
                 //The streams are closed by now. Don't leave an empty or partial file behind
                 DeleteQuietly(targetFile);
@@ -344,7 +344,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "SAF - Could not delete '{Uri}'", file?.Uri);
+                Serilog.Log.Information(ex, "SAF - Could not delete '{Uri}'", file?.Uri);
             }
         }
 

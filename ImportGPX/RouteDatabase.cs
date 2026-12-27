@@ -40,7 +40,7 @@ namespace hajk.Data
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "RouteDatabase - Failed to initialise the route and track database");
+                Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Fatal), ex, "RouteDatabase - Failed to initialise the route and track database");
                 throw;
             }
         }

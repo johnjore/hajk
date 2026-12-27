@@ -53,7 +53,7 @@ namespace hajk.Data
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "DatabaseFile - Failed to replace '{DatabasePath}' with '{SourcePath}'", databasePath, sourcePath);
+                Serilog.Log.Write(ex.LogLevel(), ex, "DatabaseFile - Failed to replace '{DatabasePath}' with '{SourcePath}'", databasePath, sourcePath);
                 return false;
             }
             finally

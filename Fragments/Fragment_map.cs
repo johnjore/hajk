@@ -371,7 +371,7 @@ namespace hajk.Fragments
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Fragment_map - ChangeImageryAsync()");
+                Log.Write(ex.LogLevel(), ex, "Fragment_map - ChangeImageryAsync()");
             }
             finally
             {

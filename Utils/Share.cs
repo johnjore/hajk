@@ -48,7 +48,7 @@ namespace hajk
             catch (Exception ex)
             {
                 //For example a file outside the folders in file_paths.xml (IllegalArgumentException)
-                Serilog.Log.Error(ex, "Share - Failed to share '{File}'", filePath);
+                Serilog.Log.Write(ex.LogLevel(), ex, "Share - Failed to share '{File}'", filePath);
                 return false;
             }
         }
@@ -69,7 +69,7 @@ namespace hajk
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Warning(ex, "Share - Failed to delete '{File}'", fileName);
+                    Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "Share - Failed to delete '{File}'", fileName);
                 }
             }
         }

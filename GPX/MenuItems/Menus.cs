@@ -73,7 +73,7 @@ namespace hajk.GPX
                 }
                 catch (Exception ex)
                 {
-                    Log.Error(ex, "Menus - Failed to export '{Name}'", input.Text);
+                    Log.Write(ex.LogLevel(), ex, "Menus - Failed to export '{Name}'", input.Text);
                     ShowToast(Platform.AppContext.GetString(Resource.String.failed_to_export));
                 }
             }

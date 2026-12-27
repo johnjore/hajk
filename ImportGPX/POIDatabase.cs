@@ -30,7 +30,7 @@ namespace hajk.Data
             }
             catch (Exception ex)
             {
-                Serilog.Log.Fatal(ex, "POIDatabase - Failed to initialise the POI database");
+                Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Fatal), ex, "POIDatabase - Failed to initialise the POI database");
                 throw;
             }
         }

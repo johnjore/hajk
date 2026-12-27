@@ -24,7 +24,7 @@ namespace hajk.Utilities
             Activity? activity = Platform.CurrentActivity;
             if (activity == null)
             {
-                Log.Warning("BulkDownload - There is no current activity to show the options on");
+                Log.Information("BulkDownload - There is no current activity to show the options on");
                 return;
             }
 
@@ -54,7 +54,7 @@ namespace hajk.Utilities
 
                 if (!selected.Any(isSelected => isSelected))
                 {
-                    Log.Warning("BulkDownload - Nothing selected to download");
+                    Log.Information("BulkDownload - Nothing selected to download");
                     Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.nothing_to_download));
                     return;
                 }
@@ -126,7 +126,7 @@ namespace hajk.Utilities
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "BulkDownload - PerformBulkDownloadsAsync()");
+                Log.Write(ex.LogLevel(), ex, "BulkDownload - PerformBulkDownloadsAsync()");
                 Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.bulk_download_failed));
             }
         }
@@ -159,7 +159,7 @@ namespace hajk.Utilities
                 else if (!progress.IsCancelled)
                 {
                     failed++;
-                    Log.Warning("BulkDownload - Failed to update '{Name}'", item.Name);
+                    Log.Information("BulkDownload - Failed to update '{Name}'", item.Name);
                 }
             }
 

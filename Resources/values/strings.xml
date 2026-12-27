@@ -534,4 +534,8 @@
         <item>Transparent</item>
     </string-array>
 
+    <string name="map_server_refused">The map server refused the download. Check the token or the credentials in Settings.</string>
+    <string name="location_turned_off">Location is turned off. Turn it on to see your position.</string>
+    <string name="log_file_too_large">{0} is too large and is not sent.</string>
+    <string name="no_app_to_open_page">There is no app that can open the page.</string>
 </resources>

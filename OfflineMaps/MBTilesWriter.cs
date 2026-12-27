@@ -27,7 +27,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "MBTilesWriter - PurgeMapTile() {Id} {Zoom}/{X}/{Y}", id, tile.Zoom, tile.X, tile.Y);
+                Log.Write(ex.LogLevel(), ex, "MBTilesWriter - PurgeMapTile() {Id} {Zoom}/{X}/{Y}", id, tile.Zoom, tile.X, tile.Y);
             }
 
             return Task.CompletedTask;
@@ -50,7 +50,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "MBTilesWriter - WriteTile()");
+                Log.Write(ex.LogLevel(), ex, "MBTilesWriter - WriteTile()");
                 return 0;
             }
         }
@@ -92,7 +92,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Failed to import map file");
+                Log.Write(ex.LogLevel(), ex, "Failed to import map file");
                 Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.failed_import_map_file));
             }
         }
@@ -158,7 +158,7 @@ namespace hajk
                         }
                         catch (Exception ex)
                         {
-                            Log.Error(ex, "Failed to import tile {Zoom}/{Column}/{Row}", newTile.ZoomLevel, newTile.TileColumn, newTile.TileRow);
+                            Log.Write(ex.LogLevel(), ex, "Failed to import tile {Zoom}/{Column}/{Row}", newTile.ZoomLevel, newTile.TileColumn, newTile.TileRow);
                         }
                     }
                 });
@@ -195,7 +195,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "MBTilesWriter - PurgeOldTiles()");
+                Log.Write(ex.LogLevel(), ex, "MBTilesWriter - PurgeOldTiles()");
                 return 0;
             }
         }
@@ -244,7 +244,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "MBTilesWriter - RefreshOldTilesAsync()");
+                Log.Write(ex.LogLevel(), ex, "MBTilesWriter - RefreshOldTilesAsync()");
             }
 
             Log.Information("Refreshed {Count} stale tiles", refreshed);

@@ -205,7 +205,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Fatal(ex, "MainActivity - Failed to create folder '{Folder}'", folder);
+                Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Fatal), ex, "MainActivity - Failed to create folder '{Folder}'", folder);
             }
         }
 
@@ -274,7 +274,7 @@ namespace hajk
                 || await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>() == PermissionStatus.Granted;
             if (!allowed)
             {
-                Log.Warning("No location permission. The location service is not started");
+                Log.Information("No location permission. The location service is not started");
                 return;
             }
 
@@ -320,7 +320,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "MainActivity - Startup step '{Step}' failed", name);
+                Log.Write(ex.LogLevel(), ex, "MainActivity - Startup step '{Step}' failed", name);
             }
         }
 
@@ -332,7 +332,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "MainActivity - Startup step '{Step}' failed", name);
+                Log.Write(ex.LogLevel(), ex, "MainActivity - Startup step '{Step}' failed", name);
             }
         }
 
@@ -568,7 +568,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Failed to add the current location as a POI");
+                Log.Write(ex.LogLevel(), ex, "Failed to add the current location as a POI");
             }
         }
 
@@ -684,7 +684,7 @@ namespace hajk
             }
             catch (ActivityNotFoundException ex)
             {
-                Log.Warning(ex, "MainActivity - No camera app to open");
+                Log.Information(ex, "MainActivity - No camera app to open");
                 Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.no_camera_app));
             }
         }
@@ -744,7 +744,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "MainActivity - OnNavigationItemSelected()");
+                Log.Write(ex.LogLevel(), ex, "MainActivity - OnNavigationItemSelected()");
             }
 
             FindViewById<DrawerLayout>(Resource.Id.drawer_layout)?.CloseDrawer(GravityCompat.Start);
@@ -815,7 +815,8 @@ namespace hajk
 
                         if (length >= Fragment_Preferences.MaxSentryAttachmentBytes)
                         {
-                            Log.Error("'{File}' is too large for Sentry, it is not attached", file);
+                            Log.Information("'{File}' is too large for Sentry, it is not attached", file);
+                            Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.log_file_too_large), System.IO.Path.GetFileName(file)));
                             continue;
                         }
 
@@ -830,7 +831,7 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "MainActivity - UploadLogFilesAsync()");
+                Log.Write(ex.LogLevel(), ex, "MainActivity - UploadLogFilesAsync()");
             }
         }
 
@@ -854,7 +855,7 @@ namespace hajk
                 }
                 catch (Exception ex)
                 {
-                    Log.Error(ex, "MainActivity - RunDatabaseMaintenance()");
+                    Log.Write(ex.LogLevel(), ex, "MainActivity - RunDatabaseMaintenance()");
                     Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.database_maintenance_failed));
                 }
             });
