@@ -380,8 +380,8 @@ namespace hajk.Fragments
                 SetNumber("OffTrackRouteSnooze_m", settings.OffTrackRouteSnoozeMinutes);
 
                 //GPX routes and tracks sorting
-                Preferences.Set("GPXSortingOrder", settings.GpxSortingOrder);
-                Preferences.Set("GPXSortingChoice", settings.GpxSortingChoice);
+                Preferences.Set(GpxData.SortingOrderKey, settings.GpxSortingOrder);
+                Preferences.Set(GpxData.SortingChoiceKey, settings.GpxSortingChoice);
 
                 //Logging. The logger is told now, nothing else tells it that the setting changed
                 Preferences.Set(Fragment_Preferences.EnableLogKey, settings.EnableLog);
