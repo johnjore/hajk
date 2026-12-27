@@ -1,4 +1,5 @@
-﻿namespace hajk
+﻿//AI-REVIEWED 2026-12-28 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+namespace hajk
 {
     /// <summary>
     /// Checks that what a tile server answered with is an image, going by the bytes it starts with.

@@ -9,6 +9,7 @@ using SharpGPX.GPX1_1;
 using SQLite;
 using System.Net;
 using System.Net.Security;
+using System.Security.Authentication;
 using static hajk.TileCache;
 
 namespace hajk
@@ -606,6 +607,11 @@ namespace hajk
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 //The user cancelled, there is nothing to try again
+                return (DownloadOutcome.Permanent, null);
+            }
+            catch (AuthenticationException)
+            {
+                //Signing in failed (it is logged). It has had its own retries, so the tile is not asked for again
                 return (DownloadOutcome.Permanent, null);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
