@@ -1,11 +1,4 @@
 ﻿using Android.App;
-using Android.Text;
-using Android.Text.Method;
-using Android.Text.Style;
-using Android.Util;
-using Android.Widget;
-using System.Text.RegularExpressions;
-
 namespace hajk
 {
     /// <summary>
@@ -16,63 +9,26 @@ namespace hajk
     {
         public enum MessageResult
         {
-            None = 0,
-            Ok = 1,
-            Cancel = 2,
-            Abort = 3,
-            Retry = 4,
-            Ignore = 5,
-            Yes = 6,
-            No = 7,
+            None,
+            Ok,
+            Cancel,
+            Yes,
+            No,
         }
 
         private const int ActivityRetryAttempts = 50;
         private const int ActivityRetryDelayMilliseconds = 100;
-        private const int LinkViewPaddingDp = 24;
-
-        //Patterns.WebUrl also matches plain numbers such as the GPS coordinate "144.9631"
-        private static readonly Regex NumberOnly = new(@"^-?\d+(\.\d+)?$", RegexOptions.Compiled);
-
         /// <summary>
         /// Shows a dialog with a plain text message. A button is only shown when its result is not <see cref="MessageResult.None"/>.
         /// </summary>
         /// <returns>The button pressed. <see cref="MessageResult.Cancel"/> if the dialog was dismissed, or <see cref="MessageResult.None"/> if it could not be shown.</returns>
-        public Task<MessageResult> ShowAsync(
+        public async Task<MessageResult> ShowAsync(
             string title,
             string message,
             int iconAttribute = Android.Resource.Attribute.AlertDialogIcon,
             bool cancelable = false,
             MessageResult positiveButton = MessageResult.Ok,
-            MessageResult negativeButton = MessageResult.None,
-            MessageResult neutralButton = MessageResult.None)
-        {
-            return ShowCoreAsync(title, message, makeLinks: false, iconAttribute, cancelable, positiveButton, negativeButton, neutralButton);
-        }
-
-        /// <summary>
-        /// Same as <see cref="ShowAsync"/>, but web addresses in the message can be tapped.
-        /// </summary>
-        public Task<MessageResult> ShowWithLinksAsync(
-            string title,
-            string message,
-            int iconAttribute = Android.Resource.Attribute.AlertDialogIcon,
-            bool cancelable = false,
-            MessageResult positiveButton = MessageResult.Ok,
-            MessageResult negativeButton = MessageResult.None,
-            MessageResult neutralButton = MessageResult.None)
-        {
-            return ShowCoreAsync(title, message, makeLinks: true, iconAttribute, cancelable, positiveButton, negativeButton, neutralButton);
-        }
-
-        private async Task<MessageResult> ShowCoreAsync(
-            string title,
-            string message,
-            bool makeLinks,
-            int iconAttribute,
-            bool cancelable,
-            MessageResult positiveButton,
-            MessageResult negativeButton,
-            MessageResult neutralButton)
+            MessageResult negativeButton = MessageResult.None)
         {
             Activity? target = await GetUsableActivityAsync(activity);
             if (target == null)
@@ -93,14 +49,7 @@ namespace hajk
                     builder.SetTitle(title);
                     builder.SetCancelable(cancelable);
 
-                    if (makeLinks)
-                    {
-                        builder.SetView(CreateLinkView(target, message));
-                    }
-                    else
-                    {
-                        builder.SetMessage(message);
-                    }
+                    builder.SetMessage(message);
 
                     if (positiveButton != MessageResult.None)
                     {
@@ -110,11 +59,6 @@ namespace hajk
                     if (negativeButton != MessageResult.None)
                     {
                         builder.SetNegativeButton(ButtonLabel(target, negativeButton), (_, _) => completion.TrySetResult(negativeButton));
-                    }
-
-                    if (neutralButton != MessageResult.None)
-                    {
-                        builder.SetNeutralButton(ButtonLabel(target, neutralButton), (_, _) => completion.TrySetResult(neutralButton));
                     }
 
                     AlertDialog? dialog = builder.Create();
@@ -161,43 +105,11 @@ namespace hajk
             return null;
         }
 
-        private static TextView CreateLinkView(Activity activity, string message)
-        {
-            var spannable = new SpannableString(message);
-
-            Java.Util.Regex.Matcher? matcher = Patterns.WebUrl?.Matcher(message);
-            while (matcher != null && matcher.Find())
-            {
-                string? url = matcher.Group();
-                if (url == null || NumberOnly.IsMatch(url))
-                {
-                    continue;
-                }
-
-                spannable.SetSpan(new URLSpan(url), matcher.Start(), matcher.End(), SpanTypes.ExclusiveExclusive);
-            }
-
-            var textView = new TextView(activity)
-            {
-                TextFormatted = spannable,
-                LinksClickable = true,
-            };
-            int padding = (int)TypedValue.ApplyDimension(ComplexUnitType.Dip, LinkViewPaddingDp, activity.Resources!.DisplayMetrics);
-            textView.SetPadding(padding, padding, padding, padding);
-            textView.MovementMethod = LinkMovementMethod.Instance;
-
-            return textView;
-        }
-
         private static string ButtonLabel(Activity activity, MessageResult result)
         {
             int resourceId = result switch
             {
-                MessageResult.Ok => Resource.String.Ok,
                 MessageResult.Cancel => Resource.String.Cancel,
-                MessageResult.Abort => Resource.String.dialog_abort,
-                MessageResult.Retry => Resource.String.dialog_retry,
-                MessageResult.Ignore => Resource.String.dialog_ignore,
                 MessageResult.Yes => Resource.String.Yes,
                 MessageResult.No => Resource.String.No,
                 _ => Resource.String.Ok,

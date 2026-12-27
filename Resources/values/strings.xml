@@ -454,9 +454,6 @@
     <string name="map_source_custom">Custom</string>
 
 
-    <string name="dialog_abort">Abort</string>
-    <string name="dialog_retry">Retry</string>
-    <string name="dialog_ignore">Ignore</string>
     <string name="reversed_suffix">" - reversed"</string>
 
 
