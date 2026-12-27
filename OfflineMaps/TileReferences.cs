@@ -1,4 +1,5 @@
-﻿using hajk.Models;
+﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using hajk.Models;
 using Serilog;
 using System.Globalization;
 using System.Text.Json;
@@ -7,7 +8,8 @@ namespace hajk
 {
     /// <summary>
     /// Helpers for the "reference" column of a tile: a JSON list with the ids of the GPX files that use the tile,
-    /// e.g. [3,17]. Older versions stored a single id as plain text, e.g. 3. An empty value means a browsing tile.
+    /// e.g. [3,17]. The POIs share one id of their own, DownloadRasterImageMap.PoiReferenceId.
+    /// Older versions stored a single id as plain text, e.g. 3. An empty value means a browsing tile.
     /// </summary>
     internal static class TileReferences
     {

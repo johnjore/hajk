@@ -144,7 +144,7 @@ namespace hajk
                 return new TileServerLookup(TileServerStatus.UnknownSource, sourceName, sourceName, string.Empty);
             }
 
-            string displayName = mapSource.DisplayNameResourceId != 0 ? GetString(mapSource.DisplayNameResourceId) : mapSource.Name;
+            string displayName = GetString(mapSource.DisplayNameResourceId);
 
             string urlTemplate;
             if (IsSource(sourceName, CustomSourceName))
@@ -298,7 +298,7 @@ namespace hajk
                 string databasePath = Path.Combine(Fragment_Preferences.MapFolder, server.SourceName + MbTilesFileExtension);
                 var cache = new MbTileCache(databasePath, TileFormat, MapAttribution.GetDatabaseAttribution(server.SourceName));
 
-                IPersistentCache<byte[]>? persistentCache = null;
+                MbTileCache? persistentCache = null;
                 if (cache.IsOpen)
                 {
                     persistentCache = cache;
@@ -317,11 +317,11 @@ namespace hajk
                     ? new[] { "a", "b", "c" }
                     : null;
 
-                return new HttpTileSource(schema,
+                return new OldTileFallbackTileSource(schema,
                     server.UrlTemplate,
                     serverNodes,
                     name: server.DisplayName,
-                    persistentCache: persistentCache,
+                    cache: persistentCache,
                     attribution: MapAttribution.GetTileSourceCredit(server.SourceName),
                     configureHttpRequestMessage: r => r.Headers.TryAddWithoutValidation("User-Agent", userAgent));
             }
@@ -558,7 +558,8 @@ namespace hajk
             public void Add(TileIndex index, byte[] tile)
             {
                 SQLiteConnection? connection = _connection;
-                if (connection == null)
+                //Not an image: the tile that is there (if any) is kept
+                if (connection == null || !TileImage.IsImage(tile))
                 {
                     return;
                 }
@@ -581,7 +582,19 @@ namespace hajk
                 }
             }
 
+            /// <summary>Gets a tile that can be used as it is: a browsed tile that is too old is not returned, so it is downloaded again.</summary>
             public byte[]? Find(TileIndex index)
+            {
+                return Find(index, includeStale: false);
+            }
+
+            /// <summary>Gets the tile however old it is, for when it can't be downloaded again.</summary>
+            public byte[]? FindAnyAge(TileIndex index)
+            {
+                return Find(index, includeStale: true);
+            }
+
+            private byte[]? Find(TileIndex index, bool includeStale)
             {
                 SQLiteConnection? connection = _connection;
                 if (connection == null)
@@ -600,12 +613,13 @@ namespace hajk
                         }
 
                         //Stale tiles are only a cache miss when browsing. Tiles belonging to a GPX/POI (reference set) are kept for offline use
-                        if (string.IsNullOrEmpty(tile.Reference) && IsStale(tile.CreateDate))
+                        if (!includeStale && string.IsNullOrEmpty(tile.Reference) && IsStale(tile.CreateDate))
                         {
                             return null;
                         }
 
-                        return tile.TileData;
+                        //Saved data that is not an image is no tile: it is downloaded again
+                        return tile.TileData != null && TileImage.IsImage(tile.TileData) ? tile.TileData : null;
                     }
                 }
                 catch (Exception ex)

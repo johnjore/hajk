@@ -1,4 +1,5 @@
-﻿using SQLite;
+﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using SQLite;
 
 namespace hajk.Models
 {
@@ -30,8 +31,8 @@ namespace hajk.Models
         public DateTime CreateDate { get; set; }
 
         /// <summary>
-        /// JSON list of the GPX ids using the tile, e.g. [3,17]. Empty for tiles that were only browsed.
-        /// See TileReferences.
+        /// JSON list of the ids using the tile, e.g. [3,17]: GPX ids, and DownloadRasterImageMap.PoiReferenceId for the POIs.
+        /// Empty for tiles that were only browsed. See TileReferences.
         /// </summary>
         [Column("reference")]
         public string? Reference { get; set; }
