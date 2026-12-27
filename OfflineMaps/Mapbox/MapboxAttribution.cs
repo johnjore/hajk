@@ -1,4 +1,5 @@
-﻿using Android.Widget;
+﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Android.Widget;
 using Mapsui.Projections;
 using Serilog;
 

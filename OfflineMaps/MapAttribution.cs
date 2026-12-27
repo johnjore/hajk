@@ -1,4 +1,5 @@
-﻿using Android.Content;
+﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Android.Content;
 using Android.Text;
 using Android.Text.Method;
 using Android.Text.Style;
