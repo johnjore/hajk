@@ -14,7 +14,7 @@ namespace Utils
         /// <summary>
         /// Deletes a folder and everything in it, no confirmation
         /// </summary>
-        public static void EmptyFolder(string? directoryName)
+        public static void DeleteFolder(string? directoryName)
         {
             if (string.IsNullOrEmpty(directoryName))
             {
@@ -31,7 +31,7 @@ namespace Utils
             }
             catch (Exception ex)
             {
-                Serilog.Log.Write(ex.LogLevel(), ex, "Failed to empty folder '{DirectoryName}'", directoryName);
+                Serilog.Log.Write(ex.LogLevel(), ex, "Failed to delete folder '{DirectoryName}'", directoryName);
             }
         }
 
