@@ -85,7 +85,23 @@ namespace hajk.Data
         }
 
         /// <summary>
-        /// Removes what can't be used any more: the other entries of the route or track, and the entries with the previous kind of key.
+        /// Reads an entry, changes it and writes it back without anything else writing in between, so that what was added by others is kept.
+        /// </summary>
+        /// <param name="change">Is given the entry as it is now, or null if there is none. Returns what to write, or null to write nothing.</param>
+        public static void Update<T>(string key, Func<T?, T?> change) where T : class
+        {
+            lock (Sync)
+            {
+                T? changed = change(Get<T>(key));
+                if (changed != null)
+                {
+                    Put(key, changed);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Removes what can't be used any more: the other entries of the route or track, and the entries made with another <see cref="KeyVersion"/>.
         /// </summary>
         /// <param name="keepKey">The entry to keep. Empty: the route or track is deleted, all its entries are removed.</param>
         public static void RemoveOtherEntries(int routeId, string keepKey)
@@ -94,8 +110,8 @@ namespace hajk.Data
             {
                 try
                 {
-                    Open().Execute($"DELETE FROM {nameof(CacheRow)} WHERE (instr(Key, ?) = 1 AND Key <> ?) OR instr(Key, '3d-preflight-v2|') = 1",
-                        $"{KeyVersion}|{routeId}|", keepKey);
+                    Open().Execute($"DELETE FROM {nameof(CacheRow)} WHERE instr(Key, ?) <> 1 OR (instr(Key, ?) = 1 AND Key <> ?)",
+                        $"{KeyVersion}|", $"{KeyVersion}|{routeId}|", keepKey);
                 }
                 catch (Exception ex)
                 {
@@ -143,6 +159,8 @@ namespace hajk.Data
 
     public sealed class ThreeDPreflightRouteSegment
     {
-        public float[] coordinates { get; set; } = Array.Empty<float>();
+        //The name in the cache and in the JavaScript of the 3D view
+        [JsonPropertyName("coordinates")]
+        public float[] Coordinates { get; set; } = Array.Empty<float>();
     }
 }
