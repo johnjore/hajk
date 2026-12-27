@@ -558,7 +558,8 @@ namespace hajk
             public void Add(TileIndex index, byte[] tile)
             {
                 SQLiteConnection? connection = _connection;
-                if (connection == null)
+                //Not an image: the tile that is there (if any) is kept
+                if (connection == null || !TileImage.IsImage(tile))
                 {
                     return;
                 }
@@ -617,7 +618,8 @@ namespace hajk
                             return null;
                         }
 
-                        return tile.TileData;
+                        //Saved data that is not an image is no tile: it is downloaded again
+                        return tile.TileData != null && TileImage.IsImage(tile.TileData) ? tile.TileData : null;
                     }
                 }
                 catch (Exception ex)

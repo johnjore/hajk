@@ -24,7 +24,14 @@ namespace hajk
         {
             try
             {
-                return await base.GetTileAsync(httpClient, tileInfo, cancellationToken);
+                byte[]? tile = await base.GetTileAsync(httpClient, tileInfo, cancellationToken);
+                if (tile != null && !TileImage.IsImage(tile))
+                {
+                    //Handled as a failed download, so it is not shown either
+                    throw new HttpRequestException("The tile server did not answer with an image");
+                }
+
+                return tile;
             }
             //Every kind of failure: the HTTP handler of Android does not only throw HttpRequestException
             catch (Exception ex) when (cancellationToken?.IsCancellationRequested != true)

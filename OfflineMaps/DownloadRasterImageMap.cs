@@ -47,8 +47,8 @@ namespace hajk
         /// <param name="MaxZoom">The highest zoom level that is downloaded.</param>
         /// <param name="Step">The step of the progress view that shows this download.</param>
         /// <param name="FailedResourceId">The string resource with the message about the tiles that failed. It has the number of tiles as {0}.</param>
-        /// <param name="IsValidTile">Checks the downloaded data before it is saved. Null: the data is not checked.</param>
-        private sealed record TileDownloadTarget(SQLiteConnection Database, TileRequestFactory CreateRequest, int MaxZoom, DownloadStep Step, int FailedResourceId, Func<byte[], bool>? IsValidTile = null);
+        /// <param name="IsValidTile">Checks the downloaded data before it is saved.</param>
+        private sealed record TileDownloadTarget(SQLiteConnection Database, TileRequestFactory CreateRequest, int MaxZoom, DownloadStep Step, int FailedResourceId, Func<byte[], bool> IsValidTile);
 
         /// <summary>
         /// Downloads all missing/stale tiles of the map source selected in the preferences along the route or track (of the bounds if there
@@ -77,7 +77,7 @@ namespace hajk
                 }
 
                 return await DownloadMapTilesAsync(new TileDownloadTarget(database, CreateGetRequestFactory(urlTemplate), Fragment_Preferences.MaxZoom,
-                    DownloadStep.Navigation, Resource.String.failed_to_download_map_tiles), TilesToDownload(bounds, route), id, progress);
+                    DownloadStep.Navigation, Resource.String.failed_to_download_map_tiles, TileImage.IsImage), TilesToDownload(bounds, route), id, progress);
             });
         }
 
@@ -167,7 +167,7 @@ namespace hajk
 
                 //All satellite imagery providers deliver JPEG images
                 return await DownloadMapTilesAsync(new TileDownloadTarget(database, satellite.CreateRequest, satellite.Server.MaxZoom,
-                    DownloadStep.Satellite, Resource.String.failed_to_download_satellite_tiles, IsJpeg), TilesToDownload(bounds, route), id, progress);
+                    DownloadStep.Satellite, Resource.String.failed_to_download_satellite_tiles, TileImage.IsJpeg), TilesToDownload(bounds, route), id, progress);
             });
         }
 
@@ -464,12 +464,12 @@ namespace hajk
         /// <returns>The tile, or <c>null</c> if it could not be downloaded or is not a JPEG image.</returns>
         internal static Task<byte[]?> DownloadSatelliteTileAsync(TileRequestFactory createRequest, int zoom, int x, int y, CancellationToken cancellationToken)
         {
-            return DownloadTileAsync(createRequest, zoom, x, y, IsJpeg, cancellationToken);
+            return DownloadTileAsync(createRequest, zoom, x, y, TileImage.IsJpeg, cancellationToken);
         }
 
-        /// <summary>Downloads a tile, and checks it if there is something to check it with.</summary>
+        /// <summary>Downloads a tile, and checks it.</summary>
         /// <returns>The tile, or <c>null</c> if it could not be downloaded or is not the expected type of image.</returns>
-        private static async Task<byte[]?> DownloadTileAsync(TileRequestFactory createRequest, int zoom, int x, int y, Func<byte[], bool>? isValidTile, CancellationToken cancellationToken)
+        private static async Task<byte[]?> DownloadTileAsync(TileRequestFactory createRequest, int zoom, int x, int y, Func<byte[], bool> isValidTile, CancellationToken cancellationToken)
         {
             byte[]? data = await DownloadWithRetryAsync(() => createRequest(zoom, x, y), cancellationToken);
             if (data == null)
@@ -477,7 +477,7 @@ namespace hajk
                 return null;
             }
 
-            if (isValidTile != null && !isValidTile(data))
+            if (!isValidTile(data))
             {
                 //A server under heavy load can answer with a web page instead of the tile
                 Log.Warning("Tile {Zoom}/{X}/{Y} is not the expected type of image, it is not saved", zoom, x, y);
@@ -526,11 +526,6 @@ namespace hajk
         private static TileRequestFactory CreateGetRequestFactory(string urlTemplate)
         {
             return (zoom, x, y) => Task.FromResult(CreateGetRequest(BuildTileUrl(urlTemplate, zoom, x, y)));
-        }
-
-        private static bool IsJpeg(byte[] data)
-        {
-            return data.Length > 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF;
         }
 
         private static HttpClient CreateHttpClient()
