@@ -23,7 +23,7 @@ namespace hajk.Data
                 // Create/upgrade the schema synchronously so no thread has to block on an async call
                 using (var connection = new SQLiteConnection(_databasePath))
                 {
-                    connection.CreateTable<GPXDataPOI>();
+                    CreateSchema(connection);
                 }
 
                 _database = new SQLiteAsyncConnection(_databasePath);
@@ -36,33 +36,20 @@ namespace hajk.Data
         }
 
         /// <summary>
-        /// Replaces the database file with <paramref name="sourcePath"/>, then brings the schema up to date.
+        /// Creates the table, or adds what an older database file lacks.
+        /// </summary>
+        private static void CreateSchema(SQLiteConnection connection)
+        {
+            connection.CreateTable<GPXDataPOI>();
+        }
+
+        /// <summary>
+        /// Replaces the database with <paramref name="sourcePath"/>, see <see cref="DatabaseFile.ReplaceAsync"/>.
         /// </summary>
         /// <returns><c>true</c> if the database was replaced.</returns>
-        public static async Task<bool> ReplaceDBAsync(string sourcePath)
+        public static Task<bool> ReplaceDBAsync(string sourcePath)
         {
-            try
-            {
-                if (!File.Exists(sourcePath))
-                {
-                    Serilog.Log.Error("POIDatabase - Replacement database '{SourcePath}' does not exist", sourcePath);
-                    return false;
-                }
-
-                // The connection is reopened automatically on next use
-                await _database.CloseAsync();
-                File.Copy(sourcePath, _databasePath, overwrite: true);
-
-                // The replacement may come from an older version of the app
-                await _database.CreateTableAsync<GPXDataPOI>();
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "POIDatabase - Failed to replace the POI database file");
-                return false;
-            }
+            return DatabaseFile.ReplaceAsync<GPXDataPOI>(_database, sourcePath, CreateSchema);
         }
 
         /// <summary>
