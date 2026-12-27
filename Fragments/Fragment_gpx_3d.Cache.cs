@@ -44,8 +44,7 @@ namespace hajk.Fragments
                         //Not cached when a tile could not be read, so that it is read again after it has been downloaded again
                         if (diagnostics.CorruptTiles.Count > 0) return false;
 
-                        payload = ToCache(record, parsed, minX, minY, maxX, maxY, xCoordinates, zCoordinates, heights,
-                            Enumerable.Empty<(int X, int Y)>(), diagnostics);
+                        payload = ToCache(parsed, minX, minY, maxX, maxY, xCoordinates, zCoordinates, heights, diagnostics);
                     }
                     report(77);
 
@@ -143,7 +142,7 @@ namespace hajk.Fragments
                         coordinates[i * 3 + 2] = (float)drapedSegment[i].Z;
                     }
 
-                    renderedSegments.Add(new ThreeDPreflightRouteSegment { coordinates = coordinates });
+                    renderedSegments.Add(new ThreeDPreflightRouteSegment { Coordinates = coordinates });
                     renderedPoints += drapedSegment.Count;
                 }
             }
@@ -183,15 +182,28 @@ namespace hajk.Fragments
         private static ThreeDPreflightCachePayload? GetUsableCache(string cacheKey)
         {
             ThreeDPreflightCachePayload? cached = ThreeDPreflightCache.Get<ThreeDPreflightCachePayload>(cacheKey);
-            if (cached != null && cached.MissingElevationTiles.Any(tile =>
-                File.Exists(System.IO.Path.Combine(Fragment_Preferences.LiveData,
-                    Fragment_Preferences.GeoTiffFolder, $"{tile[0]}-{tile[1]}-{tile[2]}.tif"))))
+            if (cached != null && HasNewElevationTiles(cached))
             {
                 Serilog.Log.Information("Fragment_gpx_3d - Cached terrain has missing source tiles that are now available; refreshing terrain samples");
                 return null;
             }
 
             return cached;
+        }
+
+        private static bool HasNewElevationTiles(ThreeDPreflightCachePayload payload) =>
+            payload.MissingElevationTiles.Any(tile =>
+                File.Exists(System.IO.Path.Combine(Fragment_Preferences.LiveData,
+                    Fragment_Preferences.GeoTiffFolder, $"{tile[0]}-{tile[1]}-{tile[2]}.tif")));
+
+        /// <summary>Adds the tiles of the corridor to the cached entry, if there is one.</summary>
+        private static void AddCachedSelection(string cacheKey, int zoom, IEnumerable<(int X, int Y)> selection)
+        {
+            ThreeDPreflightCache.Update<ThreeDPreflightCachePayload>(cacheKey, current =>
+            {
+                if (current != null) SetCachedSelection(current, zoom, selection);
+                return current;
+            });
         }
 
         private static (double MinX, double MinY, double MaxX, double MaxY, double[] XCoordinates, double[] ZCoordinates) BuildTerrainGrid(ParsedGpxData parsed)

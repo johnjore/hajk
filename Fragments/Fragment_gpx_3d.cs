@@ -239,20 +239,23 @@ namespace hajk.Fragments
                 //Not cached when a tile could not be read, so that it is read again after it has been downloaded again
                 if (cached == null && elevationDiagnostics.CorruptTiles.Count == 0)
                 {
-                    var payload = ToCache(record, parsed, minX, minY, maxX, maxY,
-                        xCoordinates, zCoordinates, heights,
-                        Enumerable.Empty<(int X, int Y)>(), elevationDiagnostics);
-                    if (selectedMapTiles != null) SetCachedSelection(payload, zoom, selectedMapTiles);
+                    var payload = ToCache(parsed, minX, minY, maxX, maxY,
+                        xCoordinates, zCoordinates, heights, elevationDiagnostics);
                     await Task.Run(() =>
                     {
-                        ThreeDPreflightCache.Put(cacheKey, payload);
+                        //An entry made while this was running has more in it, and is kept
+                        ThreeDPreflightCache.Update<ThreeDPreflightCachePayload>(cacheKey, current =>
+                        {
+                            var entry = current != null && !HasNewElevationTiles(current) ? current : payload;
+                            if (selectedMapTiles != null) SetCachedSelection(entry, zoom, selectedMapTiles);
+                            return entry;
+                        });
                         ThreeDPreflightCache.RemoveOtherEntries(routeId, cacheKey);
                     });
                 }
                 else if (cached != null && cachedSelection == null && selectedMapTiles != null)
                 {
-                    SetCachedSelection(cached, zoom, selectedMapTiles);
-                    await Task.Run(() => ThreeDPreflightCache.Put(cacheKey, cached));
+                    await Task.Run(() => AddCachedSelection(cacheKey, zoom, selectedMapTiles));
                 }
 
                 int missingMapTiles = mapTiles?.MissingTileCount ?? -1;
@@ -371,16 +374,13 @@ namespace hajk.Fragments
         }
 
         private static ThreeDPreflightCachePayload ToCache(
-            GPXDataRouteTrack record, ParsedGpxData parsed,
+            ParsedGpxData parsed,
             double minX, double minY, double maxX, double maxY,
             double[] xCoordinates, double[] zCoordinates, float[] heights,
-            IEnumerable<(int X, int Y)> mapTiles, ElevationDiagnostics diagnostics)
+            ElevationDiagnostics diagnostics)
         {
             return new ThreeDPreflightCachePayload
             {
-                RouteId = record.Id,
-                Name = record.Name ?? string.Empty,
-                GpxType = (int)record.GPXType,
                 Segments = parsed.Segments.Select(segment => segment.Select(point =>
                     new ThreeDPreflightPoint { Latitude = point.Latitude, Longitude = point.Longitude, Elevation = point.Elevation }).ToList()).ToList(),
                 Bounds = new[] { parsed.Bounds.MinX, parsed.Bounds.MinY, parsed.Bounds.MaxX, parsed.Bounds.MaxY },
@@ -391,7 +391,6 @@ namespace hajk.Fragments
                 XCoordinates = xCoordinates,
                 ZCoordinates = zCoordinates,
                 Heights = heights,
-                MapTilesZoom15 = mapTiles.Select(tile => new[] { tile.X, tile.Y }).ToList(),
                 MissingElevationTiles = diagnostics.MissingTiles.Select(tile => new[] { tile.Zoom, tile.X, tile.Y }).ToList(),
                 CorruptElevationTiles = diagnostics.CorruptTiles.Select(tile => new[] { tile.Zoom, tile.X, tile.Y }).ToList(),
                 OpenedElevationTiles = diagnostics.OpenedTiles.Select(tile => new[] { tile.Zoom, tile.X, tile.Y }).ToList(),
@@ -525,8 +524,11 @@ namespace hajk.Fragments
 
                         if (geometryCache != null)
                         {
-                            SetCachedGeometry(geometryCache, routeGeometry);
-                            await Task.Run(() => ThreeDPreflightCache.Put(prepared.CacheKey, geometryCache));
+                            await Task.Run(() => ThreeDPreflightCache.Update<ThreeDPreflightCachePayload>(prepared.CacheKey, current =>
+                            {
+                                if (current != null) SetCachedGeometry(current, routeGeometry);
+                                return current;
+                            }));
                         }
                     }
                     Serilog.Log.Information("Fragment_gpx_3d PERF - GPX elevation/conformance/geometry: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
@@ -1734,8 +1736,7 @@ namespace hajk.Fragments
                         selection => selectedTiles = selection));
                 if (cachedPayload != null && cachedSelection == null && selectedTiles != null)
                 {
-                    SetCachedSelection(cachedPayload, DetailMapHighZoom, selectedTiles);
-                    await Task.Run(() => ThreeDPreflightCache.Put(cacheKey, cachedPayload));
+                    await Task.Run(() => AddCachedSelection(cacheKey, DetailMapHighZoom, selectedTiles));
                 }
                 if (highZoomTiles == null)
                 {
