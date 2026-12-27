@@ -2,6 +2,7 @@
 using Serilog;
 using System.Globalization;
 using System.Net.Http.Headers;
+using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
 
@@ -37,11 +38,11 @@ namespace hajk
         //A token that is about to expire is replaced, so it does not expire while a request is on its way
         private static readonly TimeSpan TokenExpiryMargin = TimeSpan.FromSeconds(60);
 
-        private sealed record AccessToken(string ClientId, string ClientSecret, string Value, DateTime ExpiresUtc);
+        private sealed record AccessToken(string Value, DateTime ExpiresUtc);
 
-        //Tiles are downloaded in parallel, but the token is requested once. Token requests are rate limited
-        private static readonly SemaphoreSlim TokenLock = new(1, 1);
-        private static AccessToken? _token;
+        //Tiles are downloaded in parallel. They share one token request, and its outcome, as token requests are rate limited
+        private static readonly Lock TokenLock = new();
+        private static (string ClientId, string ClientSecret, Task<AccessToken?> Request)? _signIn;
 
         private static string ClientId => Preferences.Get(TileCache.GetString(Resource.String.CopernicusClientId), string.Empty).Trim();
 
@@ -66,10 +67,11 @@ namespace hajk
 
         /// <summary>Creates the request for a tile. <paramref name="y"/> must be the OSM (XYZ) row, not the TMS row.</summary>
         /// <param name="processUrl">The URL of the Process API.</param>
+        /// <exception cref="AuthenticationException">Signing in failed. It has been retried already, where that could help.</exception>
         internal static async Task<HttpRequestMessage> CreateRequestAsync(string processUrl, int zoom, int x, int y)
         {
             string accessToken = await GetAccessTokenAsync().ConfigureAwait(false)
-                ?? throw new HttpRequestException("There is no access token for Copernicus Data Space");
+                ?? throw new AuthenticationException("There is no access token for Copernicus Data Space");
 
             var request = new HttpRequestMessage(HttpMethod.Post, processUrl)
             {
@@ -82,6 +84,7 @@ namespace hajk
 
         /// <summary>
         /// Gets the access token. A token that is still valid is reused, as long as the client ID and the client secret are the same.
+        /// Callers that ask while signing in is under way get the outcome of that sign in, also if it fails.
         /// </summary>
         /// <returns>The token, or <c>null</c> if signing in failed (it is logged).</returns>
         internal static async Task<string?> GetAccessTokenAsync()
@@ -89,25 +92,29 @@ namespace hajk
             string clientId = ClientId;
             string clientSecret = ClientSecret;
 
-            await TokenLock.WaitAsync().ConfigureAwait(false);
-            try
+            Task<AccessToken?> request;
+            lock (TokenLock)
             {
-                AccessToken? current = _token;
-                if (current != null
-                    && current.ClientId == clientId
-                    && current.ClientSecret == clientSecret
-                    && current.ExpiresUtc - TokenExpiryMargin > DateTime.UtcNow)
+                if (_signIn is not { } current
+                    || current.ClientId != clientId
+                    || current.ClientSecret != clientSecret
+                    || (current.Request.IsCompleted && !IsUsable(current.Request)))
                 {
-                    return current.Value;
+                    current = (clientId, clientSecret, RequestAccessTokenAsync(clientId, clientSecret));
+                    _signIn = current;
                 }
 
-                _token = await RequestAccessTokenAsync(clientId, clientSecret).ConfigureAwait(false);
-                return _token?.Value;
+                request = current.Request;
             }
-            finally
-            {
-                TokenLock.Release();
-            }
+
+            return (await request.ConfigureAwait(false))?.Value;
+        }
+
+        private static bool IsUsable(Task<AccessToken?> request)
+        {
+            return request.IsCompletedSuccessfully
+                && request.Result is { } token
+                && token.ExpiresUtc - TokenExpiryMargin > DateTime.UtcNow;
         }
 
         private static async Task<AccessToken?> RequestAccessTokenAsync(string clientId, string clientSecret)
@@ -138,7 +145,7 @@ namespace hajk
                     && root.TryGetProperty("expires_in", out JsonElement expiresIn)
                     && expiresIn.TryGetInt32(out int seconds))
                 {
-                    return new AccessToken(clientId, clientSecret, value, DateTime.UtcNow.AddSeconds(seconds));
+                    return new AccessToken(value, DateTime.UtcNow.AddSeconds(seconds));
                 }
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException)
