@@ -987,8 +987,8 @@ namespace hajk
 
                     for (int j = 1; j < chunks; j++)
                     {
-                        var p3 = Utils.Misc.CalculateNofM(p1, p2, legMeters, (double)legMeters / chunks * j);
-                        result.Add(new Position(p3.X, p3.Y, MissingElevation, false, null));
+                        var (latitude, longitude) = Utils.Misc.Interpolate(p1, p2, legMeters, (double)legMeters / chunks * j);
+                        result.Add(new Position(latitude, longitude, MissingElevation, false, null));
                     }
                 }
             }

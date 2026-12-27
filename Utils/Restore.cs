@@ -73,14 +73,14 @@ namespace hajk
 
                 if (!unpacked)
                 {
-                    Utils.Misc.EmptyFolder(TempFolder);
+                    Utils.Misc.DeleteFolder(TempFolder);
                     ShowMessage(Platform.AppContext.GetString(Resource.String.restore_failed), Platform.AppContext.GetString(Resource.String.backup_file_unpack_failed), Android.Resource.Attribute.AlertDialogIcon);
                     return;
                 }
 
                 if (!Fragment_restore.HasRestorableData())
                 {
-                    Utils.Misc.EmptyFolder(TempFolder);
+                    Utils.Misc.DeleteFolder(TempFolder);
                     ShowMessage(Platform.AppContext.GetString(Resource.String.nothing_to_restore), Platform.AppContext.GetString(Resource.String.backup_file_no_data), Android.Resource.Attribute.AlertDialogIcon);
                     return;
                 }
@@ -90,7 +90,7 @@ namespace hajk
             catch (Exception ex)
             {
                 Serilog.Log.Write(ex.LogLevel(), ex, "Restore - Failed to show the restore options");
-                Utils.Misc.EmptyFolder(TempFolder);
+                Utils.Misc.DeleteFolder(TempFolder);
             }
         }
 
@@ -99,7 +99,7 @@ namespace hajk
             if (Platform.CurrentActivity is not FragmentActivity activity || activity.IsFinishing)
             {
                 Serilog.Log.Information("Restore - There is no activity to show the restore options on");
-                Utils.Misc.EmptyFolder(TempFolder);
+                Utils.Misc.DeleteFolder(TempFolder);
                 return;
             }
 
@@ -108,7 +108,7 @@ namespace hajk
             if (fragmentManager == null || transaction == null)
             {
                 Serilog.Log.Error("Restore - There is no fragment manager to show the restore options with");
-                Utils.Misc.EmptyFolder(TempFolder);
+                Utils.Misc.DeleteFolder(TempFolder);
                 return;
             }
 
@@ -133,7 +133,7 @@ namespace hajk
                 Serilog.Log.Information("Restore - Unpacking '{FileName}', the provider says {Size} bytes", name, size);
 
                 //Files of an earlier restore must not end up in this one
-                Utils.Misc.EmptyFolder(TempFolder);
+                Utils.Misc.DeleteFolder(TempFolder);
                 Directory.CreateDirectory(TempFolder);
 
                 //The entries are stored, with their size after the data, as the backup is written to a stream that can't seek. Such an archive

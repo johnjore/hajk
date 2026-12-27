@@ -83,7 +83,7 @@ namespace hajk.Fragments
                 btnCancel.Click += (_, _) =>
                 {
                     //Remove the unpacked files
-                    Utils.Misc.EmptyFolder(Restore.TempFolder);
+                    Utils.Misc.DeleteFolder(Restore.TempFolder);
                     Dismiss();
                 };
             }
@@ -117,7 +117,7 @@ namespace hajk.Fragments
             base.OnCancel(dialog);
 
             //Back was pressed: nothing is restored, so remove the unpacked files
-            Utils.Misc.EmptyFolder(Restore.TempFolder);
+            Utils.Misc.DeleteFolder(Restore.TempFolder);
         }
 
         private static void SetOptionVisible(Android.Views.View view, int labelId, int groupId, bool available)
@@ -227,7 +227,7 @@ namespace hajk.Fragments
             }
             finally
             {
-                Utils.Misc.EmptyFolder(Restore.TempFolder);
+                Utils.Misc.DeleteFolder(Restore.TempFolder);
             }
 
             if (failed.Count == 0)

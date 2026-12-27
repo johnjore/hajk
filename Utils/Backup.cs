@@ -214,7 +214,7 @@ namespace hajk
                 //The files are in the archive, or the backup failed: they are not needed any more
                 if (backupFolder != null)
                 {
-                    Utils.Misc.EmptyFolder(backupFolder);
+                    Utils.Misc.DeleteFolder(backupFolder);
                 }
 
                 Progressbar.UpdateProgressBar.Dismiss();
@@ -502,7 +502,7 @@ namespace hajk
             foreach (string folder in Directory.GetDirectories(Fragment_Preferences.Backups))
             {
                 Serilog.Log.Information("Backup - Removing the leftover working folder '{Folder}'", folder);
-                Utils.Misc.EmptyFolder(folder);
+                Utils.Misc.DeleteFolder(folder);
             }
         }
 
