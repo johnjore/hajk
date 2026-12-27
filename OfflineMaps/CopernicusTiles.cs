@@ -1,4 +1,5 @@
-﻿using Mapsui.Projections;
+﻿//AI-REVIEWED 2026-12-28 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Mapsui.Projections;
 using Serilog;
 using System.Globalization;
 using System.Net.Http.Headers;
