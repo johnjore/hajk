@@ -14,23 +14,37 @@ namespace hajk.Data
             public string Payload { get; set; } = string.Empty;
         }
 
+        /// <summary>The start of every key. Change it when what is cached changes.</summary>
+        public const string KeyVersion = "3d-preflight-v3";
+
         private static readonly object Sync = new();
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
         };
         private static SQLiteConnection? _database;
-        private static string DatabasePath => Path.Combine(Fragment_Preferences.LiveData, "3d_preflight_cache.sqlite");
 
         private static SQLiteConnection Open()
         {
-            Directory.CreateDirectory(Fragment_Preferences.LiveData);
-            if (_database == null)
+            if (_database != null)
             {
-                _database = new SQLiteConnection(DatabasePath);
-                _database.CreateTable<CacheRow>();
+                return _database;
             }
-            return _database;
+
+            Directory.CreateDirectory(Fragment_Preferences.LiveData);
+            SQLiteConnection database = new(Path.Combine(Fragment_Preferences.LiveData, "3d_preflight_cache.sqlite"));
+            try
+            {
+                database.CreateTable<CacheRow>();
+            }
+            catch
+            {
+                //Not kept without its table, so that the next call tries again
+                database.Dispose();
+                throw;
+            }
+
+            return _database = database;
         }
 
         public static T? Get<T>(string key) where T : class
@@ -69,9 +83,6 @@ namespace hajk.Data
             }
         }
 
-        /// <summary>The start of every key. Change it when what is cached changes.</summary>
-        public const string KeyVersion = "3d-preflight-v3";
-
         /// <summary>
         /// Removes what can't be used any more: the other entries of the route or track, and the entries with the previous kind of key.
         /// </summary>
@@ -95,9 +106,6 @@ namespace hajk.Data
 
     public sealed class ThreeDPreflightCachePayload
     {
-        public string Name { get; set; } = string.Empty;
-        public int RouteId { get; set; }
-        public int GpxType { get; set; }
         public List<List<ThreeDPreflightPoint>> Segments { get; set; } = new();
         public double[] Bounds { get; set; } = Array.Empty<double>();
         public int PointCount { get; set; }
@@ -131,10 +139,7 @@ namespace hajk.Data
         public double Longitude { get; set; }
         public double? Elevation { get; set; }
     }
-}
 
-namespace hajk.Data
-{
     public sealed class ThreeDPreflightRouteSegment
     {
         public float[] coordinates { get; set; } = Array.Empty<float>();

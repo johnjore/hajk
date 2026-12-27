@@ -239,9 +239,8 @@ namespace hajk.Fragments
                 //Not cached when a tile could not be read, so that it is read again after it has been downloaded again
                 if (cached == null && elevationDiagnostics.CorruptTiles.Count == 0)
                 {
-                    var payload = ToCache(record, parsed, minX, minY, maxX, maxY,
-                        xCoordinates, zCoordinates, heights,
-                        Enumerable.Empty<(int X, int Y)>(), elevationDiagnostics);
+                    var payload = ToCache(parsed, minX, minY, maxX, maxY,
+                        xCoordinates, zCoordinates, heights, elevationDiagnostics);
                     if (selectedMapTiles != null) SetCachedSelection(payload, zoom, selectedMapTiles);
                     await Task.Run(() =>
                     {
@@ -371,16 +370,13 @@ namespace hajk.Fragments
         }
 
         private static ThreeDPreflightCachePayload ToCache(
-            GPXDataRouteTrack record, ParsedGpxData parsed,
+            ParsedGpxData parsed,
             double minX, double minY, double maxX, double maxY,
             double[] xCoordinates, double[] zCoordinates, float[] heights,
-            IEnumerable<(int X, int Y)> mapTiles, ElevationDiagnostics diagnostics)
+            ElevationDiagnostics diagnostics)
         {
             return new ThreeDPreflightCachePayload
             {
-                RouteId = record.Id,
-                Name = record.Name ?? string.Empty,
-                GpxType = (int)record.GPXType,
                 Segments = parsed.Segments.Select(segment => segment.Select(point =>
                     new ThreeDPreflightPoint { Latitude = point.Latitude, Longitude = point.Longitude, Elevation = point.Elevation }).ToList()).ToList(),
                 Bounds = new[] { parsed.Bounds.MinX, parsed.Bounds.MinY, parsed.Bounds.MaxX, parsed.Bounds.MaxY },
@@ -391,7 +387,6 @@ namespace hajk.Fragments
                 XCoordinates = xCoordinates,
                 ZCoordinates = zCoordinates,
                 Heights = heights,
-                MapTilesZoom15 = mapTiles.Select(tile => new[] { tile.X, tile.Y }).ToList(),
                 MissingElevationTiles = diagnostics.MissingTiles.Select(tile => new[] { tile.Zoom, tile.X, tile.Y }).ToList(),
                 CorruptElevationTiles = diagnostics.CorruptTiles.Select(tile => new[] { tile.Zoom, tile.X, tile.Y }).ToList(),
                 OpenedElevationTiles = diagnostics.OpenedTiles.Select(tile => new[] { tile.Zoom, tile.X, tile.Y }).ToList(),

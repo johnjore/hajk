@@ -44,8 +44,7 @@ namespace hajk.Fragments
                         //Not cached when a tile could not be read, so that it is read again after it has been downloaded again
                         if (diagnostics.CorruptTiles.Count > 0) return false;
 
-                        payload = ToCache(record, parsed, minX, minY, maxX, maxY, xCoordinates, zCoordinates, heights,
-                            Enumerable.Empty<(int X, int Y)>(), diagnostics);
+                        payload = ToCache(parsed, minX, minY, maxX, maxY, xCoordinates, zCoordinates, heights, diagnostics);
                     }
                     report(77);
 
