@@ -66,7 +66,7 @@ namespace Utils
         {
             try
             {
-                string dbFile = Path.Combine(mapFolder, InitialMapFile);
+                string dbFile = System.IO.Path.Combine(mapFolder, InitialMapFile);
                 Serilog.Log.Debug("Checking if '{DbFile}' exists", dbFile);
 
                 if (File.Exists(dbFile))
