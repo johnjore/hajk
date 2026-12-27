@@ -227,7 +227,8 @@ namespace Utils
         /// <param name="value">The distance in meters</param>
         public static string KMvsM(double value)
         {
-            if (value >= 1000)
+            //999.5 m and up is rounded to 1,000 m, so it is shown in kilometers
+            if (value >= 999.5)
             {
                 value /= 1000;
                 return value.ToString("N2") + "km";
