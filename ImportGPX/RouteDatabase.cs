@@ -31,7 +31,10 @@ namespace hajk.Data
                 _databasePath = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.RouteDB);
 
                 // Create/upgrade the schema synchronously so no thread has to block on an async call
-                CreateSchema();
+                using (var connection = new SQLiteConnection(_databasePath))
+                {
+                    CreateSchema(connection);
+                }
 
                 _database = new SQLiteAsyncConnection(_databasePath);
             }
@@ -45,41 +48,19 @@ namespace hajk.Data
         /// <summary>
         /// Creates the table and index, or adds what an older database file lacks.
         /// </summary>
-        private static void CreateSchema()
+        private static void CreateSchema(SQLiteConnection connection)
         {
-            using var connection = new SQLiteConnection(_databasePath);
             connection.CreateTable<GPXDataRouteTrack>();
             connection.CreateIndex(GpxTypeIndexName, nameof(GPXDataRouteTrack), nameof(GPXDataRouteTrack.GPXType));
         }
 
         /// <summary>
-        /// Replaces the database file with <paramref name="sourcePath"/>, then brings the schema up to date.
+        /// Replaces the database with <paramref name="sourcePath"/>, see <see cref="DatabaseFile.ReplaceAsync"/>.
         /// </summary>
         /// <returns><c>true</c> if the database was replaced.</returns>
-        public static async Task<bool> ReplaceDBAsync(string sourcePath)
+        public static Task<bool> ReplaceDBAsync(string sourcePath)
         {
-            try
-            {
-                if (!File.Exists(sourcePath))
-                {
-                    Serilog.Log.Error("RouteDatabase - Replacement database '{SourcePath}' does not exist", sourcePath);
-                    return false;
-                }
-
-                // The connection is reopened automatically on next use
-                await _database.CloseAsync();
-                File.Copy(sourcePath, _databasePath, overwrite: true);
-
-                // The replacement may come from an older version of the app
-                await Task.Run(CreateSchema);
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "RouteDatabase - Failed to replace the route and track database file");
-                return false;
-            }
+            return DatabaseFile.ReplaceAsync<GPXDataRouteTrack>(_database, sourcePath, CreateSchema);
         }
 
         /// <summary>
