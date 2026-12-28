@@ -592,6 +592,19 @@ namespace hajk
             }
         }
 
+        protected override void OnNewIntent(Intent? intent)
+        {
+            base.OnNewIntent(intent);
+
+            if (intent == null)
+            {
+                return;
+            }
+
+            _launchIntentHandled = true;
+            _ = GpxImporter.ImportFromIntentAsync(intent);
+        }
+
         protected override void OnStop()
         {
             Log.Information("OnStop()");
