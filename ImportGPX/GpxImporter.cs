@@ -60,22 +60,26 @@ namespace hajk
         }
 
         /// <summary>
-        /// Imports the GPX file another app has asked us to open (a VIEW intent with a content:// address).
+        /// Imports a GPX file another app has asked us to open through a content:// or file:// URI.
         /// </summary>
         public static async Task ImportFromIntentAsync(Intent? intent)
         {
             try
             {
-                if (intent == null || intent.Action != Intent.ActionView || intent.Scheme != ContentResolver.SchemeContent ||
-                    intent.Type == null || intent.Data?.Path == null || string.IsNullOrEmpty(intent.DataString))
+                if (intent == null || intent.Action != Intent.ActionView || intent.Data is not Android.Net.Uri uri)
                 {
                     return;
                 }
 
-                Android.Net.Uri uri = intent.Data;
-                Log.Debug("GpxImporter - Content intent detected: {Action} : {Data} : {Type} : {Path}", intent.Action, intent.DataString, intent.Type, uri.Path);
+                if (uri.Scheme != ContentResolver.SchemeContent && uri.Scheme != "file")
+                {
+                    return;
+                }
 
-                string? contents = await ReadContentAsync(uri);
+                Log.Debug("GpxImporter - External file intent detected: {Action} : {Data} : {Type} : {Path}",
+                    intent.Action, intent.DataString, intent.Type ?? "(none)", uri.Path);
+
+                string? contents = await ReadUriAsync(uri);
                 if (string.IsNullOrEmpty(contents))
                 {
                     Log.Information("GpxImporter - The content of '{Uri}' is empty or could not be read", uri);
@@ -122,7 +126,7 @@ namespace hajk
                 PickerTitle = Platform.AppContext.GetString(Resource.String.select_gpx_file_to_import),
                 FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>
                 {
-                    { DevicePlatform.Android, new[] { "application/gpx", "application/gpx+xml", "application/octet-stream" } }
+                    { DevicePlatform.Android, new[] { "application/gpx", "application/gpx+xml", "application/octet-stream", "application/xml", "text/xml" } }
                 })
             };
 
@@ -173,10 +177,11 @@ namespace hajk
             }
         }
 
-        private static async Task<string?> ReadContentAsync(Android.Net.Uri uri)
+        private static async Task<string?> ReadUriAsync(Android.Net.Uri uri)
         {
             Context context = Platform.CurrentActivity ?? Platform.AppContext;
 
+            // ContentResolver supports both content:// and file:// URIs.
             using Stream? stream = context.ContentResolver?.OpenInputStream(uri);
             if (stream == null)
             {
