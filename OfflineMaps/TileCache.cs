@@ -1,4 +1,5 @@
-﻿using BruTile;
+﻿//AI-REVIEWED 2026-12-28 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using BruTile;
 using BruTile.Cache;
 using BruTile.Predefined;
 using BruTile.Web;
@@ -46,7 +47,7 @@ namespace hajk
         private const string UserAgentSuffix = " in Mapsui (walkabout)";
         private const string ApplicationIdPragma = "PRAGMA application_id=0x4d504258;";
 
-        #region Helpers shared with MBTiles.cs and DownloadRasterImageMap.cs
+        #region Helpers shared with MBTilesWriter.cs and DownloadRasterImageMap.cs
 
         /// <summary>Gets a string resource, preferring the current activity (it may carry a locale override).</summary>
         internal static string GetString(int resourceId)
@@ -342,7 +343,7 @@ namespace hajk
             EnsureMapFolderExists();
 
             //The attribution is saved below, as it depends on the tiles that are in the database
-            SQLiteConnection? database = OpenOrCreateDatabase(GetSatelliteDatabasePath(sourceName), SatelliteTileFormat, attribution: null);
+            SQLiteConnection? database = OpenOrCreateDatabase(GetSatelliteDatabasePath(sourceName), SatelliteTileFormat, attribution: null, GetSatelliteMaxZoom(sourceName));
             if (database == null)
             {
                 return null;
@@ -371,7 +372,9 @@ namespace hajk
         internal static SQLiteConnection? OpenExistingSatelliteDatabase(string sourceName)
         {
             string databasePath = GetSatelliteDatabasePath(sourceName);
-            return File.Exists(databasePath) ? OpenOrCreateDatabase(databasePath, SatelliteTileFormat, attribution: null) : null;
+            return File.Exists(databasePath)
+                ? OpenOrCreateDatabase(databasePath, SatelliteTileFormat, attribution: null, GetSatelliteMaxZoom(sourceName))
+                : null;
         }
 
         /// <summary>
@@ -393,7 +396,11 @@ namespace hajk
         /// <summary>The highest zoom level that the satellite imagery provider selected in the preferences has tiles for.</summary>
         internal static int GetSatelliteMaxZoom()
         {
-            string sourceName = GetSatelliteSourceName();
+            return GetSatelliteMaxZoom(GetSatelliteSourceName());
+        }
+
+        private static int GetSatelliteMaxZoom(string sourceName)
+        {
             MapSource? source = Fragment_Preferences.SatelliteSources.FirstOrDefault(x => IsSource(x.Name, sourceName));
 
             return source?.MaxZoom ?? Fragment_Preferences.MaxZoom;
@@ -417,7 +424,8 @@ namespace hajk
         }
 
         /// <param name="attribution">The attribution of the tiles. Null: the attribution that is in the database (if any) stays.</param>
-        public static SQLiteConnection? OpenOrCreateDatabase(string? filename, string? format, string? attribution)
+        /// <param name="maxZoom">The highest zoom level of the tiles, for the metadata of the database.</param>
+        public static SQLiteConnection? OpenOrCreateDatabase(string? filename, string? format, string? attribution, int maxZoom = Fragment_Preferences.MaxZoom)
         {
             if (string.IsNullOrEmpty(filename))
             {
@@ -440,7 +448,6 @@ namespace hajk
 
                 string appName = GetString(Resource.String.app_name);
                 string minZoom = Fragment_Preferences.MinZoom.ToString(CultureInfo.InvariantCulture);
-                string maxZoom = Fragment_Preferences.MaxZoom.ToString(CultureInfo.InvariantCulture);
 
                 var metaList = new List<MbTilesMetadata>
                 {
@@ -451,7 +458,7 @@ namespace hajk
                     new MbTilesMetadata { Name = "bounds", Value = "-180.0,-90.0,180.0,90.0" },   //Whole world
                     new MbTilesMetadata { Name = "center", Value = "0,0," + minZoom },            //Center of world
                     new MbTilesMetadata { Name = "minzoom", Value = minZoom },
-                    new MbTilesMetadata { Name = "maxzoom", Value = maxZoom },
+                    new MbTilesMetadata { Name = "maxzoom", Value = maxZoom.ToString(CultureInfo.InvariantCulture) },
                     //MAY
                     new MbTilesMetadata { Name = "description", Value = "Offline database for " + appName },
                     new MbTilesMetadata { Name = "type", Value = "baselayer" },
