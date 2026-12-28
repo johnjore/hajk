@@ -20,6 +20,28 @@ namespace hajk
         private static HeadingListener? _listener;
         private static Android.Hardware.SensorManager? _sensorManager;
 
+        /// <summary>
+        /// Whether the device has the magnetic-field sensor needed for a reliable compass heading,
+        /// as well as the rotation-vector sensor used to determine the phone's orientation.
+        /// </summary>
+        public static bool IsAvailable
+        {
+            get
+            {
+                try
+                {
+                    var sensorManager = Android.App.Application.Context.GetSystemService(Android.Content.Context.SensorService) as Android.Hardware.SensorManager;
+                    return sensorManager?.GetDefaultSensor(Android.Hardware.SensorType.MagneticField) != null
+                        && sensorManager.GetDefaultSensor(Android.Hardware.SensorType.RotationVector) != null;
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Error(ex, "Compass - Failed to check sensor availability");
+                    return false;
+                }
+            }
+        }
+
         // How far magnetic north is to the east of true north, in degrees. Zero until the first location, which makes the arrow point to magnetic north
         private static float _declination;
         private static bool _hasDeclination;
@@ -43,10 +65,12 @@ namespace hajk
 
                 Android.Hardware.SensorManager? sensorManager = Android.App.Application.Context.GetSystemService(Android.Content.Context.SensorService) as Android.Hardware.SensorManager;
 
-                //The rotation vector is the phone's orientation from all its motion sensors together, so it holds up when the phone is tilted
+                //A rotation vector alone is not proof of a compass: require a magnetic-field sensor for north
+                Android.Hardware.Sensor? magneticFieldSensor = sensorManager?.GetDefaultSensor(Android.Hardware.SensorType.MagneticField);
                 Android.Hardware.Sensor? sensor = sensorManager?.GetDefaultSensor(Android.Hardware.SensorType.RotationVector);
-                if (sensorManager == null || sensor == null)
+                if (sensorManager == null || magneticFieldSensor == null || sensor == null)
                 {
+                    compassButton.Visibility = Android.Views.ViewStates.Gone;
                     Serilog.Log.Information("Compass - The device has no compass");
                     return;
                 }
