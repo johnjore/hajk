@@ -1,6 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0-android37.1</TargetFramework>
+    <!-- Build native Android packages for both 32-bit ARM and 64-bit ARM devices. -->
+    <RuntimeIdentifiers>android-arm;android-arm64</RuntimeIdentifiers>
     <UseMauiEssentials>true</UseMauiEssentials>
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
