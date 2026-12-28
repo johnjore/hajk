@@ -25,7 +25,7 @@ stages:
                   throw "The pipeline variable 'sentry.dsn' is not set"
               }
 
-              $secretsFile = Join-Path '$(Build.SourcesDirectory)' 'Resources\values\secrets.xml'
+              $secretsFile = Join-Path '$(Build.SourcesDirectory)' 'Resources\\values\\secrets.xml'
               $secrets = New-Object System.Xml.XmlDocument
               $secrets.Load($secretsFile)
 
@@ -50,12 +50,14 @@ stages:
               "$(Agent.ToolsDirectory)/dotnet/dotnet" workload restore "$(projectPath)"
             displayName: 'Restore .NET workload dependencies'
 
+          # Keep Android builds deterministic and avoid AAPT2 resource-crunching hangs.
           - script: |
-              "$(Agent.ToolsDirectory)/dotnet/dotnet" build "$(projectPath)" -c Release -p:ApplicationDisplayVersion=$(versionName)
+              "$(Agent.ToolsDirectory)/dotnet/dotnet" build "$(projectPath)" -c Release -m:1 -p:AndroidAapt2CompileExtraArgs=--no-crunch -p:ApplicationDisplayVersion=$(versionName)
             displayName: 'Build Android project'
 
+          # Publish performs a build as well, so apply the same MSBuild/AAPT2 settings.
           - script: |
-              "$(Agent.ToolsDirectory)/dotnet/dotnet" publish "$(projectPath)" -c Release -p:ApplicationDisplayVersion=$(versionName) -o "$(Build.ArtifactStagingDirectory)/android"
+              "$(Agent.ToolsDirectory)/dotnet/dotnet" publish "$(projectPath)" -c Release -m:1 -p:AndroidAapt2CompileExtraArgs=--no-crunch -p:ApplicationDisplayVersion=$(versionName) -o "$(Build.ArtifactStagingDirectory)/android"
             displayName: 'Publish Android APK/AAB'
 
           - task: AndroidSigning@3
