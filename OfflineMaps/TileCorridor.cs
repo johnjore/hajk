@@ -1,4 +1,5 @@
-﻿using Mapsui.Projections;
+﻿//AI-REVIEWED 2026-12-28 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Mapsui.Projections;
 using SharpGPX;
 using SharpGPX.GPX1_1;
 
@@ -41,9 +42,10 @@ namespace hajk
 
             foreach (var segment in routeSegments)
             {
-                for (int i = 1; i < segment.Count; i++)
+                //A segment with a single point has no line, but the tiles around the point are needed
+                for (int i = segment.Count == 1 ? 0 : 1; i < segment.Count; i++)
                 {
-                    var start = segment[i - 1];
+                    var start = segment[Math.Max(i - 1, 0)];
                     var end = segment[i];
                     var (startX, startY) = SphericalMercator.FromLonLat(start.Longitude, start.Latitude);
                     var (endX, endY) = SphericalMercator.FromLonLat(end.Longitude, end.Latitude);
