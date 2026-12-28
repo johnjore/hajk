@@ -1822,7 +1822,9 @@ namespace hajk.Fragments
                 {
                     tiles?.Images.Release();
                     Serilog.Log.Information("Fragment_gpx_3d - There are no {Imagery} tiles for this route at zoom {Zoom}", imagery, zoom);
-                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.gpx3d_no_satellite_tiles));
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(imagery == MapImagery.Map
+                        ? Resource.String.gpx3d_no_map_tiles
+                        : Resource.String.gpx3d_no_satellite_tiles));
                     CancelImageryChange(webView);
                     return;
                 }
