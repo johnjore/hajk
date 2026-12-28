@@ -45,9 +45,7 @@ namespace hajk.Fragments
             public required string CacheKey { get; init; }
             public required List<List<(double Latitude, double Longitude, double? Elevation)>> Segments { get; init; }
             public required (double MinX, double MinY, double MaxX, double MaxY) Bounds { get; init; }
-            public required int PointCount { get; init; }
             public required int GpxElevationCount { get; init; }
-            public required double MaximumAbsoluteLatitude { get; init; }
             public required double MinX { get; init; }
             public required double MinY { get; init; }
             public required double MaxX { get; init; }
@@ -58,7 +56,6 @@ namespace hajk.Fragments
             public required Dictionary<(int Zoom, int X, int Y), GeoTiff?> ElevationFiles { get; init; }
             public required ElevationDiagnostics ElevationDiagnostics { get; init; }
             public CorridorMapTileSet? CorridorMapTiles { get; init; }
-            public int MissingMapTiles { get; init; }
         }
 
         private sealed class RenderedRouteGeometry
@@ -264,9 +261,7 @@ namespace hajk.Fragments
                     CacheKey = cacheKey,
                     Segments = parsed.Segments,
                     Bounds = parsed.Bounds,
-                    PointCount = parsed.PointCount,
                     GpxElevationCount = parsed.GpxElevationCount,
-                    MaximumAbsoluteLatitude = parsed.MaximumAbsoluteLatitude,
                     MinX = minX,
                     MinY = minY,
                     MaxX = maxX,
@@ -276,8 +271,7 @@ namespace hajk.Fragments
                     Heights = heights,
                     ElevationFiles = elevationFiles,
                     ElevationDiagnostics = elevationDiagnostics,
-                    CorridorMapTiles = mapTiles,
-                    MissingMapTiles = missingMapTiles
+                    CorridorMapTiles = mapTiles
                 };
 
                 int missingElevationTiles = elevationDiagnostics.MissingTiles.Count;
@@ -620,14 +614,9 @@ namespace hajk.Fragments
                         zCoordinates = zCoordinates.Select(y => y - (minY + maxY) / 2).ToArray(),
                         originX = (minX + maxX) / 2,
                         originY = (minY + maxY) / 2,
-                        minX = minX - (minX + maxX) / 2,
-                        minY = minY - (minY + maxY) / 2,
-                        maxX = maxX - (minX + maxX) / 2,
-                        maxY = maxY - (minY + maxY) / 2,
                         heights = heights.Select(height => float.IsFinite(height) ? (float?)height : null).ToArray(),
                         baseElevation = fallbackElevation,
                         routeSegments = renderedRouteSegments,
-                        routePointCount = renderedRoutePoints,
                         pois = poiPoints,
                         poiIcons,
                         detailMap = corridorMapTiles?.Data,
@@ -636,8 +625,7 @@ namespace hajk.Fragments
                         exaggeration = View3DPreferences.GetExaggeration(),
                         viewExtent = Math.Max(
                             routeMaxX - routeMinX + 2 * padding,
-                            routeMaxY - routeMinY + 2 * padding),
-                        name = record.Name ?? string.Empty
+                            routeMaxY - routeMinY + 2 * padding)
                     };
 
                     stageTimer.Restart();
@@ -1955,7 +1943,6 @@ if(!gl){
  try{initializeViewer();}catch(error){console.error(error);showFatal('Unable to initialise the 3D renderer: '+(error&&error.message?error.message:'unknown error'));}
 }
 function initializeViewer(){
- const jsInitStart=performance.now();
  let yaw=-0.35,pitch=0.82,zoom=1,panX=0,panY=0;
  // Zoom is an orthographic screen-scale change, not camera movement through the 3D world.
  // This allows closer inspection without moving the viewpoint below the terrain surface.
@@ -2008,7 +1995,7 @@ function initializeViewer(){
  const minHeight=validHeights.length?Math.min.apply(null,validHeights):0;
  const maxHeight=validHeights.length?Math.max.apply(null,validHeights):1;
  const baseHeight=Number.isFinite(data.baseElevation)?data.baseElevation:(minHeight+maxHeight)/2;
- const extent=Math.max(data.viewExtent||Math.max(data.maxX-data.minX,data.maxY-data.minY),1);
+ const extent=Math.max(data.viewExtent,1);
  let viewScale=1,depthRange=Math.max(extent*2,Math.abs(maxHeight-minHeight)*3,1000);
 
  function compileShader(type,source){
@@ -2193,7 +2180,6 @@ function initializeViewer(){
   return {positions,normals};
  }
  const terrain=buildTerrain();
- const terrainBuildMs=performance.now()-jsInitStart;
 
  function terrainTileBounds(tile){
   const halfWorld=worldSize/2;
@@ -2396,7 +2382,7 @@ function initializeViewer(){
       releaseImage();loadNextTile();
      };
      image.onerror=()=>{
-      tile.failed=true;releaseImage();loadNextTile();
+      releaseImage();loadNextTile();
      };
      image.src=tile.src;
     };
@@ -2442,7 +2428,6 @@ function initializeViewer(){
    scheduleDraw();
   });
  };
- const terrainMeshBuildMs=performance.now()-jsInitStart-terrainBuildMs;
 
  function buildRouteBuffers(){
   const totalPoints=data.routeSegments.reduce((total,segment)=>total+segment.coordinates.length/3,0);
@@ -2502,7 +2487,6 @@ function initializeViewer(){
   };
  }
  const route=buildRouteBuffers();
- const routeBufferBuildMs=performance.now()-jsInitStart-terrainBuildMs-terrainMeshBuildMs;
 
  const iconCellSize=64,iconColumns=4;
  const iconAtlasWidth=iconColumns*iconCellSize;
@@ -2622,7 +2606,6 @@ function initializeViewer(){
   return pages;
  }
  const poiLabelPages=buildPoiLabelPages();
- const overlayBuildMs=performance.now()-jsInitStart-terrainBuildMs-terrainMeshBuildMs-routeBufferBuildMs;
 
  function draw(){
   framePending=false;
