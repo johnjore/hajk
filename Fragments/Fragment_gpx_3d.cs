@@ -205,7 +205,8 @@ namespace hajk.Fragments
 
                     stageTimer.Restart();
                     heights = await Task.Run(() =>
-                        SampleTerrain(xCoordinates, zCoordinates, elevationFiles, elevationDiagnostics));
+                        SampleTerrain(xCoordinates, zCoordinates, GetCorridorVertices(parsed.Segments, xCoordinates, zCoordinates),
+                            elevationFiles, elevationDiagnostics));
                     Serilog.Log.Information("Fragment_gpx_3d PERF - Preflight - Elevation tile discovery and sampling: {ElapsedMs} ms ({OpenedTiles} opened, {MissingTiles} missing, {CorruptTiles} corrupt)",
                         stageTimer.ElapsedMilliseconds, elevationDiagnostics.OpenedTiles.Count,
                         elevationDiagnostics.MissingTiles.Count, elevationDiagnostics.CorruptTiles.Count);
@@ -283,7 +284,7 @@ namespace hajk.Fragments
 
                 int missingElevationTiles = elevationDiagnostics.MissingTiles.Count;
                 int corruptElevationTiles = elevationDiagnostics.CorruptTiles.Count;
-                int missingSamples = heights.Count(height => !float.IsFinite(height));
+                long missingSamples = elevationDiagnostics.InvalidSampleCount;
                 Serilog.Log.Information(
                     "Fragment_gpx_3d PERF - Preflight - Total: {ElapsedMs} ms; cache {CacheStatus}; map missing {MissingMapTiles}; elevation missing {MissingElevationTiles}, corrupt {CorruptElevationTiles}; missing samples {MissingSamples}",
                     preflightTimer.ElapsedMilliseconds, cached == null ? "miss" : "hit",
@@ -387,6 +388,7 @@ namespace hajk.Fragments
                 PointCount = parsed.PointCount,
                 GpxElevationCount = parsed.GpxElevationCount,
                 MaximumAbsoluteLatitude = parsed.MaximumAbsoluteLatitude,
+                TerrainSampleCount = diagnostics.SampleCount,
                 MinX = minX, MinY = minY, MaxX = maxX, MaxY = maxY,
                 XCoordinates = xCoordinates,
                 ZCoordinates = zCoordinates,
@@ -402,7 +404,7 @@ namespace hajk.Fragments
         private static void RestoreElevationDiagnostics(
             ThreeDPreflightCachePayload payload, float[] heights, ElevationDiagnostics diagnostics)
         {
-            diagnostics.SampleCount = heights.Length;
+            diagnostics.SampleCount = payload.TerrainSampleCount;
             diagnostics.ValidSampleCount = heights.LongCount(float.IsFinite);
             diagnostics.InvalidSampleCount = diagnostics.SampleCount - diagnostics.ValidSampleCount;
             foreach (float height in heights)
@@ -534,11 +536,11 @@ namespace hajk.Fragments
                     Serilog.Log.Information("Fragment_gpx_3d PERF - GPX elevation/conformance/geometry: {ElapsedMs} ms", stageTimer.ElapsedMilliseconds);
                     var renderedRouteSegments = routeGeometry.Segments;
                     int renderedRoutePoints = routeGeometry.PointCount;
-                    int missingTerrainSamples = heights.Count(height => !float.IsFinite(height));
+                    long missingTerrainSamples = elevationDiagnostics.InvalidSampleCount;
                     Serilog.Log.Information(
                         "Fragment_gpx_3d - Terrain sample grid is {GridWidth} x {GridHeight} ({SampleCount} samples, {MissingSampleCount} missing)",
                         xCoordinates.Length, zCoordinates.Length,
-                        (long)xCoordinates.Length * zCoordinates.Length, missingTerrainSamples);
+                        elevationDiagnostics.SampleCount, missingTerrainSamples);
                     Serilog.Log.Information(
                         "Fragment_gpx_3d - Prepared {SegmentCount} GPX segments and {PointCount} points; {GpxElevationCount} GPX elevations, {TerrainElevationCount} terrain fallbacks, {InterpolatedElevationCount} interpolated elevations, {TerrainSurfaceCorrectionCount} terrain-surface corrections",
                         renderedRouteSegments.Count, renderedRoutePoints,
@@ -555,10 +557,12 @@ namespace hajk.Fragments
                     var poiPoints = await Task.Run(() =>
                     {
                         var result = new List<object>();
+                        //Only where there is ground to put them on
+                        HashSet<(int X, int Y)> corridorTiles = TileCorridor.Select(prepared.Segments, 1 << DetailMapZoom);
                         foreach (GPXDataPOI poi in pois)
                         {
                             var (poiX, poiY) = SphericalMercator.FromLonLat((double)poi.Lon, (double)poi.Lat);
-                            if (poiX < minX || poiX > maxX || poiY < minY || poiY > maxY) continue;
+                            if (!corridorTiles.Contains(GetTileIndex(poiY, poiX, DetailMapZoom))) continue;
 
                             string iconName = POISymbols.GetIcon(poi.Symbol);
                             if (!poiIconIndices.TryGetValue(iconName, out int iconIndex))
@@ -1195,7 +1199,7 @@ namespace hajk.Fragments
         }
 
         private static float[] SampleTerrain(
-            double[] xCoordinates, double[] zCoordinates,
+            double[] xCoordinates, double[] zCoordinates, bool[] corridorVertices,
             Dictionary<(int Zoom, int X, int Y), GeoTiff?> openTiles,
             ElevationDiagnostics diagnostics)
         {
@@ -1206,6 +1210,13 @@ namespace hajk.Fragments
                 int rowOffset = row * xCoordinates.Length;
                 for (int column = 0; column < xCoordinates.Length; column++)
                 {
+                    //Outside the corridor there is no map to show, so there is no terrain
+                    if (!corridorVertices[rowOffset + column])
+                    {
+                        heights[rowOffset + column] = float.NaN;
+                        continue;
+                    }
+
                     diagnostics.SampleCount++;
                     double? elevation = ReadLocalElevationProjected(northing, xCoordinates[column], openTiles, diagnostics, countZeroElevation: true);
                     if (elevation.HasValue)
@@ -1220,6 +1231,15 @@ namespace hajk.Fragments
             }
 
             return heights;
+        }
+
+        /// <summary>The XYZ tile of the Web Mercator position.</summary>
+        private static (int X, int Y) GetTileIndex(double northing, double easting, int zoom)
+        {
+            int tileCount = 1 << zoom;
+            const double halfWorld = 20037508.342789244;
+            return (Math.Clamp((int)Math.Floor((easting + halfWorld) / (2 * halfWorld) * tileCount), 0, tileCount - 1),
+                Math.Clamp((int)Math.Floor((halfWorld - northing) / (2 * halfWorld) * tileCount), 0, tileCount - 1));
         }
 
         /// <summary>Reads an already-downloaded GeoTIFF only. This method never starts a network request.</summary>
@@ -1240,10 +1260,7 @@ namespace hajk.Fragments
 
             long timingStart = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
             int zoom = Fragment_Preferences.Elevation_Tile_Zoom;
-            int tileCount = 1 << zoom;
-            const double halfWorld = 20037508.342789244;
-            int tileX = Math.Clamp((int)Math.Floor((easting + halfWorld) / (2 * halfWorld) * tileCount), 0, tileCount - 1);
-            int tileY = Math.Clamp((int)Math.Floor((halfWorld - northing) / (2 * halfWorld) * tileCount), 0, tileCount - 1);
+            var (tileX, tileY) = GetTileIndex(northing, easting, zoom);
             if (diagnostics != null)
                 diagnostics.TileIndexTicks += Stopwatch.GetTimestamp() - timingStart;
 

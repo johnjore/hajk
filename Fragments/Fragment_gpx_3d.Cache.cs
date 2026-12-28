@@ -39,7 +39,8 @@ namespace hajk.Fragments
 
                         var (minX, minY, maxX, maxY, xCoordinates, zCoordinates) = BuildTerrainGrid(parsed);
                         var diagnostics = new ElevationDiagnostics();
-                        float[] heights = SampleTerrain(xCoordinates, zCoordinates, elevationFiles, diagnostics);
+                        float[] heights = SampleTerrain(xCoordinates, zCoordinates, GetCorridorVertices(parsed.Segments, xCoordinates, zCoordinates),
+                            elevationFiles, diagnostics);
 
                         //Not cached when a tile could not be read, so that it is read again after it has been downloaded again
                         if (diagnostics.CorruptTiles.Count > 0) return false;
@@ -223,6 +224,64 @@ namespace hajk.Fragments
             double[] zCoordinates = BuildTerrainAxis(minY, maxY, routeMinY, routeMaxY);
             Array.Reverse(zCoordinates);
             return (minX, minY, maxX, maxY, xCoordinates, zCoordinates);
+        }
+
+        /// <summary>
+        /// The vertices of the terrain grid that are needed to draw the map tiles of the corridor: those of every grid cell that a tile
+        /// covers a part of. In the order of the heights, row by row.
+        /// </summary>
+        private static bool[] GetCorridorVertices(IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> segments,
+            double[] xCoordinates, double[] zCoordinates)
+        {
+            const double worldSize = 40075016.68557849;
+            double tileSize = worldSize / (1 << DetailMapZoom);
+            //The rows go from north to south. Negated, they are in the ascending order that the search needs
+            double[] southings = zCoordinates.Select(northing => -northing).ToArray();
+            var vertices = new bool[xCoordinates.Length * zCoordinates.Length];
+
+            //Zoom 15 tiles cover the zoom 16 tiles of the corridor too
+            foreach (var (tileX, tileY) in TileCorridor.Select(segments, 1 << DetailMapZoom))
+            {
+                double west = tileX * tileSize - worldSize / 2;
+                double south = tileY * tileSize - worldSize / 2;
+                var (firstColumn, lastColumn) = FindGridLines(xCoordinates, west, west + tileSize);
+                var (firstRow, lastRow) = FindGridLines(southings, south, south + tileSize);
+
+                for (int row = firstRow; row <= lastRow; row++)
+                {
+                    Array.Fill(vertices, true, row * xCoordinates.Length + firstColumn, lastColumn - firstColumn + 1);
+                }
+            }
+
+            return vertices;
+        }
+
+        /// <summary>The grid lines around the range: from the last one at or before its start, to the first one at or after its end.</summary>
+        private static (int First, int Last) FindGridLines(double[] ascending, double start, double end)
+        {
+            int first = Array.BinarySearch(ascending, start);
+            if (first < 0) first = ~first - 1;
+            int last = Array.BinarySearch(ascending, end);
+            if (last < 0) last = ~last;
+
+            return (Math.Clamp(first, 0, ascending.Length - 1), Math.Clamp(last, 0, ascending.Length - 1));
+        }
+
+        /// <summary>The elevation tiles that the terrain of the 3D view is read from. None if the GPX has no line.</summary>
+        internal static IEnumerable<AwesomeTiles.Tile> GetTerrainElevationTiles(SharpGPX.GpxClass gpx)
+        {
+            ParsedGpxData parsed = ParseGpxFor3D(gpx.ToXml());
+            if (parsed.PointCount < 2) return [];
+
+            var (_, _, _, _, xCoordinates, zCoordinates) = BuildTerrainGrid(parsed);
+            bool[] vertices = GetCorridorVertices(parsed.Segments, xCoordinates, zCoordinates);
+            int zoom = Fragment_Preferences.Elevation_Tile_Zoom;
+
+            return Enumerable.Range(0, vertices.Length)
+                .Where(index => vertices[index])
+                .Select(index => GetTileIndex(zCoordinates[index / xCoordinates.Length], xCoordinates[index % xCoordinates.Length], zoom))
+                .Distinct()
+                .Select(tile => new AwesomeTiles.Tile(tile.X, tile.Y, zoom));
         }
 
         /// <summary>The tiles of the corridor at the zoom level, or null if they are not cached. They are the same for every imagery.</summary>

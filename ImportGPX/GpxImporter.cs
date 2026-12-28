@@ -758,15 +758,12 @@ namespace hajk
                     return false;
                 }
 
-                //Elevation is also needed for the surroundings of the route/track, as the 3D terrain view shows them.
-                boundsType elevationBounds = ExpandElevationBounds(routeBounds);
-
                 //Terrain elevation is required by the 3D viewer even when the GPX already
                 //contains recorded elevations. Download DEM coverage independently from
                 //the optional lookup used to fill missing GPX point elevations.
                 bool lookupElevation = NeedsElevationLookup(record.GPXType, gpx);
                 //All downloads run at the same time. A step that did not work says so in the progress view
-                Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress, elevationBounds);
+                Task<bool> elevationDownload = Elevation.DownloadElevationData(gpx, progress);
 
                 //The thumbnail only needs the map tiles, so it does not wait for the other downloads
                 string? thumbnail = null;
@@ -840,39 +837,6 @@ namespace hajk
                 ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_update_item), record?.Name));
                 return false;
             }
-        }
-
-        /// <summary>
-        /// Expands route/track bounds for the DEM download, to cover the terrain of the 3D
-        /// view: the 3 km corridor and the surrounding zoom-15 map-tile footprints.
-        /// </summary>
-        private static boundsType ExpandElevationBounds(boundsType bounds)
-        {
-            const double terrainCorridorRadiusMeters = 3_000;
-            const double zoom15TileFootprintPaddingMeters = 1_730;
-            const double bufferMeters = terrainCorridorRadiusMeters + zoom15TileFootprintPaddingMeters;
-            const double metersPerDegreeLatitude = 111_320;
-            const double maxMercatorLatitude = 85.05112878;
-
-            double minLatitude = (double)bounds.minlat;
-            double maxLatitude = (double)bounds.maxlat;
-            double latitudeBuffer = bufferMeters / metersPerDegreeLatitude;
-
-            minLatitude = Math.Max(-maxMercatorLatitude, minLatitude - latitudeBuffer);
-            maxLatitude = Math.Min(maxMercatorLatitude, maxLatitude + latitudeBuffer);
-
-            //Use the latitude nearest the pole for a conservative longitude buffer.
-            double limitingLatitude = Math.Max(Math.Abs(minLatitude), Math.Abs(maxLatitude));
-            double longitudeScale = Math.Max(0.01, Math.Cos(limitingLatitude * Math.PI / 180));
-            double longitudeBuffer = latitudeBuffer / longitudeScale;
-
-            return new boundsType
-            {
-                minlat = (decimal)minLatitude,
-                maxlat = (decimal)maxLatitude,
-                minlon = (decimal)Math.Max(-180, (double)bounds.minlon - longitudeBuffer),
-                maxlon = (decimal)Math.Min(180, (double)bounds.maxlon + longitudeBuffer)
-            };
         }
 
         /// <summary>
