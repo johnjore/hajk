@@ -552,6 +552,17 @@ namespace hajk
                 }
             }
 
+            /// <summary>The connection of the open cache that has the database file open, or <c>null</c> if none has.</summary>
+            public static SQLiteConnection? FindOpenConnection(string databasePath)
+            {
+                lock (ActiveSync)
+                {
+                    return OpenCaches
+                        .Select(cache => cache._connection)
+                        .FirstOrDefault(connection => connection != null && connection.DatabasePath.Equals(databasePath, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
             /// <summary>The connection to the database of the active cache, or <c>null</c> if no database is open.</summary>
             public static SQLiteConnection? SqlConn => _sqlConn;
 
@@ -881,38 +892,45 @@ namespace hajk
             }
 
             /// <summary>
-            /// Removes the id from the references of a tile in the database. The tile is deleted when nothing else references it.
+            /// Removes the id from the references of all tiles in the database. A tile that nothing else references is deleted.
             /// </summary>
-            /// <returns><c>true</c> if the tile was in the database and referenced the id.</returns>
-            public static bool RemoveReference(SQLiteConnection connection, int zoomLevel, int tileColumn, int tmsRow, int id)
+            /// <returns>The number of tiles that referenced the id.</returns>
+            public static int RemoveReference(SQLiteConnection connection, int id)
             {
                 lock (connection)
                 {
-                    //A tile that is not there is normal: its map may never have been downloaded, or only in part
-                    MapTile? tile = LookupTileInfo(connection, zoomLevel, tileColumn, tmsRow);
-                    if (tile == null)
-                    {
-                        return false;
-                    }
+                    int released = 0;
 
-                    List<int> references = TileReferences.Parse(tile.Reference);
-                    if (!references.Remove(id))
+                    connection.RunInTransaction(() =>
                     {
-                        return false;
-                    }
+                        //Without the tile data. LIKE only narrows the search down (%3% also matches 13), so the references are parsed
+                        List<MapTile> candidates = connection.Query<MapTile>(
+                            "SELECT id, reference FROM tiles WHERE reference LIKE ?", "%" + id.ToString(CultureInfo.InvariantCulture) + "%");
 
-                    if (references.Count == 0)
-                    {
-                        //Nothing else uses the tile
-                        connection.Execute("DELETE FROM tiles WHERE id = ?", tile.Id);
-                    }
-                    else
-                    {
-                        //Still used by other GPX files: only remove the reference
-                        connection.Execute("UPDATE tiles SET reference = ? WHERE id = ?", TileReferences.Serialize(references), tile.Id);
-                    }
+                        foreach (MapTile tile in candidates)
+                        {
+                            List<int> references = TileReferences.Parse(tile.Reference);
+                            if (!references.Remove(id))
+                            {
+                                continue;
+                            }
 
-                    return true;
+                            if (references.Count == 0)
+                            {
+                                //Nothing else uses the tile
+                                connection.Execute("DELETE FROM tiles WHERE id = ?", tile.Id);
+                            }
+                            else
+                            {
+                                //Still used by other GPX files: only remove the reference
+                                connection.Execute("UPDATE tiles SET reference = ? WHERE id = ?", TileReferences.Serialize(references), tile.Id);
+                            }
+
+                            released++;
+                        }
+                    });
+
+                    return released;
                 }
             }
 
