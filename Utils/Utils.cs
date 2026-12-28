@@ -83,6 +83,9 @@ namespace Utils
 
                 Serilog.Log.Debug("Extracting embedded world map");
 
+                //Ensure the destination exists. Startup creates LiveData and GeoTiff, but not MapTiles.
+                Directory.CreateDirectory(mapFolder);
+
                 //A file is only visible under its final name when it is complete. An interrupted copy would otherwise be used as the map
                 string temporaryFile = dbFile + ".tmp";
                 using (Stream asset = activity.Assets.Open(InitialMapFile))
