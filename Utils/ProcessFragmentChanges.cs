@@ -153,7 +153,10 @@ namespace hajk
                 FloatingActionButton? button = activity.FindViewById<FloatingActionButton>(buttonId);
                 if (button != null)
                 {
-                    button.Visibility = state;
+                    //The compass control is not useful without a magnetic-field sensor
+                    button.Visibility = buttonId == Resource.Id.fabCompass && !CompassData.IsAvailable
+                        ? ViewStates.Gone
+                        : state;
                 }
             }
         }
