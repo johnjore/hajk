@@ -1,10 +1,7 @@
-﻿//AI-REVIEWED 2026-12-26 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-28 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
 using hajk.Data;
 using hajk.Fragments;
-using hajk.Models;
 using Serilog;
-using SharpGPX;
-using SQLite;
 
 namespace hajk.GPX
 {
@@ -35,18 +32,7 @@ namespace hajk.GPX
 
             try
             {
-                GPXDataRouteTrack? record = await RouteDatabase.GetRouteTrackAsync(id);
-                string? gpxXml = record?.GPX;
-                if (string.IsNullOrEmpty(gpxXml))
-                {
-                    //It can still be deleted, there are just no tiles to release
-                    Log.Warning("Menus - Route or track {Id} does not exist, or has no GPX data", id);
-                }
-                else
-                {
-                    await RemoveTileReferencesAsync(id, gpxXml);
-                }
-
+                await RemoveTileReferencesAsync(id);
                 await RouteDatabase.DeleteRouteTrackAsync(id);
 
                 //The list is changed after all the awaits, and the view holder is not used: it may be showing another route or track by now
@@ -59,79 +45,18 @@ namespace hajk.GPX
             }
         }
 
-        /// <summary>
-        /// Removes the id from the references of the map tiles and satellite tiles along the route or track, at every zoom level that is
-        /// downloaded. The tiles are in the active map database and in the database of the selected satellite imagery provider.
-        /// </summary>
-        private static async Task RemoveTileReferencesAsync(int id, string gpxXml)
+        /// <summary>Releases the map tiles and satellite tiles of the route or track, and shows the progress.</summary>
+        private static async Task RemoveTileReferencesAsync(int id)
         {
             _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.UpdatingTiles));
 
             try
             {
-                await Task.Run(async () =>
+                await Task.Run(() => MBTilesWriter.ReleaseTiles(id, (done, total) =>
                 {
-                    GpxClass gpx = GpxClass.FromXml(gpxXml);
-
-                    //The tiles along the route or track, which can be outside its bounds, and those of the bounds, which were
-                    //downloaded by earlier versions
-                    var segments = TileCorridor.GetSegments(gpx);
-                    var tiles = new List<AwesomeTiles.Tile>();
-                    for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
-                    {
-                        IEnumerable<AwesomeTiles.Tile> zoomTiles = TileCorridor.GetTiles(segments, zoom);
-
-                        AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(zoom, gpx);
-                        if (range == null)
-                        {
-                            Log.Warning("Menus - No tile range for zoom level {Zoom} of route or track {Id}", zoom, id);
-                        }
-                        else
-                        {
-                            zoomTiles = zoomTiles.Concat(range);
-                        }
-
-                        tiles.AddRange(zoomTiles.DistinctBy(tile => (tile.X, tile.Y)));
-                    }
-
-                    SQLiteConnection? mapDatabase = TileCache.MbTileCache.SqlConn;
-                    if (mapDatabase == null)
-                    {
-                        Log.Warning("Menus - The tile cache database is not open, the references to the map tiles of route or track {Id} are not removed", id);
-                    }
-
-                    //A provider without a database has nothing to release
-                    using SQLiteConnection? satelliteDatabase = TileCache.OpenExistingSatelliteDatabase(TileCache.GetSatelliteSourceName());
-
-                    int doneTiles = 0;
-                    int lastPercent = -1;
-
-                    foreach (AwesomeTiles.Tile tile in tiles)
-                    {
-                        if (mapDatabase != null)
-                        {
-                            await MBTilesWriter.PurgeMapTile(mapDatabase, id, tile);
-                        }
-
-                        if (satelliteDatabase != null)
-                        {
-                            await MBTilesWriter.PurgeMapTile(satelliteDatabase, id, tile);
-                        }
-
-                        doneTiles++;
-
-                        //Only update the progress bar when the percentage changes
-                        int percent = doneTiles * 100 / tiles.Count;
-                        if (percent != lastPercent)
-                        {
-                            lastPercent = percent;
-                            Progressbar.UpdateProgressBar.Progress = percent;
-                            Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), doneTiles, tiles.Count);
-                        }
-                    }
-
-                    Log.Debug("Menus - Released {Count} tiles of route or track {Id}", doneTiles, id);
-                });
+                    Progressbar.UpdateProgressBar.Progress = done * 100 / total;
+                    Progressbar.UpdateProgressBar.MessageBody = string.Format(Platform.AppContext.GetString(Resource.String.tile_download_progress), done, total);
+                }));
             }
             finally
             {
