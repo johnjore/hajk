@@ -47,7 +47,7 @@ namespace hajk
         internal static (int Total, int Missing) GetTileStatus(GpxClass gpx)
         {
             List<AwesomeTiles.Tile> tiles = GetElevationTiles(gpx);
-            return (tiles.Count, tiles.Count(tile => !IsDownloaded(GetTileFileName(tile))));
+            return (tiles.Count, tiles.Count(tile => !IsDownloaded(GetTileFileName(tile.Zoom, tile.X, tile.Y))));
         }
 
         /// <summary>
@@ -90,7 +90,7 @@ namespace hajk
                     return false;
                 }
 
-                List<AwesomeTiles.Tile> missingTiles = tiles.Where(tile => !IsDownloaded(GetTileFileName(tile))).ToList();
+                List<AwesomeTiles.Tile> missingTiles = tiles.Where(tile => !IsDownloaded(GetTileFileName(tile.Zoom, tile.X, tile.Y))).ToList();
                 Serilog.Log.Information("Need to download {Count} elevation tiles", missingTiles.Count);
 
                 //Nothing to download?
@@ -139,7 +139,7 @@ namespace hajk
                         return;
                     }
 
-                    DownloadResult result = await DownloadTileAsync(tile, GetTileFileName(tile), progress.CancellationToken);
+                    DownloadResult result = await DownloadTileAsync(tile, GetTileFileName(tile.Zoom, tile.X, tile.Y), progress.CancellationToken);
                     if (result == DownloadResult.Failed)
                     {
                         Serilog.Log.Information("Failed to download elevation tile x/y: {X}/{Y}, id: {Id}", tile.X, tile.Y, tile.Id);
@@ -240,9 +240,9 @@ namespace hajk
             return File.Exists(fileName) || File.Exists(fileName + PlaceholderExtension);
         }
 
-        private static string GetTileFileName(AwesomeTiles.Tile tile)
+        internal static string GetTileFileName(int zoom, int x, int y)
         {
-            return Path.Combine(GeoTiffFolder, $"{tile.Zoom}-{tile.X}-{tile.Y}.tif");
+            return Path.Combine(GeoTiffFolder, $"{zoom}-{x}-{y}.tif");
         }
 
         private static AwesomeTiles.Tile? GetTile(double latitude, double longitude)
@@ -296,7 +296,7 @@ namespace hajk
                 }
 
                 //Do we have the tile?
-                string fileName = GetTileFileName(tile);
+                string fileName = GetTileFileName(tile.Zoom, tile.X, tile.Y);
                 if (!File.Exists(fileName) && DownloadTileAsync(tile, fileName, CancellationToken.None).GetAwaiter().GetResult() != DownloadResult.Downloaded)
                 {
                     return LookupFailed;
@@ -351,7 +351,7 @@ namespace hajk
             {
                 //Open each elevation tile once, and look up all of its points
                 IEnumerable<IGrouping<string?, wptType>> pointsPerFile = points
-                    .GroupBy(point => GetTile((double)point.lat, (double)point.lon) is { } tile ? GetTileFileName(tile) : null)
+                    .GroupBy(point => GetTile((double)point.lat, (double)point.lon) is { } tile ? GetTileFileName(tile.Zoom, tile.X, tile.Y) : null)
                     .OrderBy(group => group.Key);
 
                 foreach (IGrouping<string?, wptType> group in pointsPerFile)

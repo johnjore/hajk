@@ -490,6 +490,7 @@ namespace hajk.Fragments
                     }
 
                     double fallbackElevation = GetFallbackElevation(validTerrainHeights);
+                    //The viewer works relative to the centre of the terrain grid
                     double originX = (minX + maxX) / 2;
                     double originY = (minY + maxY) / 2;
                     stageTimer.Restart();
@@ -583,8 +584,8 @@ namespace hajk.Fragments
                             {
                                 result.Add(new
                                 {
-                                    x = poiX - (minX + maxX) / 2,
-                                    z = poiY - (minY + maxY) / 2,
+                                    x = poiX - originX,
+                                    z = poiY - originY,
                                     h = poiElevation.Value,
                                     name = poi.Name ?? string.Empty,
                                     iconIndex
@@ -610,10 +611,10 @@ namespace hajk.Fragments
                         gpsPosition = gpsLocation == null ? null : CreateGpsPosition(gpsLocation),
                         gridWidth = xCoordinates.Length,
                         gridHeight = zCoordinates.Length,
-                        xCoordinates = xCoordinates.Select(x => x - (minX + maxX) / 2).ToArray(),
-                        zCoordinates = zCoordinates.Select(y => y - (minY + maxY) / 2).ToArray(),
-                        originX = (minX + maxX) / 2,
-                        originY = (minY + maxY) / 2,
+                        xCoordinates = xCoordinates.Select(x => x - originX).ToArray(),
+                        zCoordinates = zCoordinates.Select(y => y - originY).ToArray(),
+                        originX,
+                        originY,
                         heights = heights.Select(height => float.IsFinite(height) ? (float?)height : null).ToArray(),
                         baseElevation = fallbackElevation,
                         routeSegments = renderedRouteSegments,
@@ -1223,7 +1224,7 @@ namespace hajk.Fragments
         private static (int X, int Y) GetTileIndex(double northing, double easting, int zoom)
         {
             int tileCount = 1 << zoom;
-            const double halfWorld = 20037508.342789244;
+            const double halfWorld = TileCorridor.WorldSizeMeters / 2;
             return (Math.Clamp((int)Math.Floor((easting + halfWorld) / (2 * halfWorld) * tileCount), 0, tileCount - 1),
                 Math.Clamp((int)Math.Floor((halfWorld - northing) / (2 * halfWorld) * tileCount), 0, tileCount - 1));
         }
@@ -1261,8 +1262,7 @@ namespace hajk.Fragments
 
             if (!tileWasCached)
             {
-                string file = System.IO.Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder,
-                    $"{zoom}-{tileX}-{tileY}.tif");
+                string file = Elevation.GetTileFileName(zoom, tileX, tileY);
                 timingStart = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
                 bool fileExists = File.Exists(file);
                 if (diagnostics != null)

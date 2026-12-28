@@ -12,6 +12,9 @@ namespace hajk
     {
         internal const double RadiusMeters = 3000;
 
+        /// <summary>The width, and height, of the Web Mercator world.</summary>
+        internal const double WorldSizeMeters = 40075016.68557849;
+
         /// <summary>The lines of the routes and track segments. They are kept apart, so no corridor is added between them.</summary>
         internal static List<List<(double Latitude, double Longitude, double? Elevation)>> GetSegments(GpxClass gpx)
         {
@@ -35,9 +38,8 @@ namespace hajk
             IReadOnlyList<List<(double Latitude, double Longitude, double? Elevation)>> routeSegments,
             int tileCount)
         {
-            const double worldSize = 40075016.68557849;
-            double tileSize = worldSize / tileCount;
-            double halfWorld = worldSize / 2;
+            double tileSize = WorldSizeMeters / tileCount;
+            double halfWorld = WorldSizeMeters / 2;
             var selectedTiles = new HashSet<(int X, int Y)>();
 
             foreach (var segment in routeSegments)
