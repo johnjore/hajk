@@ -16,7 +16,7 @@ namespace hajk.Data
         }
 
         /// <summary>The start of every key. Change it when what is cached changes.</summary>
-        public const string KeyVersion = "3d-preflight-v3";
+        public const string KeyVersion = "3d-preflight-v4";
 
         private static readonly object Sync = new();
         private static readonly JsonSerializerOptions JsonOptions = new()
@@ -128,6 +128,7 @@ namespace hajk.Data
         public int PointCount { get; set; }
         public int GpxElevationCount { get; set; }
         public double MaximumAbsoluteLatitude { get; set; }
+        public long TerrainSampleCount { get; set; }
         public double MinX { get; set; }
         public double MinY { get; set; }
         public double MaxX { get; set; }

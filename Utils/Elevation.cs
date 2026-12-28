@@ -43,40 +43,49 @@ namespace hajk
 
         #region Download
 
-        /// <summary>Counts elevation tiles covering a GPX that are not yet available locally.</summary>
+        /// <summary>Counts elevation tiles of a GPX, and those that are not yet available locally.</summary>
         internal static (int Total, int Missing) GetTileStatus(GpxClass gpx)
         {
-            AwesomeTiles.TileRange? range = GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, gpx);
-            if (range == null)
+            List<AwesomeTiles.Tile> tiles = GetElevationTiles(gpx);
+            return (tiles.Count, tiles.Count(tile => !IsDownloaded(GetTileFileName(tile))));
+        }
+
+        /// <summary>
+        /// The elevation tiles along the routes and tracks: those of the terrain of the 3D view, and those within the corridor of
+        /// every point. A GPX without a route or track (a POI) has those of its bounds.
+        /// </summary>
+        private static List<AwesomeTiles.Tile> GetElevationTiles(GpxClass gpx)
+        {
+            var segments = TileCorridor.GetSegments(gpx);
+            int zoom = Fragment_Preferences.Elevation_Tile_Zoom;
+            if (segments.All(segment => segment.Count == 0))
             {
-                return (0, 0);
+                return GPXUtils.GPXUtils.GetTileRange(zoom, gpx)?.ToList() ?? [];
             }
 
-            int total = range.Count;
-            int missing = range.Count(tile => !IsDownloaded(GetTileFileName(tile)));
-            return (total, missing);
+            return TileCorridor.GetTiles(segments, zoom)
+                .Concat(Fragments.Fragment_gpx_3d.GetTerrainElevationTiles(gpx))
+                .DistinctBy(tile => (tile.X, tile.Y))
+                .ToList();
         }
 
         /// <summary>
         /// Download Elevation data files (GeoTiff) from AWS S3 bucket
         /// </summary>
         /// <returns><c>true</c> if all the tiles are available. <c>false</c> if the tiles could not be determined, or some failed to download.</returns>
-        public static Task<bool> DownloadElevationData(GpxClass gpx, OfflineMapProgress progress, boundsType? bounds = null)
+        public static Task<bool> DownloadElevationData(GpxClass gpx, OfflineMapProgress progress)
         {
-            return progress.RunAsync(DownloadStep.Elevation, () => DownloadMissingTilesAsync(gpx, progress, bounds));
+            return progress.RunAsync(DownloadStep.Elevation, () => DownloadMissingTilesAsync(gpx, progress));
         }
 
-        private static async Task<bool> DownloadMissingTilesAsync(GpxClass gpx, OfflineMapProgress progress, boundsType? bounds)
+        private static async Task<bool> DownloadMissingTilesAsync(GpxClass gpx, OfflineMapProgress progress)
         {
             try
             {
                 Directory.CreateDirectory(GeoTiffFolder);
 
-                //Use explicit expanded bounds when supplied by GPX import; otherwise retain the GPX's own bounds.
-                AwesomeTiles.TileRange? tiles = bounds == null
-                    ? GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, gpx)
-                    : GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, bounds);
-                if (tiles == null)
+                List<AwesomeTiles.Tile> tiles = GetElevationTiles(gpx);
+                if (tiles.Count == 0)
                 {
                     return false;
                 }
