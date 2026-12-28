@@ -37,8 +37,6 @@ namespace hajk.Fragments
             public readonly HashSet<(int Zoom, int X, int Y)> MissingTiles = new();
             public readonly HashSet<(int Zoom, int X, int Y)> CorruptTiles = new();
             public readonly HashSet<(int Zoom, int X, int Y)> OpenedTiles = new();
-            public readonly List<string> FailureDetails = new();
-            public void AddFailure(string detail) { if (FailureDetails.Count < 20) FailureDetails.Add(detail); }
         }
 
         private sealed class Prepared3DData
@@ -1254,7 +1252,6 @@ namespace hajk.Fragments
             // every terrain-grid sample and every GPX point.
             if (!double.IsFinite(northing) || !double.IsFinite(easting))
             {
-                if (diagnostics != null) diagnostics.InvalidSampleCount++;
                 return null;
             }
 
@@ -1294,7 +1291,6 @@ namespace hajk.Fragments
                     {
                         diagnostics.MissingTileCount++;
                         diagnostics.MissingTiles.Add(tileKey);
-                        diagnostics.AddFailure($"Missing tile {zoom}-{tileX}-{tileY}");
                     }
                     return null;
                 }
@@ -1317,8 +1313,8 @@ namespace hajk.Fragments
                     {
                         diagnostics.OpenFailureCount++;
                         diagnostics.CorruptTiles.Add(tileKey);
-                        diagnostics.AddFailure($"Open {zoom}-{tileX}-{tileY}: {ex.GetType().Name}: {ex.Message}");
                     }
+                    Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "Fragment_gpx_3d - Unable to open elevation tile {Zoom}-{X}-{Y}", zoom, tileX, tileY);
                     return null;
                 }
             }
@@ -1342,7 +1338,6 @@ namespace hajk.Fragments
                     diagnostics.ZeroElevationCount++;
                 }
                 if (float.IsFinite(elevation) && elevation >= -1000 && elevation < 10000) return elevation;
-                diagnostics?.AddFailure($"Invalid/no-data sample in {zoom}-{tileX}-{tileY}: {elevation}");
                 return null;
             }
             catch (Exception ex)
@@ -1351,7 +1346,6 @@ namespace hajk.Fragments
                 {
                     diagnostics.ReadFailureCount++;
                     diagnostics.CorruptTiles.Add(tileKey);
-                    diagnostics.AddFailure($"Read {zoom}-{tileX}-{tileY}: {ex.GetType().Name}: {ex.Message}");
                 }
                 Serilog.Log.Debug(ex, "Fragment_gpx_3d - No elevation sample at projected {Northing}, {Easting}", northing, easting);
                 return null;
