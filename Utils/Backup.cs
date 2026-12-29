@@ -140,7 +140,7 @@ namespace hajk
         /// </summary>
         private static bool BackupTakenToday()
         {
-            DateTime? newestBackup = SafServices.ListFilesInFolder(Platform.AppContext)?.Max(file => SafServices.ParseBackupTimestamp(file.Name));
+            DateTime? newestBackup = SafServices.ListBackupFiles(Platform.AppContext)?.Max(backup => (DateTime?)backup.Timestamp);
 
             if (newestBackup?.Date >= DateTime.Today)
             {
