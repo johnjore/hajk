@@ -84,12 +84,6 @@ namespace hajk.Utilities
         {
             try
             {
-                //Tells the user, once, why nothing is downloaded when the selected map source or satellite imagery provider can't be used for downloading
-                if (!await DownloadRasterImageMap.CanDownloadOfflineMapAsync())
-                {
-                    return;
-                }
-
                 //The GPX and thumbnail are not needed to find the ids, and are large
                 List<GPXDataRouteTrack> routesAndTracks = [];
                 if (routes)
@@ -104,12 +98,30 @@ namespace hajk.Utilities
 
                 List<GPXDataPOI> poiList = pois ? await POIDatabase.GetAllPOIsAsync() : [];
 
+                if (routesAndTracks.Count == 0 && poiList.Count == 0)
+                {
+                    Log.Information("BulkDownload - There is nothing of the selected types to download");
+                    Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.nothing_to_download));
+                    return;
+                }
+
+                //Tells the user, once, why nothing is downloaded when the selected map source or satellite imagery provider can't be used for downloading
+                if (!await DownloadRasterImageMap.CanDownloadOfflineMapAsync())
+                {
+                    return;
+                }
+
+                //A POI has no thumbnail or 3D cache, so those rows are only shown if there are routes or tracks
+                DownloadStep[] steps = routesAndTracks.Count > 0
+                    ? OfflineMapProgress.AllSteps
+                    : [DownloadStep.Elevation, DownloadStep.Navigation, DownloadStep.Satellite];
+
                 int succeeded;
                 int failed;
                 bool cancelled;
 
                 //One view shows the progress of all items, until the last is done
-                using (OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(OfflineMapProgress.AllSteps))
+                using (OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(steps))
                 {
                     (succeeded, failed) = await DownloadAsync(routesAndTracks, poiList, progress);
                     cancelled = progress.IsCancelled;
