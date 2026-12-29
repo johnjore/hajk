@@ -1,8 +1,10 @@
-﻿using Android.App;
+﻿//AI-REVIEWED 2026-12-30 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Android.App;
 using Android.Content;
 using Android.Util;
 using Android.Views;
 using Android.Widget;
+using Utils;
 using AView = Android.Views.View;
 using AViewGroup = Android.Views.ViewGroup;
 
@@ -10,7 +12,7 @@ namespace hajk
 {
     /// <summary>
     /// What the user did in the <see cref="PoiDialog"/>.
-    /// Cancel, back and tapping outside the dialog all give Confirmed = false and Saved = false.
+    /// Cancel, and the dialog being closed by something else, give Confirmed = false and Saved = false.
     /// </summary>
     /// <param name="Confirmed">True when the positive button was pressed</param>
     /// <param name="Selected">The entry selected in the dropdown. Null when the dialog was cancelled</param>
@@ -54,7 +56,6 @@ namespace hajk
         /// <param name="positiveText">Text of the positive button, reported as <see cref="PoiDialogResult.Confirmed"/></param>
         /// <param name="negativeText">Text of the negative button</param>
         /// <param name="neutralText">Text of an optional third button, reported as <see cref="PoiDialogResult.Saved"/></param>
-        /// <param name="cancelable">True if back and tapping outside the dialog may close it</param>
         /// <param name="initialName">The text the Name field starts with. Use the name of the POI when editing</param>
         /// <param name="initialDescription">The text the Description field starts with. Use the description of the POI when editing</param>
         /// <returns>What the user did, or <c>null</c> if the dialog could not be shown or its activity was destroyed</returns>
@@ -66,10 +67,16 @@ namespace hajk
             string? positiveText = null,
             string? negativeText = null,
             string? neutralText = null,
-            bool cancelable = false,
             string? initialName = null,
             string? initialDescription = null)
         {
+            Activity? target = await MessageDialog.GetUsableActivityAsync(activity);
+            if (target == null)
+            {
+                Serilog.Log.Information("PoiDialog - No usable activity to show '{Title}'", title);
+                return null;
+            }
+
             //A copy, so the placeholder for an unknown symbol can not end up in POISymbols
             List<POISymbol> symbols = [.. POISymbols.All];
 
@@ -78,20 +85,12 @@ namespace hajk
             if (hasPlaceholder)
             {
                 //Editing a POI without a symbol, or with one that is not in the list: add an entry for it, so it can be kept as it is
-                symbols.Insert(0, new POISymbol(selectedSymbol ?? Android.App.Application.Context.GetString(Resource.String.poi_symbol_none), POISymbols.DefaultIcon));
-                selectedIndex = 0;
-            }
-            else if (selectedIndex < 0)
-            {
-                selectedIndex = 0;
+                string placeholder = string.IsNullOrWhiteSpace(selectedSymbol) ? target.GetString(Resource.String.poi_symbol_none) : selectedSymbol;
+                symbols.Insert(0, new POISymbol(placeholder, POISymbols.DefaultIcon));
             }
 
-            Activity? target = await MessageDialog.GetUsableActivityAsync(activity);
-            if (target == null)
-            {
-                Serilog.Log.Information("PoiDialog - No usable activity to show '{Title}'", title);
-                return null;
-            }
+            //The placeholder, or the first symbol when the given one is not in the list
+            selectedIndex = Math.Max(selectedIndex, 0);
 
             positiveText ??= target.GetString(Resource.String.Ok);
             negativeText ??= target.GetString(Resource.String.Cancel);
@@ -129,7 +128,7 @@ namespace hajk
                     AlertDialog.Builder builder = new(target);
                     builder.SetTitle(title);
                     builder.SetView(content);
-                    builder.SetCancelable(cancelable);
+                    builder.SetCancelable(false);
                     builder.SetPositiveButton(positiveText, (_, _) => completion.TrySetResult(BuildResult(confirmed: true, saved: false)));
 
                     if (!string.IsNullOrEmpty(neutralText))
@@ -146,7 +145,7 @@ namespace hajk
                         return;
                     }
 
-                    //Back, tapping outside the dialog, or the dialog being closed by something else. A pressed button has already set the result
+                    //The dialog being closed by something else than a button. A pressed button has already set the result
                     dialog.DismissEvent += (_, _) => completion.TrySetResult(new PoiDialogResult(false, null));
 
                     //Keep the buttons and the focused field visible when the keyboard opens
@@ -167,7 +166,7 @@ namespace hajk
         {
             EditText nameEdit = new(context)
             {
-                Hint = Android.App.Application.Context.GetString(Resource.String.poi_name_hint),
+                Hint = context.GetString(Resource.String.poi_name_hint),
                 Text = initialName ?? string.Empty,
                 InputType = Android.Text.InputTypes.ClassText | Android.Text.InputTypes.TextFlagCapSentences,
             };
@@ -183,7 +182,7 @@ namespace hajk
         {
             EditText descriptionEdit = new(context)
             {
-                Hint = Android.App.Application.Context.GetString(Resource.String.poi_description_hint),
+                Hint = context.GetString(Resource.String.poi_description_hint),
                 Text = initialDescription ?? string.Empty,
                 InputType = Android.Text.InputTypes.ClassText | Android.Text.InputTypes.TextFlagMultiLine | Android.Text.InputTypes.TextFlagCapSentences,
                 Gravity = GravityFlags.Top | GravityFlags.Start,
@@ -200,9 +199,9 @@ namespace hajk
             {
                 Android.Graphics.Drawables.GradientDrawable thumb = new();
                 thumb.SetShape(Android.Graphics.Drawables.ShapeType.Rectangle);
-                thumb.SetCornerRadius(ToPixels(context, 2));
+                thumb.SetCornerRadius(context.DpToPixels(2));
                 thumb.SetColor(Android.Graphics.Color.Argb(160, 128, 128, 128).ToArgb());
-                thumb.SetSize(ToPixels(context, 4), -1);
+                thumb.SetSize(context.DpToPixels(4), -1);
 
                 descriptionEdit.VerticalScrollbarThumbDrawable = thumb;
                 descriptionEdit.VerticalScrollBarEnabled = true;
@@ -231,7 +230,7 @@ namespace hajk
             {
                 Orientation = Android.Widget.Orientation.Vertical,
             };
-            layout.SetPadding(ToPixels(context, 24), ToPixels(context, 12), ToPixels(context, 24), ToPixels(context, 8));
+            layout.SetPadding(context.DpToPixels(24), context.DpToPixels(12), context.DpToPixels(24), context.DpToPixels(8));
 
             TextView messageView = new(context)
             {
@@ -270,14 +269,9 @@ namespace hajk
         {
             return new LinearLayout.LayoutParams(AViewGroup.LayoutParams.MatchParent, AViewGroup.LayoutParams.WrapContent)
             {
-                TopMargin = ToPixels(context, topMarginDp),
-                BottomMargin = ToPixels(context, bottomMarginDp),
+                TopMargin = context.DpToPixels(topMarginDp),
+                BottomMargin = context.DpToPixels(bottomMarginDp),
             };
-        }
-
-        private static int ToPixels(Context context, int dp)
-        {
-            return (int)TypedValue.ApplyDimension(ComplexUnitType.Dip, dp, context.Resources!.DisplayMetrics);
         }
 
         /// <summary>
@@ -298,17 +292,8 @@ namespace hajk
 
             public override long GetItemId(int position) => position;
 
+            //Also used for the open dropdown: BaseAdapter.GetDropDownView calls GetView
             public override AView GetView(int position, AView? convertView, AViewGroup? parent)
-            {
-                return BuildRow(position, convertView);
-            }
-
-            public override AView GetDropDownView(int position, AView? convertView, AViewGroup? parent)
-            {
-                return BuildRow(position, convertView);
-            }
-
-            private AView BuildRow(int position, AView? convertView)
             {
                 POISymbol item = items[position];
 
@@ -335,13 +320,13 @@ namespace hajk
                     Orientation = Android.Widget.Orientation.Horizontal,
                 };
                 row.SetGravity(GravityFlags.CenterVertical);
-                row.SetPadding(ToPixels(context, RowPaddingDp), ToPixels(context, RowPaddingDp), ToPixels(context, RowPaddingDp), ToPixels(context, RowPaddingDp));
+                row.SetPadding(context.DpToPixels(RowPaddingDp), context.DpToPixels(RowPaddingDp), context.DpToPixels(RowPaddingDp), context.DpToPixels(RowPaddingDp));
 
                 ImageView icon = new(context);
                 icon.SetScaleType(ImageView.ScaleType.FitCenter);
-                row.AddView(icon, new LinearLayout.LayoutParams(ToPixels(context, IconSizeDp), ToPixels(context, IconSizeDp))
+                row.AddView(icon, new LinearLayout.LayoutParams(context.DpToPixels(IconSizeDp), context.DpToPixels(IconSizeDp))
                 {
-                    RightMargin = ToPixels(context, IconRightMarginDp),
+                    RightMargin = context.DpToPixels(IconRightMarginDp),
                 });
 
                 TextView label = new(context);

@@ -10,6 +10,12 @@ namespace Utils
 {
     public static class Misc
     {
+        /// <summary>Converts density independent pixels (dp) to screen pixels.</summary>
+        public static int DpToPixels(this Android.Content.Context context, int dp)
+        {
+            return (int)TypedValue.ApplyDimension(ComplexUnitType.Dip, dp, context.Resources!.DisplayMetrics);
+        }
+
         /// <returns>The name and the size in bytes of the file. The name is <c>null</c> and the size -1 if the provider does not know them.</returns>
         public static (string? Name, long Size) QueryFile(Android.Content.Context context, Android.Net.Uri uri)
         {

@@ -14,6 +14,7 @@ using SharpGPX;
 using SharpGPX.Extensions.Garmin;
 using SharpGPX.GPX1_1;
 using System.Xml;
+using Utils;
 
 namespace hajk
 {
@@ -312,8 +313,8 @@ namespace hajk
                     {
                         Orientation = Orientation.Vertical,
                     };
-                    int padding = ToPixels(activity, 20);
-                    content.SetPadding(padding, ToPixels(activity, 12), padding, ToPixels(activity, 8));
+                    int padding = activity.DpToPixels(20);
+                    content.SetPadding(padding, activity.DpToPixels(12), padding, activity.DpToPixels(8));
 
                     var scrollView = new Android.Widget.ScrollView(activity);
                     scrollView.AddView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
@@ -440,7 +441,7 @@ namespace hajk
             };
             content.AddView(description, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
             {
-                BottomMargin = ToPixels(context, 8),
+                BottomMargin = context.DpToPixels(8),
             });
         }
 
@@ -475,15 +476,10 @@ namespace hajk
 
             content.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
             {
-                BottomMargin = ToPixels(context, 4),
+                BottomMargin = context.DpToPixels(4),
             });
 
             return selection;
-        }
-
-        private static int ToPixels(Context context, int dp)
-        {
-            return (int)Android.Util.TypedValue.ApplyDimension(Android.Util.ComplexUnitType.Dip, dp, context.Resources!.DisplayMetrics);
         }
 
         /// <summary>
