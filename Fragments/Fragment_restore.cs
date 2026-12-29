@@ -92,7 +92,7 @@ namespace hajk.Fragments
                 btnRunRestore.Click += (_, _) =>
                 {
                     //The button can be tapped again before the dialog is gone
-                    if (_restoreStarted)
+                    if (_restoreStarted || !Restore.TryStart())
                     {
                         return;
                     }
@@ -227,6 +227,7 @@ namespace hajk.Fragments
             finally
             {
                 Utils.Misc.DeleteFolder(Restore.TempFolder);
+                Restore.Finish();
             }
 
             if (failed.Count == 0)

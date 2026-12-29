@@ -31,14 +31,36 @@ namespace hajk
         /// </summary>
         internal static string ElevationBackupFolder => Path.Combine(TempFolder, Fragment_Preferences.GeoTiffFolder);
 
-        //The progress dialog can be closed while unpacking goes on: a second file must not be unpacked into the same folder
-        private static int _unpacking;
+        //Set while the temp folder is being written or read. The progress dialog can be closed while that goes on, and a second
+        //restore must not replace the files under it
+        private static int _busy;
+
+        /// <summary>
+        /// Claims <see cref="TempFolder"/> for unpacking or restoring. Call <see cref="Finish"/> when done with it.
+        /// </summary>
+        /// <returns><c>false</c> if it is already in use.</returns>
+        internal static bool TryStart()
+        {
+            return Interlocked.Exchange(ref _busy, 1) == 0;
+        }
+
+        internal static void Finish()
+        {
+            Interlocked.Exchange(ref _busy, 0);
+        }
 
         /// <summary>
         /// Lets the user pick a backup file, unpacks it and shows the restore options.
         /// </summary>
         public static void ShowRestoreDialog()
         {
+            if (Volatile.Read(ref _busy) != 0)
+            {
+                Serilog.Log.Information("Restore - A restore is already in progress");
+                ShowMessage(Platform.AppContext.GetString(Resource.String.restore_options), Platform.AppContext.GetString(Resource.String.restore_in_progress), Android.Resource.Attribute.AlertDialogIcon);
+                return;
+            }
+
             Android.App.Activity? activity = Platform.CurrentActivity;
             if (activity == null)
             {
@@ -59,9 +81,9 @@ namespace hajk
 
         private static async Task UnpackAndShowOptionsAsync(Android.Net.Uri uri)
         {
-            if (Interlocked.Exchange(ref _unpacking, 1) != 0)
+            if (!TryStart())
             {
-                Serilog.Log.Information("Restore - A backup is already being unpacked");
+                Serilog.Log.Information("Restore - A restore is already in progress");
                 return;
             }
 
@@ -102,7 +124,7 @@ namespace hajk
             }
             finally
             {
-                Interlocked.Exchange(ref _unpacking, 0);
+                Finish();
             }
         }
 
