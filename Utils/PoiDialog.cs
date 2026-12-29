@@ -70,12 +70,6 @@ namespace hajk
             string? initialName = null,
             string? initialDescription = null)
         {
-            if (POISymbols.All.Count == 0)
-            {
-                Serilog.Log.Error("PoiDialog - POISymbols is empty");
-                return null;
-            }
-
             //A copy, so the placeholder for an unknown symbol can not end up in POISymbols
             List<POISymbol> symbols = [.. POISymbols.All];
 
