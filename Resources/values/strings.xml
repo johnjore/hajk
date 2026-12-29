@@ -336,6 +336,7 @@
 <string name="restore_failed">Restore failed</string>
 <string name="backup_file_unpack_failed">The backup file could not be unpacked. See the log for details.</string>
 <string name="backup_file_no_data">The file does not contain any backup data.</string>
+<string name="restore_interrupted">The app was in the background when the backup had been unpacked. Start the restore again.</string>
 <string name="unpacking_archive">Unpacking archive</string>
 <string name="copying_backup_file">Copying the backup file</string>
 <string name="poi_symbol_none">(no symbol)</string>

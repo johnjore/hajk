@@ -104,6 +104,16 @@ namespace hajk
             }
 
             FragmentManager? fragmentManager = activity.SupportFragmentManager;
+
+            //A dialog can't be shown once the app is in the background: tell the user, instead of doing nothing
+            if (fragmentManager?.IsStateSaved == true)
+            {
+                Serilog.Log.Information("Restore - The app is in the background, the restore options can't be shown");
+                Utils.Misc.DeleteFolder(TempFolder);
+                ShowMessage(Platform.AppContext.GetString(Resource.String.restore_failed), Platform.AppContext.GetString(Resource.String.restore_interrupted), Android.Resource.Attribute.AlertDialogIcon);
+                return;
+            }
+
             FragmentTransaction? transaction = fragmentManager?.BeginTransaction();
             if (fragmentManager == null || transaction == null)
             {
