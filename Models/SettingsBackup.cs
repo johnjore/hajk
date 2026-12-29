@@ -47,6 +47,12 @@ namespace hajk.Models
         public string? ThunderforestToken { get; set; }
         public long MapScale { get; set; }
         public string? MapUtmZone { get; set; }
+        public string? Map2DImagery { get; set; }
+
+        //3D view
+        public string? Map3DImagery { get; set; }
+        public string? Map3DColourMode { get; set; }
+        public int Map3DExaggeration { get; set; }
 
         //Track recording and off-route warning
         public int TrackRecordingIntervalSeconds { get; set; }

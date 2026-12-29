@@ -20,9 +20,9 @@ namespace hajk
             return ColourModes.Contains(colourMode) ? colourMode : DefaultColourMode;
         }
 
-        internal static void SetColourMode(string colourMode)
+        internal static void SetColourMode(string? colourMode)
         {
-            if (ColourModes.Contains(colourMode))
+            if (colourMode != null && ColourModes.Contains(colourMode))
             {
                 Preferences.Set(ColourModeKey, colourMode);
             }

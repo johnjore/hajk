@@ -315,6 +315,12 @@ namespace hajk
                     ThunderforestToken = Preferences.Get("ThunderforestToken", ""),
                     MapScale = Preferences.Get("mapScale", Fragment_Preferences.DefaultMapScale),
                     MapUtmZone = Preferences.Get("mapUTMZone", Fragment_Preferences.DefaultUTMZone),
+                    Map2DImagery = MapImageryPreference.Get2D().ToString(),
+
+                    //3D view
+                    Map3DImagery = MapImageryPreference.Get3D().ToString(),
+                    Map3DColourMode = View3DPreferences.GetColourMode(),
+                    Map3DExaggeration = View3DPreferences.GetExaggeration(),
 
                     //Track recording and off-route warning. RecordingTrack and TrackLocation are not saved: there is no need to restore them
                     TrackRecordingIntervalSeconds = GetInt("freq", Fragment_Preferences.freq_s),
