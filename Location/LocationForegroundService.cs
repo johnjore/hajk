@@ -99,10 +99,6 @@ namespace hajk
             {
                 StartTracking();
             }
-            else if (action == Fragment_Preferences.ACTION_STOP_SERVICE)
-            {
-                StopTracking();
-            }
             else
             {
                 Serilog.Log.Warning("LocationForegroundService - OnStartCommand() - Unknown action '{Action}'", action);
@@ -137,25 +133,6 @@ namespace hajk
             _isStarted = true;
 
             ShowLastKnownLocation();
-        }
-
-        private void StopTracking()
-        {
-            Serilog.Log.Information("LocationForegroundService - The service is stopping");
-
-            StopLocationUpdates();
-
-            if (OperatingSystem.IsAndroidVersionAtLeast(24))
-            {
-                StopForeground(StopForegroundFlags.Remove);
-            }
-            else
-            {
-                StopForeground(true);
-            }
-
-            StopSelf();
-            _isStarted = false;
         }
 
         #endregion

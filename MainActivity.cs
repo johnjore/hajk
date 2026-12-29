@@ -641,7 +641,6 @@ namespace hajk
 
                 //Location Service
                 Intent locationServiceIntent = new(this, typeof(LocationForegroundService));
-                locationServiceIntent.SetAction(Fragment_Preferences.ACTION_STOP_SERVICE);
                 StopService(locationServiceIntent);
 
                 //Cleanup Log file
