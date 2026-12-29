@@ -164,7 +164,7 @@ namespace GPXUtils
                 ?? gpx.Tracks.SelectMany(track => track.trkseg).SelectMany(segment => segment.trkpt).FirstOrDefault();
         }
 
-        private static Position ToPosition(wptType waypoint)
+        internal static Position ToPosition(wptType waypoint)
         {
             return new Position((double)waypoint.lat, (double)waypoint.lon, 0, false, null);
         }

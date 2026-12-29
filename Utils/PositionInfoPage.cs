@@ -240,23 +240,23 @@ namespace hajk
         public static async Task ShowRouteAsync(Android.Views.View view, long? routeTrackId, CancellationToken cancellationToken)
         {
             SetPageVisible(view, recording: false);
-            SetText(view, Resource.Id.textView1, Android.App.Application.Context.GetString(Resource.String.loading));
-            SetText(view, Resource.Id.textView2, string.Empty);
-            SetText(view, Resource.Id.textView3, string.Empty);
-            SetText(view, Resource.Id.textView4, string.Empty);
+            SetText(view, Resource.Id.route_travel_time, Android.App.Application.Context.GetString(Resource.String.loading));
+            SetText(view, Resource.Id.route_difficulty, string.Empty);
 
             RouteTrackInfo? info = await Task.Run(() => LoadRouteTrackInfoAsync(routeTrackId), cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
             if (info == null)
             {
-                SetText(view, Resource.Id.textView1, Android.App.Application.Context.GetString(Resource.String.route_track_not_found_label));
+                SetText(view, Resource.Id.route_travel_time, Android.App.Application.Context.GetString(Resource.String.route_track_not_found_label));
                 return;
             }
 
             GPXDataRouteTrack routeTrack = info.RouteTrack;
-            SetText(view, Resource.Id.textView1, $"{TravelTimeSymbol} {routeTrack.NaismithTravelTime}");
-            ShenandoahsHikingDifficulty.UpdateTextField(view.FindViewById<TextView>(Resource.Id.textView3), routeTrack.ShenandoahsScale);
+            //There is no travel time without elevation data, see GpxImporter
+            string travelTime = string.IsNullOrEmpty(routeTrack.NaismithTravelTime) ? NotAvailable : routeTrack.NaismithTravelTime;
+            SetText(view, Resource.Id.route_travel_time, $"{TravelTimeSymbol} {travelTime}");
+            ShenandoahsHikingDifficulty.UpdateTextField(view.FindViewById<TextView>(Resource.Id.route_difficulty), routeTrack.ShenandoahsScale);
 
             string distanceTitle = string.Format(Android.App.Application.Context.GetString(Resource.String.route_distance_summary), routeTrack.Distance, routeTrack.Ascent, routeTrack.Descent);
             ShowPlot(view, Resource.Id.oxyPlot2, CreatePlotModel(routeTrack.Name, distanceTitle, [info.Profile], showLegend: false));
@@ -363,7 +363,7 @@ namespace hajk
                 {
                     wptType current = waypoints[i];
 
-                    double step_m = previous == null ? 0 : positionHandler.CalculateDistance(ToPosition(previous), ToPosition(current), GPXUtils.DistanceType.Meters);
+                    double step_m = previous == null ? 0 : positionHandler.CalculateDistance(GPXUtils.GPXUtils.ToPosition(previous), GPXUtils.GPXUtils.ToPosition(current), GPXUtils.DistanceType.Meters);
                     distance_m += step_m;
                     previous = current;
 
@@ -381,11 +381,6 @@ namespace hajk
             }
 
             return new ElevationProfile(series, minElevation_m, maxElevation_m, distance_m);
-        }
-
-        private static Position ToPosition(wptType waypoint)
-        {
-            return new Position((double)waypoint.lat, (double)waypoint.lon, 0, false, null);
         }
 
         /// <summary>
