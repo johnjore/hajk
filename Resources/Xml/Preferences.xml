@@ -68,7 +68,6 @@
 			android:inputType="textUri"
 			android:summary="@string/CustomServerHint"
 			android:hint="@string/CustomServerHint"
-			app:defaultValue="@string/CustomServerHint"
 			app:useSimpleSummaryProvider="false" />
     <EditTextPreference
 			android:title="@string/CustomTokenTitle"
