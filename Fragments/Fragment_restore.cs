@@ -183,6 +183,7 @@ namespace hajk.Fragments
             try
             {
                 string tileSourceBefore = TileCache.GetBrowseSourceName();
+                MapImagery imageryBefore = MapImageryPreference.Get2D();
 
                 if (plan.Settings != RestoreSelection.Skip && !RestorePreferences())
                 {
@@ -213,9 +214,9 @@ namespace hajk.Fragments
                     failed.Add(Platform.AppContext.GetString(Resource.String.restore_failed_elevation_data));
                 }
 
-                //The map tiles are closed when they are overwritten, and a restored preference can select another tile source
+                //The map tiles are closed when they are overwritten, and a restored preference can select another tile source or imagery
                 bool tileSourceChanged = !string.Equals(tileSourceBefore, TileCache.GetBrowseSourceName(), StringComparison.Ordinal);
-                if (plan.Map == RestoreSelection.Overwrite || tileSourceChanged)
+                if (plan.Map == RestoreSelection.Overwrite || tileSourceChanged || imageryBefore != MapImageryPreference.Get2D())
                 {
                     await ReloadTileLayerAsync();
                 }
@@ -281,16 +282,25 @@ namespace hajk.Fragments
 
         #region Preferences
 
+        //A backup without the switch does not change the current one
+        private static void SetSwitch(string key, bool? value)
+        {
+            if (value.HasValue)
+            {
+                Preferences.Set(key, value.Value);
+            }
+        }
+
         //The settings screen stores numbers as text
         private static void SetNumber(string key, int value)
         {
             Preferences.Set(key, value.ToString(CultureInfo.InvariantCulture));
         }
 
-        //A backup without the setting does not clear the current one
+        //A backup without a value for the setting does not clear the current one
         private static void SetText(string key, string? value)
         {
-            if (value != null)
+            if (!string.IsNullOrEmpty(value))
             {
                 Preferences.Set(key, value);
             }
@@ -323,12 +333,12 @@ namespace hajk.Fragments
                     return false;
                 }
 
-                //What to include in a backup. The keys are the ones of the backup dialog
-                Preferences.Set("BackupPreferences", settings.BackupPreferences);
-                Preferences.Set("BackupRoute&TrackData", settings.BackupRouteTrackData);
-                Preferences.Set("BackupPOIData", settings.BackupPoiData);
-                Preferences.Set("BackupMapTiles", settings.BackupMapTiles);
-                Preferences.Set("BackupElevationData", settings.BackupElevationData);
+                //What to include in a backup
+                Preferences.Set(Backup.PreferencesKey, settings.BackupPreferences);
+                Preferences.Set(Backup.RouteTrackDataKey, settings.BackupRouteTrackData);
+                Preferences.Set(Backup.PoiDataKey, settings.BackupPoiData);
+                Preferences.Set(Backup.MapTilesKey, settings.BackupMapTiles);
+                Preferences.Set(Backup.ElevationDataKey, settings.BackupElevationData);
                 SetNumber("KeepNBackups", settings.KeepBackupCount);
                 Preferences.Set("EnableBackupAtStartup", settings.EnableBackupAtStartup);
 
@@ -339,25 +349,13 @@ namespace hajk.Fragments
                 Preferences.Set("MapLockNorth", settings.MapLockNorth);
 
                 //The key of the tile source is the same string resource the settings screen uses
-                if (!string.IsNullOrEmpty(settings.TileBrowseSource))
-                {
-                    Preferences.Set(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), settings.TileBrowseSource);
-                }
-
-                if (!string.IsNullOrEmpty(settings.SatelliteBrowseSource))
-                {
-                    Preferences.Set(Platform.AppContext.GetString(Resource.String.Satellite_Browse_Source), settings.SatelliteBrowseSource);
-                }
+                SetText(Platform.AppContext.GetString(Resource.String.OSM_Browse_Source), settings.TileBrowseSource);
+                SetText(Platform.AppContext.GetString(Resource.String.Satellite_Browse_Source), settings.SatelliteBrowseSource);
 
                 SetText("CopernicusClientId", settings.CopernicusClientId);
                 SetText("CopernicusClientSecret", settings.CopernicusClientSecret);
 
-                //An empty value is a setting that was never set: don't clear the current one
-                if (!string.IsNullOrEmpty(settings.CustomServerUrl))
-                {
-                    Preferences.Set("CustomServerURL", settings.CustomServerUrl);
-                }
-
+                SetText("CustomServerURL", settings.CustomServerUrl);
                 SetText("CustomToken", settings.CustomToken);
                 SetText(MapAttribution.CustomAttributionTextKey, settings.CustomAttributionText);
                 SetText(MapAttribution.CustomAttributionUrlKey, settings.CustomAttributionUrl);
@@ -372,12 +370,31 @@ namespace hajk.Fragments
                 Preferences.Set("mapScale", settings.MapScale);
                 SetText("mapUTMZone", settings.MapUtmZone);
 
+                if (MapImageryPreference.TryParse(settings.Map2DImagery, out MapImagery imagery2D))
+                {
+                    MapImageryPreference.Set2D(imagery2D);
+                }
+
+                //3D view. A value that is missing or unknown is ignored
+                if (MapImageryPreference.TryParse(settings.Map3DImagery, out MapImagery imagery3D))
+                {
+                    MapImageryPreference.Set3D(imagery3D);
+                }
+
+                View3DPreferences.SetColourMode(settings.Map3DColourMode);
+                View3DPreferences.SetExaggeration(settings.Map3DExaggeration.ToString(CultureInfo.InvariantCulture));
+
                 //Track recording and off-route warning
                 SetNumber("freq", settings.TrackRecordingIntervalSeconds);
                 Preferences.Set("EnableOffRouteWarning", settings.EnableOffRouteWarning);
                 SetNumber("freq_s_OffRoute", settings.OffRouteCheckIntervalSeconds);
                 SetNumber("OffTrackDistanceWarning_m", settings.OffTrackDistanceWarningMeters);
                 SetNumber("OffTrackRouteSnooze_m", settings.OffTrackRouteSnoozeMinutes);
+
+                //Bulk download selection
+                SetSwitch(Utilities.BulkDownload.RoutesKey, settings.BulkDownloadRoutes);
+                SetSwitch(Utilities.BulkDownload.TracksKey, settings.BulkDownloadTracks);
+                SetSwitch(Utilities.BulkDownload.PoisKey, settings.BulkDownloadPois);
 
                 //GPX routes and tracks sorting
                 Preferences.Set(GpxData.SortingOrderKey, settings.GpxSortingOrder);
@@ -573,7 +590,7 @@ namespace hajk.Fragments
                 DownloadRasterImageMap.LoadTileLayer();
 
                 //The satellite imagery is shown again if that is what the map showed
-                await DownloadRasterImageMap.ShowImageryAsync(MapImageryPreference.Get2D());
+                Fragment_map.ShowMainMapImagery(await DownloadRasterImageMap.ShowImageryAsync(MapImageryPreference.Get2D()));
             });
         }
 

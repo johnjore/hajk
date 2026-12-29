@@ -381,14 +381,28 @@ namespace hajk.Fragments
 
         private void ShowSelectedImagery(MapImagery imagery)
         {
-            if (_mapImageryButton != null)
+            SelectImageryButton(_mapImageryButton, _satelliteImageryButton, imagery);
+        }
+
+        /// <summary>Marks the imagery on the switch of the main map, when it is changed by something else than the switch.</summary>
+        internal static void ShowMainMapImagery(MapImagery imagery)
+        {
+            SelectImageryButton(
+                _mainImagerySwitch?.FindViewById(Resource.Id.mapImageryMap),
+                _mainImagerySwitch?.FindViewById(Resource.Id.mapImagerySatellite),
+                imagery);
+        }
+
+        private static void SelectImageryButton(Android.Views.View? mapButton, Android.Views.View? satelliteButton, MapImagery imagery)
+        {
+            if (mapButton != null)
             {
-                _mapImageryButton.Selected = imagery == MapImagery.Map;
+                mapButton.Selected = imagery == MapImagery.Map;
             }
 
-            if (_satelliteImageryButton != null)
+            if (satelliteButton != null)
             {
-                _satelliteImageryButton.Selected = imagery == MapImagery.Satellite;
+                satelliteButton.Selected = imagery == MapImagery.Satellite;
             }
         }
 

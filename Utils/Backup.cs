@@ -22,11 +22,11 @@ namespace hajk
         private static readonly string DefaultFailureMessage = Platform.AppContext.GetString(Resource.String.backup_error_message);
 
         //The keys of the backup selection. The restore sets the same keys when it restores the preferences
-        private const string PreferencesKey = "BackupPreferences";
-        private const string RouteTrackDataKey = "BackupRoute&TrackData";
-        private const string PoiDataKey = "BackupPOIData";
-        private const string MapTilesKey = "BackupMapTiles";
-        private const string ElevationDataKey = "BackupElevationData";
+        internal const string PreferencesKey = "BackupPreferences";
+        internal const string RouteTrackDataKey = "BackupRoute&TrackData";
+        internal const string PoiDataKey = "BackupPOIData";
+        internal const string MapTilesKey = "BackupMapTiles";
+        internal const string ElevationDataKey = "BackupElevationData";
 
         /// <summary>
         /// One part of a backup. The order of <see cref="Items"/> is the order in the backup dialog, and the order of the work.
@@ -315,6 +315,12 @@ namespace hajk
                     ThunderforestToken = Preferences.Get("ThunderforestToken", ""),
                     MapScale = Preferences.Get("mapScale", Fragment_Preferences.DefaultMapScale),
                     MapUtmZone = Preferences.Get("mapUTMZone", Fragment_Preferences.DefaultUTMZone),
+                    Map2DImagery = MapImageryPreference.Get2D().ToString(),
+
+                    //3D view
+                    Map3DImagery = MapImageryPreference.Get3D().ToString(),
+                    Map3DColourMode = View3DPreferences.GetColourMode(),
+                    Map3DExaggeration = View3DPreferences.GetExaggeration(),
 
                     //Track recording and off-route warning. RecordingTrack and TrackLocation are not saved: there is no need to restore them
                     TrackRecordingIntervalSeconds = GetInt("freq", Fragment_Preferences.freq_s),
@@ -322,6 +328,11 @@ namespace hajk
                     OffRouteCheckIntervalSeconds = GetInt("freq_s_OffRoute", Fragment_Preferences.freq_OffRoute_s),
                     OffTrackDistanceWarningMeters = GetInt("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m),
                     OffTrackRouteSnoozeMinutes = GetInt("OffTrackRouteSnooze_m", Fragment_Preferences.OffRouteSnooze_m),
+
+                    //Bulk download selection
+                    BulkDownloadRoutes = Preferences.Get(Utilities.BulkDownload.RoutesKey, true),
+                    BulkDownloadTracks = Preferences.Get(Utilities.BulkDownload.TracksKey, true),
+                    BulkDownloadPois = Preferences.Get(Utilities.BulkDownload.PoisKey, true),
 
                     //GPX Routes / Track Sorting Preferences
                     GpxSortingChoice = Preferences.Get(GpxData.SortingChoiceKey, Fragment_Preferences.GPXSortingChoice),

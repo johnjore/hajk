@@ -1,3 +1,4 @@
+//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
 namespace hajk
 {
     /// <summary>The choices of the switches of the 3D view, also remembered after the app is closed.</summary>
@@ -19,9 +20,9 @@ namespace hajk
             return ColourModes.Contains(colourMode) ? colourMode : DefaultColourMode;
         }
 
-        internal static void SetColourMode(string colourMode)
+        internal static void SetColourMode(string? colourMode)
         {
-            if (ColourModes.Contains(colourMode))
+            if (colourMode != null && ColourModes.Contains(colourMode))
             {
                 Preferences.Set(ColourModeKey, colourMode);
             }

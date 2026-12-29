@@ -37,11 +37,15 @@ namespace hajk
             Set(Map3DKey, imagery);
         }
 
+        /// <summary>The imagery with this name. <c>false</c> if there is none.</summary>
+        internal static bool TryParse(string? name, out MapImagery imagery)
+        {
+            return Enum.TryParse(name, out imagery) && Enum.IsDefined(imagery);
+        }
+
         private static MapImagery Get(string key)
         {
-            return Enum.TryParse(Preferences.Get(key, nameof(MapImagery.Map)), out MapImagery imagery) && Enum.IsDefined(imagery)
-                ? imagery
-                : MapImagery.Map;
+            return TryParse(Preferences.Get(key, nameof(MapImagery.Map)), out MapImagery imagery) ? imagery : MapImagery.Map;
         }
 
         private static void Set(string key, MapImagery imagery)

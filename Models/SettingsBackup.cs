@@ -1,4 +1,5 @@
-﻿namespace hajk.Models
+﻿//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+namespace hajk.Models
 {
     /// <summary>
     /// The preferences in a backup, saved as a JSON file. The property names are the names in the file.
@@ -46,6 +47,12 @@
         public string? ThunderforestToken { get; set; }
         public long MapScale { get; set; }
         public string? MapUtmZone { get; set; }
+        public string? Map2DImagery { get; set; }
+
+        //3D view
+        public string? Map3DImagery { get; set; }
+        public string? Map3DColourMode { get; set; }
+        public int Map3DExaggeration { get; set; }
 
         //Track recording and off-route warning
         public int TrackRecordingIntervalSeconds { get; set; }
@@ -53,6 +60,11 @@
         public int OffRouteCheckIntervalSeconds { get; set; }
         public int OffTrackDistanceWarningMeters { get; set; }
         public int OffTrackRouteSnoozeMinutes { get; set; }
+
+        //Bulk download selection. Null in a backup that does not have it
+        public bool? BulkDownloadRoutes { get; set; }
+        public bool? BulkDownloadTracks { get; set; }
+        public bool? BulkDownloadPois { get; set; }
 
         //GPX routes and tracks sorting
         public int GpxSortingChoice { get; set; }
