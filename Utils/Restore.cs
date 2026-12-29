@@ -20,6 +20,9 @@ namespace hajk
         /// </summary>
         internal static readonly string TempFolder = Path.Combine(Fragment_Preferences.rootPath, "Temp");
 
+        //The progress dialog can be closed while unpacking goes on: a second file must not be unpacked into the same folder
+        private static int _unpacking;
+
         /// <summary>
         /// Lets the user pick a backup file, unpacks it and shows the restore options.
         /// </summary>
@@ -55,6 +58,12 @@ namespace hajk
 
         private static async Task UnpackAndShowOptionsAsync(Android.Net.Uri uri)
         {
+            if (Interlocked.Exchange(ref _unpacking, 1) != 0)
+            {
+                Serilog.Log.Information("Restore - A backup is already being unpacked");
+                return;
+            }
+
             try
             {
                 Progressbar.UpdateProgressBar.Progress = 0.0;
@@ -91,6 +100,10 @@ namespace hajk
             {
                 Serilog.Log.Write(ex.LogLevel(), ex, "Restore - Failed to show the restore options");
                 Utils.Misc.DeleteFolder(TempFolder);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _unpacking, 0);
             }
         }
 
