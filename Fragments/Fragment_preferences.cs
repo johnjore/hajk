@@ -89,8 +89,6 @@ namespace hajk
 
         public const int MinZoom = 0;                                   //MinZoom level to use
         public const int MaxZoom = 16;                                  //MaxZoom level to use
-        public const int LocationTimer = 1000;                          //How often new LocationData is provided (ms)
-        public const int LocationDistance = 0;                          //Minimum distance for new LocationData
         public static readonly int OfflineMaxAge = 90;                  //Don't refresh tiles until this threshold in days
 
         //Startup, camera and log upload
@@ -98,13 +96,6 @@ namespace hajk
         public const long MaxSentryAttachmentBytes = 20 * 1024 * 1024;  //Log files of this size or larger are not attached when uploading log files
         public const string SentryDsnPlaceholder = "__SENTRY_DSN__";    //Sentry DSN in Resources/values/secrets.xml of a build that was not given one. azure-pipelines.yml replaces it
         public const string StillImageCameraAction = "android.media.action.STILL_IMAGE_CAMERA"; //Opens the camera app
-
-        //Location Service
-        public const int SERVICE_RUNNING_NOTIFICATION_ID = 11000;
-        public const string NOTIFICATION_CHANNEL_ID = "no.jore.walkabout";
-        public static readonly string channelName = Android.App.Application.Context.GetString(Resource.String.location_service_channel_name);
-        public const string ACTION_START_SERVICE = "walkabout.action.START_SERVICE";
-        public const string ACTION_MAIN_ACTIVITY = "walkabout.action.MAIN_ACTIVITY";
 
         //Tile / MapSources
         public const string TileBrowseSource = TileCache.OpenStreetMapSourceName;   //Default Tile Server
