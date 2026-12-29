@@ -282,6 +282,15 @@ namespace hajk.Fragments
 
         #region Preferences
 
+        //A backup without the switch does not change the current one
+        private static void SetSwitch(string key, bool? value)
+        {
+            if (value.HasValue)
+            {
+                Preferences.Set(key, value.Value);
+            }
+        }
+
         //The settings screen stores numbers as text
         private static void SetNumber(string key, int value)
         {
@@ -381,6 +390,11 @@ namespace hajk.Fragments
                 SetNumber("freq_s_OffRoute", settings.OffRouteCheckIntervalSeconds);
                 SetNumber("OffTrackDistanceWarning_m", settings.OffTrackDistanceWarningMeters);
                 SetNumber("OffTrackRouteSnooze_m", settings.OffTrackRouteSnoozeMinutes);
+
+                //Bulk download selection
+                SetSwitch(Utilities.BulkDownload.RoutesKey, settings.BulkDownloadRoutes);
+                SetSwitch(Utilities.BulkDownload.TracksKey, settings.BulkDownloadTracks);
+                SetSwitch(Utilities.BulkDownload.PoisKey, settings.BulkDownloadPois);
 
                 //GPX routes and tracks sorting
                 Preferences.Set(GpxData.SortingOrderKey, settings.GpxSortingOrder);

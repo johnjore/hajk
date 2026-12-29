@@ -329,6 +329,11 @@ namespace hajk
                     OffTrackDistanceWarningMeters = GetInt("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m),
                     OffTrackRouteSnoozeMinutes = GetInt("OffTrackRouteSnooze_m", Fragment_Preferences.OffRouteSnooze_m),
 
+                    //Bulk download selection
+                    BulkDownloadRoutes = Preferences.Get(Utilities.BulkDownload.RoutesKey, true),
+                    BulkDownloadTracks = Preferences.Get(Utilities.BulkDownload.TracksKey, true),
+                    BulkDownloadPois = Preferences.Get(Utilities.BulkDownload.PoisKey, true),
+
                     //GPX Routes / Track Sorting Preferences
                     GpxSortingChoice = Preferences.Get(GpxData.SortingChoiceKey, Fragment_Preferences.GPXSortingChoice),
                     GpxSortingOrder = Preferences.Get(GpxData.SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder),

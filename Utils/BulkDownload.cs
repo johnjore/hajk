@@ -12,9 +12,9 @@ namespace hajk.Utilities
     /// </summary>
     internal static class BulkDownload
     {
-        private const string RoutesKey = "BulkDownloadRoutes";
-        private const string TracksKey = "BulkDownloadTracks";
-        private const string PoisKey = "BulkDownloadPOI";
+        internal const string RoutesKey = "BulkDownloadRoutes";
+        internal const string TracksKey = "BulkDownloadTracks";
+        internal const string PoisKey = "BulkDownloadPOI";
 
         /// <summary>
         /// Asks what to download, and starts the download without waiting for it.

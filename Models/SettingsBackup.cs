@@ -61,6 +61,11 @@ namespace hajk.Models
         public int OffTrackDistanceWarningMeters { get; set; }
         public int OffTrackRouteSnoozeMinutes { get; set; }
 
+        //Bulk download selection. Null in a backup that does not have it
+        public bool? BulkDownloadRoutes { get; set; }
+        public bool? BulkDownloadTracks { get; set; }
+        public bool? BulkDownloadPois { get; set; }
+
         //GPX routes and tracks sorting
         public int GpxSortingChoice { get; set; }
         public int GpxSortingOrder { get; set; }
