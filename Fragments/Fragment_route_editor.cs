@@ -330,7 +330,7 @@ namespace hajk.Fragments
             _map = new Mapsui.Map { CRS = "EPSG:3857" };
             _map.Navigator.UnSnapRotation = 0;
             _map.Navigator.ReSnapRotation = 0;
-            _map.Navigator.RotationLock = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b);
+            _map.Navigator.RotationLock = Preferences.Get("MapLockNorth", AppSettings.MapLockNorth);
             // Match the main map: keep normal map widgets but disable the performance diagnostics.
             Mapsui.Widgets.InfoWidgets.PerformanceWidget? performanceWidget = _map.Widgets.OfType<Mapsui.Widgets.InfoWidgets.PerformanceWidget>().FirstOrDefault();
             if (performanceWidget != null)
@@ -341,7 +341,7 @@ namespace hajk.Fragments
             SetupNorthIndicator(view, _map);
             Fragment_map.SetMainMapControlsVisible(false);
 
-            TileLayer? visibleTileLayer = Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.TileLayerName).OfType<TileLayer>().FirstOrDefault();
+            TileLayer? visibleTileLayer = Fragment_map.Map.Layers.FindLayer(AppSettings.TileLayerName).OfType<TileLayer>().FirstOrDefault();
             if (visibleTileLayer != null)
             {
                 _map.Layers.Add(new TileLayer(visibleTileLayer.TileSource));

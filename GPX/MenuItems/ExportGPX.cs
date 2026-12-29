@@ -57,8 +57,8 @@ namespace hajk.GPX
                     point.cmt = string.Empty;
                 }
 
-                Directory.CreateDirectory(Fragment_Preferences.ShareFolder);
-                string path = Path.Combine(Fragment_Preferences.ShareFolder, fileName);
+                Directory.CreateDirectory(AppSettings.ShareFolder);
+                string path = Path.Combine(AppSettings.ShareFolder, fileName);
                 gpx.ToFile(path);
 
                 return path;

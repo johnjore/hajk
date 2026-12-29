@@ -32,8 +32,8 @@ namespace hajk.Data
                 return _database;
             }
 
-            Directory.CreateDirectory(Fragment_Preferences.LiveData);
-            SQLiteConnection database = new(Path.Combine(Fragment_Preferences.LiveData, "3d_preflight_cache.sqlite"));
+            Directory.CreateDirectory(AppSettings.LiveData);
+            SQLiteConnection database = new(Path.Combine(AppSettings.LiveData, "3d_preflight_cache.sqlite"));
             try
             {
                 database.CreateTable<CacheRow>();

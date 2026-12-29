@@ -175,7 +175,7 @@ namespace hajk.Fragments
             return string.Join("|",
                 ThreeDPreflightCache.KeyVersion, routeId, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(gpx))),
                 DetailMapZoom, DetailMapHighZoom, DetailMapCorridorRadiusMeters,
-                Fragment_Preferences.Elevation_Tile_Zoom,
+                AppSettings.ElevationTileZoom,
                 FineTerrainSpacing, CoarseTerrainSpacing, FineTerrainPadding,
                 MaxFineTerrainIntervals, MaxCoarseTerrainIntervals);
         }
@@ -273,7 +273,7 @@ namespace hajk.Fragments
 
             var (_, _, _, _, xCoordinates, zCoordinates) = BuildTerrainGrid(parsed);
             bool[] vertices = GetCorridorVertices(parsed.Segments, xCoordinates, zCoordinates);
-            int zoom = Fragment_Preferences.Elevation_Tile_Zoom;
+            int zoom = AppSettings.ElevationTileZoom;
 
             return Enumerable.Range(0, vertices.Length)
                 .Where(index => vertices[index])

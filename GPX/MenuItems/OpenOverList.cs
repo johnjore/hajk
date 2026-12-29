@@ -19,7 +19,7 @@ namespace hajk.GPX
             }
 
             FragmentManager? manager = activity.SupportFragmentManager;
-            Fragment? list = manager?.FindFragmentByTag(Fragment_Preferences.Fragment_GPX);
+            Fragment? list = manager?.FindFragmentByTag(AppSettings.FragmentTagGpx);
             if (manager == null || list == null)
             {
                 Serilog.Log.Error("Menus - The route or track list is not available to open '{Page}'", tag);

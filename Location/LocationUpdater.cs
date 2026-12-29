@@ -41,7 +41,7 @@ namespace hajk
                     navigator.RotationLock = false;
                     navigator.CenterOn(position);
 
-                    if (Preferences.Get(Fragment_Preferences.TrackLocationKey, false))
+                    if (Preferences.Get(AppSettings.TrackLocationKey, false))
                     {
                         navigator.PanLock = true;
                         navigator.RotationLock = true;

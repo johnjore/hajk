@@ -80,7 +80,7 @@ namespace hajk
         /// <summary>True while locations are added to the recording. False when paused or when there is no recording.</summary>
         public static bool IsRecording => Preferences.Get(RecordingTrackKey, false);
 
-        private static bool DrawTrackOnMap => Preferences.Get(DrawTrackKey, Fragment_Preferences.DrawTrackOnGui_b);
+        private static bool DrawTrackOnMap => Preferences.Get(DrawTrackKey, AppSettings.DrawTrackOnGui);
 
         #region Start, pause, resume, stop
 
@@ -321,7 +321,7 @@ namespace hajk
                 //Wait for the recording interval, except for the first two points and when an alarm woke the device for this fix
                 if (previous != null && waypoints.Count >= 2 && !Alarms.WaitingForLocation)
                 {
-                    TimeSpan interval = TimeSpan.FromSeconds(Utils.Misc.GetIntPreference(RecordingIntervalKey, Fragment_Preferences.freq_s, 1));
+                    TimeSpan interval = TimeSpan.FromSeconds(Utils.Misc.GetIntPreference(RecordingIntervalKey, AppSettings.TrackRecordingIntervalSeconds, 1));
                     if (fixTime - previous.time.ToUniversalTime() < interval - IntervalTolerance)
                     {
                         return;
@@ -500,13 +500,13 @@ namespace hajk
 
             try
             {
-                string temporaryFile = Fragment_Preferences.CheckpointGPX + ".tmp";
+                string temporaryFile = AppSettings.CheckpointGpx + ".tmp";
                 TrackGpx.ToFile(temporaryFile);
-                File.Move(temporaryFile, Fragment_Preferences.CheckpointGPX, overwrite: true);
+                File.Move(temporaryFile, AppSettings.CheckpointGpx, overwrite: true);
             }
             catch (Exception ex)
             {
-                Log.Write(ex.LogLevel(), ex, "RecordTrack - SaveCheckpoint() - Failed to save '{File}'", Fragment_Preferences.CheckpointGPX);
+                Log.Write(ex.LogLevel(), ex, "RecordTrack - SaveCheckpoint() - Failed to save '{File}'", AppSettings.CheckpointGpx);
             }
         }
 
@@ -524,8 +524,8 @@ namespace hajk
             try
             {
                 Log.Debug("RecordTrack - Deleting the checkpoint file");
-                File.Delete(Fragment_Preferences.CheckpointGPX);
-                File.Delete(Fragment_Preferences.CheckpointGPX + ".tmp");
+                File.Delete(AppSettings.CheckpointGpx);
+                File.Delete(AppSettings.CheckpointGpx + ".tmp");
             }
             catch (Exception ex)
             {
@@ -544,7 +544,7 @@ namespace hajk
                 //The activity is new, so its menu and map do not match a recording of an earlier activity
                 await MainThread.InvokeOnMainThreadAsync(EndSession);
 
-                string file = Fragment_Preferences.CheckpointGPX;
+                string file = AppSettings.CheckpointGpx;
                 if (!File.Exists(file))
                 {
                     return;
@@ -613,15 +613,15 @@ namespace hajk
 
         private static GenericCollectionLayer<List<IFeature>>? FindTrackLayer()
         {
-            return Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.Layer_Track).FirstOrDefault() as GenericCollectionLayer<List<IFeature>>;
+            return Fragment_map.Map.Layers.FindLayer(AppSettings.LayerTrack).FirstOrDefault() as GenericCollectionLayer<List<IFeature>>;
         }
 
         private static GenericCollectionLayer<List<IFeature>> AddTrackLayer()
         {
             GenericCollectionLayer<List<IFeature>> layer = new()
             {
-                Name = Fragment_Preferences.Layer_Track,
-                Tag = Fragment_Preferences.Layer_Track,
+                Name = AppSettings.LayerTrack,
+                Tag = AppSettings.LayerTrack,
                 Style = DisplayMapItems.CreateStyle("Red"),
             };
 
@@ -784,7 +784,7 @@ namespace hajk
 
         private static TimeSpan GetOffRouteCheckInterval()
         {
-            return TimeSpan.FromSeconds(Utils.Misc.GetIntPreference(OffRouteCheckIntervalKey, Fragment_Preferences.freq_OffRoute_s, 1));
+            return TimeSpan.FromSeconds(Utils.Misc.GetIntPreference(OffRouteCheckIntervalKey, AppSettings.OffRouteCheckIntervalSeconds, 1));
         }
 
         /// <summary>
@@ -827,7 +827,7 @@ namespace hajk
 
             try
             {
-                if (!Preferences.Get(OffRouteWarningKey, Fragment_Preferences.EnableOffRouteWarning))
+                if (!Preferences.Get(OffRouteWarningKey, AppSettings.EnableOffRouteWarning))
                 {
                     return;
                 }
@@ -840,7 +840,7 @@ namespace hajk
                 }
 
                 GPXUtils.Position here = new(fix.Latitude, fix.Longitude, 0, false, null);
-                int maxDistance_m = Utils.Misc.GetIntPreference(OffRouteDistanceKey, Fragment_Preferences.OffTrackDistanceWarning_m, 1);
+                int maxDistance_m = Utils.Misc.GetIntPreference(OffRouteDistanceKey, AppSettings.OffTrackDistanceWarningMeters, 1);
 
                 if (IsOnRoute(route, here, maxDistance_m))
                 {
@@ -911,7 +911,7 @@ namespace hajk
                 {
                     try
                     {
-                        int snooze_m = Utils.Misc.GetIntPreference(OffRouteSnoozeKey, Fragment_Preferences.OffRouteSnooze_m, 1);
+                        int snooze_m = Utils.Misc.GetIntPreference(OffRouteSnoozeKey, AppSettings.OffRouteSnoozeMinutes, 1);
 
                         var resources = Platform.CurrentActivity?.Resources;
                         string title = resources?.GetString(Resource.String.OffRouteAlarm) ?? string.Empty;

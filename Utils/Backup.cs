@@ -36,9 +36,9 @@ namespace hajk
         private static readonly BackupItem[] Items =
         [
             new(PreferencesKey, () => Platform.AppContext.GetString(Resource.String.backup_preferences_label), Platform.AppContext.GetString(Resource.String.backup_preferences_doing), Platform.AppContext.GetString(Resource.String.backup_preferences_done), Platform.AppContext.GetString(Resource.String.backup_preferences_failed), BackupPreferences),
-            new(RouteTrackDataKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_route_track_label), FileSizeBytes(LiveDataPath(Fragment_Preferences.RouteDB)) / BytesPerMB), Platform.AppContext.GetString(Resource.String.backup_route_track_doing), Platform.AppContext.GetString(Resource.String.backup_route_track_done), Platform.AppContext.GetString(Resource.String.backup_route_track_failed), BackupRouteTrackData),
-            new(PoiDataKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_poi_label), FileSizeBytes(LiveDataPath(Fragment_Preferences.POIDB)) / BytesPerKB), Platform.AppContext.GetString(Resource.String.backup_poi_doing), Platform.AppContext.GetString(Resource.String.backup_poi_done), Platform.AppContext.GetString(Resource.String.backup_poi_failed), BackupPoiData),
-            new(MapTilesKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_map_tiles_label), Utils.Misc.DirectorySizeBytes(new DirectoryInfo(Fragment_Preferences.MapFolder)) / BytesPerMB), Platform.AppContext.GetString(Resource.String.backup_map_tiles_doing), Platform.AppContext.GetString(Resource.String.backup_map_tiles_done), Platform.AppContext.GetString(Resource.String.backup_map_tiles_failed), BackupMapTiles),
+            new(RouteTrackDataKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_route_track_label), FileSizeBytes(LiveDataPath(AppSettings.RouteDatabaseName)) / BytesPerMB), Platform.AppContext.GetString(Resource.String.backup_route_track_doing), Platform.AppContext.GetString(Resource.String.backup_route_track_done), Platform.AppContext.GetString(Resource.String.backup_route_track_failed), BackupRouteTrackData),
+            new(PoiDataKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_poi_label), FileSizeBytes(LiveDataPath(AppSettings.PoiDatabase)) / BytesPerKB), Platform.AppContext.GetString(Resource.String.backup_poi_doing), Platform.AppContext.GetString(Resource.String.backup_poi_done), Platform.AppContext.GetString(Resource.String.backup_poi_failed), BackupPoiData),
+            new(MapTilesKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_map_tiles_label), Utils.Misc.DirectorySizeBytes(new DirectoryInfo(AppSettings.MapFolder)) / BytesPerMB), Platform.AppContext.GetString(Resource.String.backup_map_tiles_doing), Platform.AppContext.GetString(Resource.String.backup_map_tiles_done), Platform.AppContext.GetString(Resource.String.backup_map_tiles_failed), BackupMapTiles),
             new(ElevationDataKey, () => string.Format(Platform.AppContext.GetString(Resource.String.backup_elevation_label), Utils.Misc.DirectorySizeBytes(new DirectoryInfo(GetGeoTiffFolder())) / BytesPerMB), Platform.AppContext.GetString(Resource.String.backup_elevation_doing), Platform.AppContext.GetString(Resource.String.backup_elevation_done), Platform.AppContext.GetString(Resource.String.backup_elevation_failed), BackupElevationData),
         ];
 
@@ -290,14 +290,14 @@ namespace hajk
                     BackupPoiData = Preferences.Get(PoiDataKey, true),
                     BackupMapTiles = Preferences.Get(MapTilesKey, true),
                     BackupElevationData = Preferences.Get(ElevationDataKey, true),
-                    KeepBackupCount = GetInt("KeepNBackups", Fragment_Preferences.KeepNBackups),
-                    EnableBackupAtStartup = Preferences.Get("EnableBackupAtStartup", Fragment_Preferences.EnableBackupAtStartup),
+                    KeepBackupCount = GetInt("KeepNBackups", AppSettings.KeepNBackups),
+                    EnableBackupAtStartup = Preferences.Get("EnableBackupAtStartup", AppSettings.EnableBackupAtStartup),
 
                     //Map
-                    DrawPoiOnGui = Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b),
-                    DrawTracksOnGui = Preferences.Get("DrawTracksOnGui", Fragment_Preferences.DrawTracksOnGui_b),
-                    DrawTrackOnGui = Preferences.Get("DrawTrackOnGui", Fragment_Preferences.DrawTrackOnGui_b),
-                    MapLockNorth = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b),
+                    DrawPoiOnGui = Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui),
+                    DrawTracksOnGui = Preferences.Get("DrawTracksOnGui", AppSettings.DrawTracksOnGui),
+                    DrawTrackOnGui = Preferences.Get("DrawTrackOnGui", AppSettings.DrawTrackOnGui),
+                    MapLockNorth = Preferences.Get("MapLockNorth", AppSettings.MapLockNorth),
                     TileBrowseSource = TileCache.GetBrowseSourceName(),
                     SatelliteBrowseSource = TileCache.GetSatelliteSourceName(),
                     CopernicusClientId = Preferences.Get("CopernicusClientId", ""),
@@ -313,8 +313,8 @@ namespace hajk
                     MapboxToken = Preferences.Get("MapboxToken", ""),
                     StadiaToken = Preferences.Get("StadiaToken", ""),
                     ThunderforestToken = Preferences.Get("ThunderforestToken", ""),
-                    MapScale = Preferences.Get("mapScale", Fragment_Preferences.DefaultMapScale),
-                    MapUtmZone = Preferences.Get("mapUTMZone", Fragment_Preferences.DefaultUTMZone),
+                    MapScale = Preferences.Get("mapScale", AppSettings.DefaultMapScale),
+                    MapUtmZone = Preferences.Get("mapUTMZone", AppSettings.DefaultUtmZone),
                     Map2DImagery = MapImageryPreference.Get2D().ToString(),
 
                     //3D view
@@ -323,11 +323,11 @@ namespace hajk
                     Map3DExaggeration = View3DPreferences.GetExaggeration(),
 
                     //Track recording and off-route warning. RecordingTrack and TrackLocation are not saved: there is no need to restore them
-                    TrackRecordingIntervalSeconds = GetInt("freq", Fragment_Preferences.freq_s),
-                    EnableOffRouteWarning = Preferences.Get("EnableOffRouteWarning", Fragment_Preferences.EnableOffRouteWarning),
-                    OffRouteCheckIntervalSeconds = GetInt("freq_s_OffRoute", Fragment_Preferences.freq_OffRoute_s),
-                    OffTrackDistanceWarningMeters = GetInt("OffTrackDistanceWarning_m", Fragment_Preferences.OffTrackDistanceWarning_m),
-                    OffTrackRouteSnoozeMinutes = GetInt("OffTrackRouteSnooze_m", Fragment_Preferences.OffRouteSnooze_m),
+                    TrackRecordingIntervalSeconds = GetInt("freq", AppSettings.TrackRecordingIntervalSeconds),
+                    EnableOffRouteWarning = Preferences.Get("EnableOffRouteWarning", AppSettings.EnableOffRouteWarning),
+                    OffRouteCheckIntervalSeconds = GetInt("freq_s_OffRoute", AppSettings.OffRouteCheckIntervalSeconds),
+                    OffTrackDistanceWarningMeters = GetInt("OffTrackDistanceWarning_m", AppSettings.OffTrackDistanceWarningMeters),
+                    OffTrackRouteSnoozeMinutes = GetInt("OffTrackRouteSnooze_m", AppSettings.OffRouteSnoozeMinutes),
 
                     //Bulk download selection
                     BulkDownloadRoutes = Preferences.Get(Utilities.BulkDownload.RoutesKey, true),
@@ -335,16 +335,16 @@ namespace hajk
                     BulkDownloadPois = Preferences.Get(Utilities.BulkDownload.PoisKey, true),
 
                     //GPX Routes / Track Sorting Preferences
-                    GpxSortingChoice = Preferences.Get(GpxData.SortingChoiceKey, Fragment_Preferences.GPXSortingChoice),
-                    GpxSortingOrder = Preferences.Get(GpxData.SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder),
+                    GpxSortingChoice = Preferences.Get(GpxData.SortingChoiceKey, AppSettings.GpxSortingChoice),
+                    GpxSortingOrder = Preferences.Get(GpxData.SortingOrderKey, (int)AppSettings.GpxSortingOrder),
 
                     //Logging
-                    EnableLog = Preferences.Get(Fragment_Preferences.EnableLogKey, Fragment_Preferences.EnableLog),
+                    EnableLog = Preferences.Get(AppSettings.EnableLogKey, AppSettings.EnableLog),
                 };
 
                 //The restore sets the same switch before it reads the file
                 AppContext.SetSwitch("System.Reflection.NullabilityInfoContext.IsSupported", true);
-                File.WriteAllText(Path.Combine(backupFolder, Fragment_Preferences.SavedSettings), JsonSerializer.Serialize(settings));
+                File.WriteAllText(Path.Combine(backupFolder, AppSettings.SavedSettings), JsonSerializer.Serialize(settings));
             }
             catch (Exception ex)
             {
@@ -356,9 +356,9 @@ namespace hajk
             return true;
         }
 
-        private static bool BackupRouteTrackData(string backupFolder) => BackupDatabase("Route & Track Data", Fragment_Preferences.RouteDB, backupFolder);
+        private static bool BackupRouteTrackData(string backupFolder) => BackupDatabase("Route & Track Data", AppSettings.RouteDatabaseName, backupFolder);
 
-        private static bool BackupPoiData(string backupFolder) => BackupDatabase("POI Data", Fragment_Preferences.POIDB, backupFolder);
+        private static bool BackupPoiData(string backupFolder) => BackupDatabase("POI Data", AppSettings.PoiDatabase, backupFolder);
 
         private static bool BackupDatabase(string description, string databaseFileName, string backupFolder)
         {
@@ -388,7 +388,7 @@ namespace hajk
             {
                 Serilog.Log.Information("Backup - Map Tiles");
 
-                string sourceFolder = Fragment_Preferences.MapFolder;
+                string sourceFolder = AppSettings.MapFolder;
                 string destinationFolder = Path.Combine(backupFolder, Path.GetFileName(sourceFolder));
                 Directory.CreateDirectory(destinationFolder);
 
@@ -448,7 +448,7 @@ namespace hajk
                     return true;
                 }
 
-                string destinationFolder = Path.Combine(backupFolder, Fragment_Preferences.GeoTiffFolder);
+                string destinationFolder = Path.Combine(backupFolder, AppSettings.GeoTiffFolder);
                 Directory.CreateDirectory(destinationFolder);
 
                 foreach (string file in Directory.GetFiles(sourceFolder))
@@ -476,7 +476,7 @@ namespace hajk
         {
             Serilog.Log.Information("Backup - Create the working folder");
 
-            string backupFolder = Path.Combine(Fragment_Preferences.Backups, DateTime.Now.ToString(SafServices.BackupTimestampFormat, CultureInfo.InvariantCulture));
+            string backupFolder = Path.Combine(AppSettings.Backups, DateTime.Now.ToString(SafServices.BackupTimestampFormat, CultureInfo.InvariantCulture));
 
             try
             {
@@ -507,12 +507,12 @@ namespace hajk
         /// </summary>
         private static void RemoveLeftoverWorkingFolders()
         {
-            if (!Directory.Exists(Fragment_Preferences.Backups))
+            if (!Directory.Exists(AppSettings.Backups))
             {
                 return;
             }
 
-            foreach (string folder in Directory.GetDirectories(Fragment_Preferences.Backups))
+            foreach (string folder in Directory.GetDirectories(AppSettings.Backups))
             {
                 Serilog.Log.Information("Backup - Removing the leftover working folder '{Folder}'", folder);
                 Utils.Misc.DeleteFolder(folder);
@@ -523,7 +523,7 @@ namespace hajk
         {
             try
             {
-                int keep = GetInt("KeepNBackups", Fragment_Preferences.KeepNBackups);
+                int keep = GetInt("KeepNBackups", AppSettings.KeepNBackups);
                 int removed = SafServices.PruneOldFiles(Platform.AppContext, SafServices.BackupFileExtension, keep);
 
                 Serilog.Log.Information("Backup - Removed {Count} old backup(s), the newest {Keep} are kept", removed, keep);
@@ -537,9 +537,9 @@ namespace hajk
             return true;
         }
 
-        private static string GetGeoTiffFolder() => LiveDataPath(Fragment_Preferences.GeoTiffFolder);
+        private static string GetGeoTiffFolder() => LiveDataPath(AppSettings.GeoTiffFolder);
 
-        private static string LiveDataPath(string name) => Path.Combine(Fragment_Preferences.LiveData, name);
+        private static string LiveDataPath(string name) => Path.Combine(AppSettings.LiveData, name);
 
         /// <returns>The size of the file, or 0 if there is no file.</returns>
         private static long FileSizeBytes(string path)

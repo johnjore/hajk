@@ -26,7 +26,7 @@ namespace hajk
     /// <paramref name="MaxZoom"/> are only meaningful when <paramref name="Status"/> is <see cref="TileServerStatus.Available"/>.
     /// For Copernicus Sentinel, <paramref name="UrlTemplate"/> is the URL that the requests for tiles are posted to.
     /// </summary>
-    internal readonly record struct TileServerLookup(TileServerStatus Status, string SourceName, string DisplayName, string UrlTemplate, int MaxZoom = Fragment_Preferences.MaxZoom);
+    internal readonly record struct TileServerLookup(TileServerStatus Status, string SourceName, string DisplayName, string UrlTemplate, int MaxZoom = AppSettings.MaxZoom);
 
     internal static class TileCache
     {
@@ -57,7 +57,7 @@ namespace hajk
 
         internal static string GetBrowseSourceName()
         {
-            return Preferences.Get(GetString(Resource.String.OSM_Browse_Source), Fragment_Preferences.TileBrowseSource);
+            return Preferences.Get(GetString(Resource.String.OSM_Browse_Source), AppSettings.TileBrowseSource);
         }
 
         internal static bool IsOpenStreetMapSelected()
@@ -85,7 +85,7 @@ namespace hajk
         /// <summary>The name of the satellite imagery provider selected in the preferences.</summary>
         internal static string GetSatelliteSourceName()
         {
-            return Preferences.Get(GetString(Resource.String.Satellite_Browse_Source), Fragment_Preferences.SatelliteBrowseSource);
+            return Preferences.Get(GetString(Resource.String.Satellite_Browse_Source), AppSettings.SatelliteBrowseSource);
         }
 
         /// <summary>Whether <paramref name="sourceName"/> is the name of the provider <paramref name="expected"/>. The case does not matter.</summary>
@@ -103,13 +103,13 @@ namespace hajk
         /// <summary>A tile is stale once it is at least OfflineMaxAge days old.</summary>
         internal static bool IsStale(DateTime createDateUtc)
         {
-            return (DateTime.UtcNow - createDateUtc).TotalDays >= Fragment_Preferences.OfflineMaxAge;
+            return (DateTime.UtcNow - createDateUtc).TotalDays >= AppSettings.OfflineMaxAgeDays;
         }
 
         /// <summary>Tiles created after this moment are fresh, tiles created at or before it are stale.</summary>
         internal static DateTime GetFreshnessCutoffUtc()
         {
-            return DateTime.UtcNow.AddDays(-Fragment_Preferences.OfflineMaxAge);
+            return DateTime.UtcNow.AddDays(-AppSettings.OfflineMaxAgeDays);
         }
 
         /// <summary>Fills the {z}/{x}/{y} placeholders. <paramref name="y"/> must be the OSM (XYZ) row, not the TMS row.</summary>
@@ -128,13 +128,13 @@ namespace hajk
         /// <summary>Resolves a tile source into a URL template. It is the tile source selected in the preferences, unless a name is given.</summary>
         internal static TileServerLookup ResolveTileServer(string? sourceName = null)
         {
-            return ResolveSource(Fragment_Preferences.MapSources, sourceName ?? GetBrowseSourceName());
+            return ResolveSource(AppSettings.MapSources, sourceName ?? GetBrowseSourceName());
         }
 
         /// <summary>Resolves the satellite imagery provider selected in the preferences into what is needed to download its tiles.</summary>
         internal static TileServerLookup ResolveSatelliteTileServer()
         {
-            return ResolveSource(Fragment_Preferences.SatelliteSources, GetSatelliteSourceName());
+            return ResolveSource(AppSettings.SatelliteSources, GetSatelliteSourceName());
         }
 
         private static TileServerLookup ResolveSource(IReadOnlyList<MapSource> sources, string sourceName)
@@ -296,7 +296,7 @@ namespace hajk
 
                 TileServerLookup server = OrOpenStreetMap(selected);
 
-                string databasePath = Path.Combine(Fragment_Preferences.MapFolder, server.SourceName + MbTilesFileExtension);
+                string databasePath = Path.Combine(AppSettings.MapFolder, server.SourceName + MbTilesFileExtension);
                 var cache = new MbTileCache(databasePath, TileFormat, MapAttribution.GetDatabaseAttribution(server.SourceName));
 
                 MbTileCache? persistentCache = null;
@@ -311,7 +311,7 @@ namespace hajk
                     cache.Dispose();
                 }
 
-                var schema = new GlobalSphericalMercator(Fragment_Preferences.MinZoom, Fragment_Preferences.MaxZoom);
+                var schema = new GlobalSphericalMercator(AppSettings.MinZoom, AppSettings.MaxZoom);
                 string userAgent = server.DisplayName + UserAgentSuffix;
 
                 IEnumerable<string>? serverNodes = IsSource(server.SourceName, OpenStreetMapSourceName)
@@ -401,21 +401,21 @@ namespace hajk
 
         private static int GetSatelliteMaxZoom(string sourceName)
         {
-            MapSource? source = Fragment_Preferences.SatelliteSources.FirstOrDefault(x => IsSource(x.Name, sourceName));
+            MapSource? source = AppSettings.SatelliteSources.FirstOrDefault(x => IsSource(x.Name, sourceName));
 
-            return source?.MaxZoom ?? Fragment_Preferences.MaxZoom;
+            return source?.MaxZoom ?? AppSettings.MaxZoom;
         }
 
         internal static string GetSatelliteDatabasePath(string sourceName)
         {
-            return Path.Combine(Fragment_Preferences.MapFolder, sourceName + SatelliteDatabaseSuffix + MbTilesFileExtension);
+            return Path.Combine(AppSettings.MapFolder, sourceName + SatelliteDatabaseSuffix + MbTilesFileExtension);
         }
 
         private static void EnsureMapFolderExists()
         {
             try
             {
-                Directory.CreateDirectory(Fragment_Preferences.MapFolder);
+                Directory.CreateDirectory(AppSettings.MapFolder);
             }
             catch (Exception ex)
             {
@@ -425,7 +425,7 @@ namespace hajk
 
         /// <param name="attribution">The attribution of the tiles. Null: the attribution that is in the database (if any) stays.</param>
         /// <param name="maxZoom">The highest zoom level of the tiles, for the metadata of the database.</param>
-        public static SQLiteConnection? OpenOrCreateDatabase(string? filename, string? format, string? attribution, int maxZoom = Fragment_Preferences.MaxZoom)
+        public static SQLiteConnection? OpenOrCreateDatabase(string? filename, string? format, string? attribution, int maxZoom = AppSettings.MaxZoom)
         {
             if (string.IsNullOrEmpty(filename))
             {
@@ -447,7 +447,7 @@ namespace hajk
                 connection.CreateIndex("createdate_index", "tiles", "createDate");
 
                 string appName = GetString(Resource.String.app_name);
-                string minZoom = Fragment_Preferences.MinZoom.ToString(CultureInfo.InvariantCulture);
+                string minZoom = AppSettings.MinZoom.ToString(CultureInfo.InvariantCulture);
 
                 var metaList = new List<MbTilesMetadata>
                 {

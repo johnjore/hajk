@@ -69,8 +69,8 @@ namespace hajk
                 string timestamp = DateTime.Now.ToString(SafServices.BackupTimestampFormat, CultureInfo.InvariantCulture);
                 string fileName = $"POI-{FileNameSanitizer.Sanitize(name)}-{timestamp}.gpx";
 
-                Directory.CreateDirectory(Fragment_Preferences.ShareFolder);
-                tempFile = Path.Combine(Fragment_Preferences.ShareFolder, fileName);
+                Directory.CreateDirectory(AppSettings.ShareFolder);
+                tempFile = Path.Combine(AppSettings.ShareFolder, fileName);
 
                 string path = tempFile;
                 await Task.Run(() => WriteGpxFile(gpx, path, pois.Count));

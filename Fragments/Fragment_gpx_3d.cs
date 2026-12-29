@@ -543,7 +543,7 @@ namespace hajk.Fragments
                         routeGeometry.TerrainSurfaceCorrectionCount);
 
                     stageTimer.Restart();
-                    var pois = Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b)
+                    var pois = Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui)
                         ? await POIDatabase.GetAllPOIsAsync()
                         : new List<GPXDataPOI>();
                     var poiIcons = new List<string>();
@@ -1246,7 +1246,7 @@ namespace hajk.Fragments
             }
 
             long timingStart = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
-            int zoom = Fragment_Preferences.Elevation_Tile_Zoom;
+            int zoom = AppSettings.ElevationTileZoom;
             var (tileX, tileY) = GetTileIndex(northing, easting, zoom);
             if (diagnostics != null)
                 diagnostics.TileIndexTicks += Stopwatch.GetTimestamp() - timingStart;
@@ -1423,7 +1423,7 @@ namespace hajk.Fragments
             //The cache of the tile source that the map shows, or the offline database of the satellite imagery provider
             string databasePath = imagery == MapImagery.Satellite
                 ? TileCache.GetSatelliteDatabasePath(TileCache.GetSatelliteSourceName())
-                : System.IO.Path.Combine(Fragment_Preferences.MapFolder,
+                : System.IO.Path.Combine(AppSettings.MapFolder,
                     TileCache.ResolveBrowseTileServer().SourceName + TileCache.MbTilesFileExtension);
             if (!File.Exists(databasePath) || routeSegments.Count == 0)
             {

@@ -43,8 +43,8 @@ namespace hajk.Fragments
                 return view;
             }
 
-            fields.Zone.Text = Preferences.Get(MapUtmZoneKey, Fragment_Preferences.DefaultUTMZone);
-            fields.Scale.Text = Preferences.Get(MapScaleKey, Fragment_Preferences.DefaultMapScale).ToString(CultureInfo.InvariantCulture);
+            fields.Zone.Text = Preferences.Get(MapUtmZoneKey, AppSettings.DefaultUtmZone);
+            fields.Scale.Text = Preferences.Get(MapScaleKey, AppSettings.DefaultMapScale).ToString(CultureInfo.InvariantCulture);
 
             addButton.Click += async (_, _) => await AddPoiAsync(fields, addButton);
 
