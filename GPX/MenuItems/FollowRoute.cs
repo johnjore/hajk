@@ -34,7 +34,7 @@ namespace hajk.GPX
             activeRoute.Metadata.keywords = id.ToString();
             MainActivity.ActiveRoute = activeRoute;
 
-            if (GPXUtils.GPXUtils.GetStartPoint(activeRoute) is { } start)
+            if (GPXUtils.GpxGeometry.GetStartPoint(activeRoute) is { } start)
             {
                 DisplayMapItems.ZoomToMaximum((double)start.lat, (double)start.lon);
             }

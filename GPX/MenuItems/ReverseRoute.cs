@@ -55,7 +55,7 @@ namespace hajk.GPX
 
                 record.Name += ReversedSuffix;
                 record.Description += ReversedSuffix;
-                if (GPXUtils.GPXUtils.GetStartPoint(reversed) is { } start)
+                if (GPXUtils.GpxGeometry.GetStartPoint(reversed) is { } start)
                 {
                     record.GPXStartLocation = GPXUtils.PositionHandler.FormatLatLon((double)start.lat, (double)start.lon);
                 }

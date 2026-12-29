@@ -364,7 +364,7 @@ namespace hajk
                         return;
                     }
 
-                    double distance_m = new PositionHandler().CalculateDistance(ToPosition(previous), ToPosition(waypoint), DistanceType.Meters);
+                    double distance_m = PositionHandler.CalculateDistance(GPXUtils.GpxGeometry.ToPosition(previous), GPXUtils.GpxGeometry.ToPosition(waypoint));
                     double speed = distance_m / elapsed.TotalSeconds;
                     if (speed > MaxSpeedMetersPerSecond)
                     {
@@ -410,19 +410,13 @@ namespace hajk
             return double.TryParse(waypoint.cmt, NumberStyles.Float, CultureInfo.InvariantCulture, out double raw) ? raw : (double)waypoint.ele;
         }
 
-        private static GPXUtils.Position ToPosition(wptType waypoint)
-        {
-            return new GPXUtils.Position((double)waypoint.lat, (double)waypoint.lon, 0, false, null);
-        }
-
         private static double CalculateDistanceMeters(IReadOnlyList<wptType> waypoints)
         {
-            PositionHandler handler = new();
             double distance_m = 0;
 
             for (int i = 1; i < waypoints.Count; i++)
             {
-                distance_m += handler.CalculateDistance(ToPosition(waypoints[i - 1]), ToPosition(waypoints[i]), DistanceType.Meters);
+                distance_m += PositionHandler.CalculateDistance(GPXUtils.GpxGeometry.ToPosition(waypoints[i - 1]), GPXUtils.GpxGeometry.ToPosition(waypoints[i]));
             }
 
             return distance_m;
@@ -839,7 +833,7 @@ namespace hajk
                     return;
                 }
 
-                GPXUtils.Position here = new(fix.Latitude, fix.Longitude, 0, false, null);
+                GPXUtils.Position here = new(fix.Latitude, fix.Longitude);
                 int maxDistance_m = Utils.Misc.GetIntPreference(OffRouteDistanceKey, AppSettings.OffTrackDistanceWarningMeters, 1);
 
                 if (IsOnRoute(route, here, maxDistance_m))
@@ -865,7 +859,7 @@ namespace hajk
         {
             foreach (wptType point in points)
             {
-                if (CrossTrackCalculations.CalculateDistance(point, position) <= maxDistance_m)
+                if (PositionHandler.CalculateDistance(GPXUtils.GpxGeometry.ToPosition(point), position) <= maxDistance_m)
                 {
                     return true;
                 }
@@ -885,8 +879,8 @@ namespace hajk
 
         private static bool IsNearLine(wptType a, wptType b, GPXUtils.Position position, double maxDistance_m)
         {
-            Tuple<double[], double> crossTrack = CrossTrackCalculations.CalculateCrossTrackDistance(a, b, position);
-            double crossTrackDistance_m = crossTrack.Item2;
+            var crossTrack = CrossTrackCalculations.CalculateCrossTrackDistance(a, b, position);
+            double crossTrackDistance_m = crossTrack.Distance;
 
             //Not a number when a and b are the same point, and then there is no line
             if (double.IsNaN(crossTrackDistance_m) || crossTrackDistance_m > maxDistance_m)
@@ -895,11 +889,11 @@ namespace hajk
             }
 
             //The cross track distance is to the whole great circle through a and b. The closest point must be between them
-            GPXUtils.Position closest = CrossTrackCalculations.CalculateCrossTrackPosition(a, b, position, crossTrack.Item1);
-            double ab_m = CrossTrackCalculations.CalculateDistance(a, b);
+            GPXUtils.Position closest = CrossTrackCalculations.CalculateCrossTrackPosition(a, b, position, crossTrack.Normal);
+            double ab_m = PositionHandler.CalculateDistance(GPXUtils.GpxGeometry.ToPosition(a), GPXUtils.GpxGeometry.ToPosition(b));
 
-            return CrossTrackCalculations.CalculateDistance(a, closest) <= ab_m
-                && CrossTrackCalculations.CalculateDistance(b, closest) <= ab_m;
+            return PositionHandler.CalculateDistance(GPXUtils.GpxGeometry.ToPosition(a), closest) <= ab_m
+                && PositionHandler.CalculateDistance(GPXUtils.GpxGeometry.ToPosition(b), closest) <= ab_m;
         }
 
         private static void WarnOffRoute()

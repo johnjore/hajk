@@ -118,7 +118,7 @@ namespace hajk.Fragments
                 Position? mapPosition = null;
                 if (Arguments != null && Arguments.ContainsKey(MapLatitudeKey) && Arguments.ContainsKey(MapLongitudeKey))
                 {
-                    mapPosition = new Position(Arguments.GetDouble(MapLatitudeKey), Arguments.GetDouble(MapLongitudeKey), 0, false, null);
+                    mapPosition = new Position(Arguments.GetDouble(MapLatitudeKey), Arguments.GetDouble(MapLongitudeKey));
                 }
 
                 if (RecordTrack.IsRecording)
@@ -152,7 +152,7 @@ namespace hajk.Fragments
                 return null;
             }
 
-            return new Position(location.Latitude, location.Longitude, location.Altitude, location.HasAltitude, null);
+            return new Position(location.Latitude, location.Longitude, location.Altitude, location.HasAltitude);
         }
     }
 }

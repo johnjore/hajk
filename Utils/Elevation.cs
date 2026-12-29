@@ -60,7 +60,7 @@ namespace hajk
             int zoom = AppSettings.ElevationTileZoom;
             if (segments.All(segment => segment.Count == 0))
             {
-                return GPXUtils.GPXUtils.GetTileRange(zoom, gpx)?.ToList() ?? [];
+                return GPXUtils.GpxGeometry.GetTileRange(zoom, gpx)?.ToList() ?? [];
             }
 
             return TileCorridor.GetTiles(segments, zoom)
@@ -247,8 +247,8 @@ namespace hajk
 
         private static AwesomeTiles.Tile? GetTile(double latitude, double longitude)
         {
-            var position = new Position(latitude, longitude, 0, false, null);
-            return GPXUtils.GPXUtils.GetTileRange(AppSettings.ElevationTileZoom, position)?.FirstOrDefault();
+            var position = new Position(latitude, longitude);
+            return GPXUtils.GpxGeometry.GetTileRange(AppSettings.ElevationTileZoom, position)?.FirstOrDefault();
         }
 
         #endregion

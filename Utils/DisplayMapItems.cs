@@ -545,8 +545,6 @@ namespace hajk
                 features.Add(CreateEndMarker(lineString.StartPoint, Mapsui.Styles.Color.Green));
 
                 //Add arrow halfway between waypoints and highlight routing points
-                var positionHandler = new PositionHandler();
-
                 for (int i = 0; i < coords.Length - 1; i++)
                 {
                     Coordinate current = coords[i];
@@ -563,7 +561,7 @@ namespace hajk
                         MaxVisible = MarkerMaxVisible,
                         MinVisible = 0.0f,
                         RotateWithMap = true,
-                        SymbolRotation = positionHandler.CalculateProjectedBearing(current.X, current.Y, next.X, next.Y),
+                        SymbolRotation = GPXUtils.PositionHandler.CalculateProjectedBearing(current.X, current.Y, next.X, next.Y),
                         Offset = new Offset(0, 0),
                     });
                     features.Add(arrow);

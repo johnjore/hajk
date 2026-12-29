@@ -494,7 +494,7 @@ namespace hajk.Fragments
 
                 MPoint world = e.WorldPosition;
                 (double longitude, double latitude) = SphericalMercator.ToLonLat(world.X, world.Y);
-                _tappedPosition = new Position(latitude, longitude, 0, false, null);
+                _tappedPosition = new Position(latitude, longitude);
                 Log.Debug("Fragment_map - Tapped at {Latitude}, {Longitude}", latitude, longitude);
 
                 //The next tap places the POI that is being moved. This is checked before "Create POI?", so the DoubleTap

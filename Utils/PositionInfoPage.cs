@@ -122,7 +122,7 @@ namespace hajk
             //The hours are the total, not the hours of the day, as a recording can last longer than a day
             string summary = string.Format(Android.App.Application.Context.GetString(Resource.String.waypoints_duration), count, $"{(int)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}");
 
-            (int ascent_m, int descent_m, int distance_m) = GPXUtils.GPXUtils.CalculateElevationDistanceData(waypoints, 0, count - 1);
+            (int ascent_m, int descent_m, int distance_m) = GPXUtils.GpxGeometry.CalculateElevationDistanceData(waypoints, 0, count - 1);
             ElevationProfile profile = CreateProfile(waypoints, 0, ToEnd, 0, WalkedLine, NoFill, Android.App.Application.Context.GetString(Resource.String.walked));
 
             return new RecordedInfo(summary, ascent_m, descent_m, distance_m, profile);
@@ -163,7 +163,7 @@ namespace hajk
                     return new RouteInfo(Android.App.Application.Context.GetString(Resource.String.cannot_calculate_route_position), wholeRoute);
                 }
 
-                (int ascent_m, int descent_m, int distance_m) = GPXUtils.GPXUtils.CalculateElevationDistanceData(route.rtept, gpsIndex, mapIndex);
+                (int ascent_m, int descent_m, int distance_m) = GPXUtils.GpxGeometry.CalculateElevationDistanceData(route.rtept, gpsIndex, mapIndex);
 
                 //The values are in the order of the route. Towards its start, what goes up in that order goes down
                 if (mapIndex < gpsIndex)
@@ -172,10 +172,9 @@ namespace hajk
                 }
 
                 //The GPS position and the tapped position are not exactly on the waypoints
-                PositionHandler positionHandler = new();
                 double totalDistance_m = distance_m
-                    + positionHandler.CalculateDistance(gpsOnRoute, gpsPosition, GPXUtils.DistanceType.Meters)
-                    + positionHandler.CalculateDistance(mapOnRoute, mapPosition, GPXUtils.DistanceType.Meters);
+                    + PositionHandler.CalculateDistance(gpsOnRoute, gpsPosition)
+                    + PositionHandler.CalculateDistance(mapOnRoute, mapPosition);
 
                 string mapPositionText = $"{DistanceSymbol} {Utils.Misc.KMvsM(totalDistance_m)} / {UpSymbol} {ascent_m:N0}m / {DownSymbol} {descent_m:N0}m";
 
@@ -357,14 +356,13 @@ namespace hajk
                 firstIndex = Math.Max(firstIndex, 0);
                 lastIndex = Math.Min(lastIndex, waypoints.Count - 1);
 
-                PositionHandler positionHandler = new();
                 wptType? previous = null;
 
                 for (int i = firstIndex; i <= lastIndex; i++)
                 {
                     wptType current = waypoints[i];
 
-                    double step_m = previous == null ? 0 : positionHandler.CalculateDistance(GPXUtils.GPXUtils.ToPosition(previous), GPXUtils.GPXUtils.ToPosition(current), GPXUtils.DistanceType.Meters);
+                    double step_m = previous == null ? 0 : PositionHandler.CalculateDistance(GPXUtils.GpxGeometry.ToPosition(previous), GPXUtils.GpxGeometry.ToPosition(current));
                     distance_m += step_m;
                     previous = current;
 
