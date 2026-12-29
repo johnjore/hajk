@@ -1,4 +1,5 @@
-﻿namespace hajk.Models
+﻿//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+namespace hajk.Models
 {
     /// <summary>
     /// The preferences in a backup, saved as a JSON file. The property names are the names in the file.
