@@ -67,12 +67,6 @@
           </intent-filter>
 
         </activity>
-        <service 
-		    android:name=".LocationForegroundService"
-		    android:foregroundServiceType="location"
-		    android:exported="false">
-	    </service>
-
 	    <!--
             Used to "Share" GPX and mapfiles with other applications
         -->

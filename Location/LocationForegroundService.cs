@@ -17,7 +17,7 @@ namespace hajk
     /// can touch the map and the views directly.
     /// </para>
     /// </summary>
-    [Service(ForegroundServiceType = Android.Content.PM.ForegroundService.TypeLocation)]
+    [Service(Exported = false, ForegroundServiceType = Android.Content.PM.ForegroundService.TypeLocation)]
     public class LocationForegroundService : Service, ILocationListener
     {
         private static volatile Android.Locations.Location? _currentLocation;
