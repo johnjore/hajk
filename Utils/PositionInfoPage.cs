@@ -307,6 +307,7 @@ namespace hajk
 
         /// <summary>
         /// The route in a GPX file. A track is turned into a route, so that it can be used in the same way.
+        /// The segments of the track are joined, so that the whole track is covered.
         /// </summary>
         private static rteType? GetRoute(GpxClass gpx)
         {
@@ -316,7 +317,8 @@ namespace hajk
                 return route;
             }
 
-            return gpx.Tracks.FirstOrDefault()?.ToRoutes().FirstOrDefault();
+            IEnumerable<wptType>? trackPoints = gpx.Tracks.FirstOrDefault()?.trkseg.SelectMany(segment => segment.trkpt);
+            return trackPoints == null ? null : new rteType { rtept = new wptTypeCollection(trackPoints) };
         }
 
         #endregion
