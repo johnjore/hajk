@@ -241,7 +241,6 @@
 <string name="import_gpx">Import</string>
 <string name="yes">Yes</string>
 <string name="no">No</string>
-<string name="unnamed">(unnamed)</string>
 <string name="offline_map">Offline Map</string>
 <string name="download_map_for_offline_usage_question">Download map for offline usage?</string>
 <string name="failed_to_import_pois">Failed to import {0} of {1} POIs</string>
