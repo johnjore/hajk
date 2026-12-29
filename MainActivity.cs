@@ -282,7 +282,7 @@ namespace hajk
             }
 
             Intent locationServiceIntent = new(this, typeof(LocationForegroundService));
-            locationServiceIntent.SetAction(Fragment_Preferences.ACTION_START_SERVICE);
+            locationServiceIntent.SetAction(LocationForegroundService.ActionStart);
             if (OperatingSystem.IsAndroidVersionAtLeast(26))
             {
                 StartForegroundService(locationServiceIntent);
@@ -641,7 +641,6 @@ namespace hajk
 
                 //Location Service
                 Intent locationServiceIntent = new(this, typeof(LocationForegroundService));
-                locationServiceIntent.SetAction(Fragment_Preferences.ACTION_STOP_SERVICE);
                 StopService(locationServiceIntent);
 
                 //Cleanup Log file

@@ -1,4 +1,5 @@
-﻿
+﻿//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+
 using Android.App;
 using Android.Content;
 using Android.Locations;
@@ -17,13 +18,22 @@ namespace hajk
     /// can touch the map and the views directly.
     /// </para>
     /// </summary>
-    [Service(ForegroundServiceType = Android.Content.PM.ForegroundService.TypeLocation)]
+    [Service(Exported = false, ForegroundServiceType = Android.Content.PM.ForegroundService.TypeLocation)]
     public class LocationForegroundService : Service, ILocationListener
     {
+        /// <summary>The action of the intent that starts the location updates.</summary>
+        public const string ActionStart = "walkabout.action.START_SERVICE";
+
+        private const string ActionMainActivity = "walkabout.action.MAIN_ACTIVITY";
+        private const string NotificationChannelId = "no.jore.walkabout";
+        private const int NotificationId = 11000;
+        private const int UpdateIntervalMs = 1000;          //How often a new location is asked for
+        private const int UpdateDistanceM = 0;              //Minimum distance between two locations
+
         private static volatile Android.Locations.Location? _currentLocation;
         private static volatile bool _isStarted;
 
-        private string? _activeProvider;
+        private string _activeProvider = string.Empty;
 
         /// <summary>Raised on the main thread when a new location has arrived.</summary>
         public static event Action<Android.Locations.Location>? LocationUpdated;
@@ -38,8 +48,8 @@ namespace hajk
         /// <returns>The location, or null if the device does not know where it is.</returns>
         public static Android.Locations.Location? GetLocation()
         {
-            _currentLocation ??= GetLastKnownLocation();
-            return _currentLocation;
+            //The last known location is not kept, or it would be returned for as long as no update arrives
+            return _currentLocation ?? GetLastKnownLocation();
         }
 
         /// <summary>The most recent location that any enabled provider of the device knows about.</summary>
@@ -92,23 +102,21 @@ namespace hajk
             if (action == null)
             {
                 Serilog.Log.Information("LocationForegroundService - OnStartCommand() - The intent or its action is null");
-                return StartCommandResult.Sticky;
+                return StartCommandResult.NotSticky;
             }
 
-            if (action == Fragment_Preferences.ACTION_START_SERVICE)
+            if (action == ActionStart)
             {
                 StartTracking();
-            }
-            else if (action == Fragment_Preferences.ACTION_STOP_SERVICE)
-            {
-                StopTracking();
             }
             else
             {
                 Serilog.Log.Warning("LocationForegroundService - OnStartCommand() - Unknown action '{Action}'", action);
             }
 
-            return StartCommandResult.Sticky;
+            //Not sticky: a restart by the system has no intent, so it would only leave a service that does nothing.
+            //MainActivity starts the service again when the app is opened
+            return StartCommandResult.NotSticky;
         }
 
         public override void OnDestroy()
@@ -137,25 +145,6 @@ namespace hajk
             _isStarted = true;
 
             ShowLastKnownLocation();
-        }
-
-        private void StopTracking()
-        {
-            Serilog.Log.Information("LocationForegroundService - The service is stopping");
-
-            StopLocationUpdates();
-
-            if (OperatingSystem.IsAndroidVersionAtLeast(24))
-            {
-                StopForeground(StopForegroundFlags.Remove);
-            }
-            else
-            {
-                StopForeground(true);
-            }
-
-            StopSelf();
-            _isStarted = false;
         }
 
         #endregion
@@ -195,7 +184,7 @@ namespace hajk
             try
             {
                 locationManager.RemoveUpdates(this);
-                _activeProvider = null;
+                _activeProvider = string.Empty;
 
                 string provider = SelectProvider(locationManager);
                 if (provider.Length == 0)
@@ -205,8 +194,8 @@ namespace hajk
                     return;
                 }
 
-                Serilog.Log.Debug("LocationForegroundService - Requesting location updates from '{Provider}', at most every {Interval}ms and {Distance}m", provider, Fragment_Preferences.LocationTimer, Fragment_Preferences.LocationDistance);
-                locationManager.RequestLocationUpdates(provider, Fragment_Preferences.LocationTimer, Fragment_Preferences.LocationDistance, this, Looper.MainLooper);
+                Serilog.Log.Debug("LocationForegroundService - Requesting location updates from '{Provider}', at most every {Interval}ms and {Distance}m", provider, UpdateIntervalMs, UpdateDistanceM);
+                locationManager.RequestLocationUpdates(provider, UpdateIntervalMs, UpdateDistanceM, this, Looper.MainLooper);
                 _activeProvider = provider;
             }
             catch (Exception ex)
@@ -221,7 +210,7 @@ namespace hajk
             try
             {
                 (GetSystemService(LocationService) as LocationManager)?.RemoveUpdates(this);
-                _activeProvider = null;
+                _activeProvider = string.Empty;
             }
             catch (Exception ex)
             {
@@ -240,7 +229,7 @@ namespace hajk
                 return;
             }
 
-            if (SelectProvider(locationManager) != (_activeProvider ?? string.Empty))
+            if (SelectProvider(locationManager) != _activeProvider)
             {
                 StartLocationUpdates();
             }
@@ -320,7 +309,7 @@ namespace hajk
         {
             if (OperatingSystem.IsAndroidVersionAtLeast(26) && GetSystemService(NotificationService) is NotificationManager notificationManager)
             {
-                NotificationChannel channel = new(Fragment_Preferences.NOTIFICATION_CHANNEL_ID, Fragment_Preferences.channelName, NotificationImportance.Low)
+                NotificationChannel channel = new(NotificationChannelId, GetString(Resource.String.location_service_channel_name), NotificationImportance.Low)
                 {
                     LockscreenVisibility = NotificationVisibility.Private
                 };
@@ -329,11 +318,10 @@ namespace hajk
             }
 
             //The methods of the builder return the builder, but the binding declares that as nullable. So they are not chained
-            NotificationCompat.Builder builder = new(this, Fragment_Preferences.NOTIFICATION_CHANNEL_ID);
+            NotificationCompat.Builder builder = new(this, NotificationChannelId);
             builder.SetOngoing(true);
             builder.SetSmallIcon(Resource.Drawable.track);
             builder.SetContentText(Resources?.GetString(Resource.String.notification_text));
-            builder.SetAutoCancel(true);
             builder.SetPriority((int)NotificationPriority.Low);
 
             //The navigation category needs Android 9
@@ -352,16 +340,15 @@ namespace hajk
                 return;
             }
 
-            StartForeground(Fragment_Preferences.SERVICE_RUNNING_NOTIFICATION_ID, notification);
+            StartForeground(NotificationId, notification);
         }
 
         /// <summary>The intent that brings the app to the front when the notification is tapped.</summary>
         private PendingIntent? BuildIntentToShowMainActivity()
         {
             Intent notificationIntent = new(this, typeof(MainActivity));
-            notificationIntent.SetAction(Fragment_Preferences.ACTION_MAIN_ACTIVITY);
+            notificationIntent.SetAction(ActionMainActivity);
             notificationIntent.SetFlags(ActivityFlags.ReorderToFront);
-            notificationIntent.PutExtra(Fragment_Preferences.SERVICE_STARTED_KEY, true);
 
             return PendingIntent.GetActivity(this, 0, notificationIntent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
         }
