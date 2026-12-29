@@ -38,8 +38,8 @@ namespace hajk
         /// <returns>The location, or null if the device does not know where it is.</returns>
         public static Android.Locations.Location? GetLocation()
         {
-            _currentLocation ??= GetLastKnownLocation();
-            return _currentLocation;
+            //The last known location is not kept, or it would be returned for as long as no update arrives
+            return _currentLocation ?? GetLastKnownLocation();
         }
 
         /// <summary>The most recent location that any enabled provider of the device knows about.</summary>
@@ -92,7 +92,7 @@ namespace hajk
             if (action == null)
             {
                 Serilog.Log.Information("LocationForegroundService - OnStartCommand() - The intent or its action is null");
-                return StartCommandResult.Sticky;
+                return StartCommandResult.NotSticky;
             }
 
             if (action == Fragment_Preferences.ACTION_START_SERVICE)
@@ -104,7 +104,9 @@ namespace hajk
                 Serilog.Log.Warning("LocationForegroundService - OnStartCommand() - Unknown action '{Action}'", action);
             }
 
-            return StartCommandResult.Sticky;
+            //Not sticky: a restart by the system has no intent, so it would only leave a service that does nothing.
+            //MainActivity starts the service again when the app is opened
+            return StartCommandResult.NotSticky;
         }
 
         public override void OnDestroy()
