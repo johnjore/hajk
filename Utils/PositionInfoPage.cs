@@ -164,6 +164,12 @@ namespace hajk
 
                 (int ascent_m, int descent_m, int distance_m) = GPXUtils.GPXUtils.CalculateElevationDistanceData(route.rtept, gpsIndex, mapIndex);
 
+                //The values are in the order of the route. Towards its start, what goes up in that order goes down
+                if (mapIndex < gpsIndex)
+                {
+                    (ascent_m, descent_m) = (descent_m, ascent_m);
+                }
+
                 //The GPS position and the tapped position are not exactly on the waypoints
                 PositionHandler positionHandler = new();
                 double totalDistance_m = distance_m
