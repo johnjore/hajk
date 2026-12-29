@@ -1,5 +1,4 @@
 ﻿using Android.Content;
-using Android.Provider;
 using AndroidX.Fragment.App;
 using hajk.Fragments;
 using Microsoft.Win32.SafeHandles;
@@ -129,7 +128,7 @@ namespace hajk
         {
             try
             {
-                (string? name, long size) = QueryFile(context, uri);
+                (string? name, long size) = Utils.Misc.QueryFile(context, uri);
                 Serilog.Log.Information("Restore - Unpacking '{FileName}', the provider says {Size} bytes", name, size);
 
                 //Files of an earlier restore must not end up in this one
@@ -300,33 +299,6 @@ namespace hajk
                 Directory.CreateDirectory(destinationFolder);
                 File.Move(file, Path.Combine(destinationFolder, Path.GetFileName(file)), overwrite: true);
             }
-        }
-
-        /// <returns>The name and the size in bytes of the file. The name is <c>null</c> and the size -1 if the provider does not know them.</returns>
-        private static (string? Name, long Size) QueryFile(Context context, Android.Net.Uri uri)
-        {
-            using var cursor = context.ContentResolver?.Query(uri, null, null, null, null);
-            if (cursor == null || !cursor.MoveToFirst())
-            {
-                return (null, -1);
-            }
-
-            string? name = null;
-            long size = -1;
-
-            int nameIndex = cursor.GetColumnIndex(IOpenableColumns.DisplayName);
-            if (nameIndex >= 0 && !cursor.IsNull(nameIndex))
-            {
-                name = cursor.GetString(nameIndex);
-            }
-
-            int sizeIndex = cursor.GetColumnIndex(IOpenableColumns.Size);
-            if (sizeIndex >= 0 && !cursor.IsNull(sizeIndex))
-            {
-                size = cursor.GetLong(sizeIndex);
-            }
-
-            return (name, size);
         }
     }
 }

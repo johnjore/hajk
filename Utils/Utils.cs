@@ -10,6 +10,33 @@ namespace Utils
 {
     public static class Misc
     {
+        /// <returns>The name and the size in bytes of the file. The name is <c>null</c> and the size -1 if the provider does not know them.</returns>
+        public static (string? Name, long Size) QueryFile(Android.Content.Context context, Android.Net.Uri uri)
+        {
+            using var cursor = context.ContentResolver?.Query(uri, null, null, null, null);
+            if (cursor == null || !cursor.MoveToFirst())
+            {
+                return (null, -1);
+            }
+
+            string? name = null;
+            long size = -1;
+
+            int nameIndex = cursor.GetColumnIndex(Android.Provider.IOpenableColumns.DisplayName);
+            if (nameIndex >= 0 && !cursor.IsNull(nameIndex))
+            {
+                name = cursor.GetString(nameIndex);
+            }
+
+            int sizeIndex = cursor.GetColumnIndex(Android.Provider.IOpenableColumns.Size);
+            if (sizeIndex >= 0 && !cursor.IsNull(sizeIndex))
+            {
+                size = cursor.GetLong(sizeIndex);
+            }
+
+            return (name, size);
+        }
+
         private const string InitialMapFile = "OpenStreetMap.mbtiles";
 
         /// <summary>
