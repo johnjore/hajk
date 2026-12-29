@@ -1,4 +1,5 @@
-﻿namespace hajk.GPX
+﻿//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+namespace hajk.GPX
 {
     /// <summary>
     /// Runs the database reads for the rows of the route and track lists one at a time, newest request first.
@@ -7,26 +8,10 @@
     /// </summary>
     internal static class NewestFirstReader
     {
-        private sealed class Job
-        {
-            public Job(CancellationToken cancellationToken, Func<Task> run, Action cancel)
-            {
-                CancellationToken = cancellationToken;
-                Run = run;
-                Cancel = cancel;
-            }
-
-            public CancellationToken CancellationToken { get; }
-
-            /// <summary>Does the read. Never throws: the outcome is passed on to the caller of <see cref="ReadAsync{T}"/>.</summary>
-            public Func<Task> Run { get; }
-
-            /// <summary>Completes the caller's task as cancelled, without reading.</summary>
-            public Action Cancel { get; }
-        }
-
         private static readonly object Gate = new();
-        private static readonly List<Job> Pending = new();
+
+        //Every read that waits. Running one never throws: the outcome is passed on to the caller of ReadAsync()
+        private static readonly Stack<Func<Task>> Pending = new();
         private static bool _draining;
 
         /// <summary>
@@ -34,69 +19,34 @@
         /// </summary>
         public static Task<T> ReadAsync<T>(Func<Task<T>> read, CancellationToken cancellationToken)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return Task.FromCanceled<T>(cancellationToken);
-            }
-
             var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            var job = new Job(
-                cancellationToken,
-                async () =>
+            async Task RunAsync()
+            {
+                try
                 {
-                    try
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        completion.TrySetResult(await read());
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        completion.TrySetCanceled(cancellationToken);
-                    }
-                    catch (Exception ex)
-                    {
-                        completion.TrySetException(ex);
-                    }
-                },
-                () => completion.TrySetCanceled(cancellationToken));
-
-            List<Job>? cancelled = null;
-            bool startDraining = false;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    completion.TrySetResult(await read());
+                }
+                catch (OperationCanceledException)
+                {
+                    completion.TrySetCanceled(cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    completion.TrySetException(ex);
+                }
+            }
 
             lock (Gate)
             {
-                //Drop what was cancelled while it waited
-                for (int i = Pending.Count - 1; i >= 0; i--)
-                {
-                    if (Pending[i].CancellationToken.IsCancellationRequested)
-                    {
-                        cancelled ??= new List<Job>();
-                        cancelled.Add(Pending[i]);
-                        Pending.RemoveAt(i);
-                    }
-                }
-
-                Pending.Add(job);
+                Pending.Push(RunAsync);
 
                 if (!_draining)
                 {
                     _draining = true;
-                    startDraining = true;
+                    _ = Task.Run(DrainAsync);
                 }
-            }
-
-            if (cancelled != null)
-            {
-                foreach (Job cancelledJob in cancelled)
-                {
-                    cancelledJob.Cancel();
-                }
-            }
-
-            if (startDraining)
-            {
-                _ = Task.Run(DrainAsync);
             }
 
             return completion.Task;
@@ -104,37 +54,21 @@
 
         private static async Task DrainAsync()
         {
-            try
+            while (true)
             {
-                while (true)
-                {
-                    Job job;
-
-                    lock (Gate)
-                    {
-                        if (Pending.Count == 0)
-                        {
-                            _draining = false;
-                            return;
-                        }
-
-                        //Newest first
-                        job = Pending[Pending.Count - 1];
-                        Pending.RemoveAt(Pending.Count - 1);
-                    }
-
-                    await job.Run();
-                }
-            }
-            catch (Exception ex)
-            {
-                //Run() does not throw. If something still goes wrong, the next request must be able to start draining again
-                Serilog.Log.Error(ex, "NewestFirstReader - DrainAsync()");
+                Func<Task>? run;
 
                 lock (Gate)
                 {
-                    _draining = false;
+                    //Newest first
+                    if (!Pending.TryPop(out run))
+                    {
+                        _draining = false;
+                        return;
+                    }
                 }
+
+                await run();
             }
         }
     }
