@@ -20,7 +20,7 @@ namespace hajk.GPX
             using OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(OfflineMapProgress.AllSteps);
 
             //It tells the user what went wrong, if anything did
-            if (await GpxImporter.UpdateRouteTrackAsync(id, progress))
+            if ((await GpxImporter.UpdateRouteTrackAsync(id, progress)).Updated)
             {
                 Fragment_gpx.mAdapter?.UpdateItems(Fragment_gpx.GPXDisplay);
             }

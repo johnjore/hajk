@@ -152,14 +152,14 @@ namespace hajk.Utilities
                 progress.SetPosition(Resource.String.offline_map_route_position, ++position, total);
                 Log.Information("BulkDownload - Processing '{Name}'", item.Name);
 
-                if (await GpxImporter.UpdateRouteTrackAsync(item.Id, progress))
+                if ((await GpxImporter.UpdateRouteTrackAsync(item.Id, progress)).Downloaded)
                 {
                     succeeded++;
                 }
                 else if (!progress.IsCancelled)
                 {
                     failed++;
-                    Log.Information("BulkDownload - Failed to update '{Name}'", item.Name);
+                    Log.Information("BulkDownload - Failed to download everything for '{Name}'", item.Name);
                 }
             }
 
