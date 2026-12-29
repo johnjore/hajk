@@ -248,7 +248,8 @@ namespace hajk
         }
 
         /// <summary>
-        /// Creates a file in the selected folder, replacing a file with the same name, and lets <paramref name="write"/> fill it.
+        /// Creates a file in the selected folder and lets <paramref name="write"/> fill it. A file with the same name is replaced,
+        /// but only when the new one is complete: a failed write leaves the old file as it was.
         /// </summary>
         /// <returns><c>true</c> if the file was created and written.</returns>
         private static bool WriteFileToFolder(Context context, string fileName, string mimeType, Action<Stream> write)
@@ -260,37 +261,85 @@ namespace hajk
                 return false;
             }
 
-            DocumentFile? targetFile = null;
+            DocumentFile? oldFile = null;
+            DocumentFile? newFile = null;
 
             try
             {
-                // Delete any existing file
-                folder.FindFile(fileName)?.Delete();
+                oldFile = folder.FindFile(fileName);
 
-                targetFile = folder.CreateFile(mimeType, fileName);
-                if (targetFile == null)
+                //While the old file exists, the provider gives the new one another name, or the same name if it allows duplicates
+                newFile = folder.CreateFile(mimeType, fileName);
+                if (newFile == null)
                 {
                     Serilog.Log.Information("SAF - Could not create '{FileName}' in the backup folder", fileName);
                     return false;
                 }
 
-                using Stream? output = targetFile.Uri == null ? null : context.ContentResolver?.OpenOutputStream(targetFile.Uri, "w");
-                if (output == null)
+                //Closed at the end of this block: a provider can report a failed write as late as that
+                using (Stream? output = newFile.Uri == null ? null : context.ContentResolver?.OpenOutputStream(newFile.Uri, "w"))
                 {
-                    Serilog.Log.Information("SAF - Could not open '{Uri}' for writing", targetFile.Uri);
-                    DeleteQuietly(targetFile);
-                    return false;
-                }
+                    if (output == null)
+                    {
+                        Serilog.Log.Information("SAF - Could not open '{Uri}' for writing", newFile.Uri);
+                        DeleteUnlessSame(newFile, oldFile);
+                        return false;
+                    }
 
-                write(output);
-                return true;
+                    write(output);
+                }
             }
             catch (Exception ex)
             {
                 //The streams are closed by now. Don't leave an empty or partial file behind
                 Serilog.Log.Write(ex.LogLevel(), ex, "SAF - Failed to write '{FileName}'", fileName);
-                DeleteQuietly(targetFile);
+                DeleteUnlessSame(newFile, oldFile);
                 return false;
+            }
+
+            if (oldFile != null && !IsSameDocument(oldFile, newFile))
+            {
+                ReplaceFile(oldFile, newFile, fileName);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Deletes the old file and gives the new one its name. The new file is complete, so a failure here is not a failed write:
+        /// both files are kept, or the new one keeps the name the provider gave it.
+        /// </summary>
+        private static void ReplaceFile(DocumentFile oldFile, DocumentFile newFile, string fileName)
+        {
+            try
+            {
+                if (!oldFile.Delete())
+                {
+                    Serilog.Log.Information("SAF - Could not delete the old '{FileName}', the new file is kept next to it", fileName);
+                }
+                else if (newFile.Name != fileName && !newFile.RenameTo(fileName))
+                {
+                    //Not every provider can rename
+                    Serilog.Log.Information("SAF - Could not rename the new file to '{FileName}'", fileName);
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Information(ex, "SAF - Could not replace the old '{FileName}'", fileName);
+            }
+        }
+
+        //A provider could return the existing document instead of creating one, and that must not be deleted
+        private static bool IsSameDocument(DocumentFile first, DocumentFile second)
+        {
+            return first.Uri?.ToString() == second.Uri?.ToString();
+        }
+
+        private static void DeleteUnlessSame(DocumentFile? newFile, DocumentFile? oldFile)
+        {
+            if (newFile != null && (oldFile == null || !IsSameDocument(oldFile, newFile)))
+            {
+                DeleteQuietly(newFile);
             }
         }
 
