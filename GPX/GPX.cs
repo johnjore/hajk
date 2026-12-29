@@ -203,6 +203,10 @@ namespace hajk
         /// </summary>
         public CancellationTokenSource? DetailsLoad { get; set; }
 
+        //The last load started for the route or track this holder is bound to, so that it is not started again while it runs
+        public Task? ThumbnailLoad { get; set; }
+        public Task? ElevationLoad { get; set; }
+
         public GPXViewHolder(Android.Views.View itemview) : base(itemview)
         {
             GPXTypeLogo = itemview.FindViewById<ImageView>(Resource.Id.GPXTypeLogo);
