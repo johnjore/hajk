@@ -857,7 +857,7 @@ namespace hajk
                 //Records saved before the start location was stored
                 if (string.IsNullOrEmpty(record.GPXStartLocation))
                 {
-                    if (GPXUtils.GPXUtils.GetStartPoint(gpx) is { } firstPoint)
+                    if (GPXUtils.GpxGeometry.GetStartPoint(gpx) is { } firstPoint)
                     {
                         record.GPXStartLocation = PositionHandler.FormatLatLon((double)firstPoint.lat, (double)firstPoint.lon);
                     }
@@ -985,7 +985,6 @@ namespace hajk
                 return null;
             }
 
-            var positionHandler = new PositionHandler();
             double maxDistance = AppSettings.ElevationDistanceLookupMeters; //Divvy up the leg in sections
             float distanceMeters = 0.0f;
             var result = new List<Position>(positions.Count);
@@ -998,7 +997,7 @@ namespace hajk
                 //Add elements 0 to n-1
                 result.Add(p1);
 
-                float legMeters = (float)positionHandler.CalculateDistance(p1, p2, DistanceType.Meters);
+                float legMeters = (float)PositionHandler.CalculateDistance(p1, p2);
                 distanceMeters += legMeters;
 
                 if (densify && maxDistance > 0 && legMeters > maxDistance)
@@ -1008,7 +1007,7 @@ namespace hajk
                     for (int j = 1; j < chunks; j++)
                     {
                         var (latitude, longitude) = Utils.Misc.Interpolate(p1, p2, legMeters, (double)legMeters / chunks * j);
-                        result.Add(new Position(latitude, longitude, MissingElevation, false, null));
+                        result.Add(new Position(latitude, longitude, MissingElevation));
                     }
                 }
             }
@@ -1046,7 +1045,7 @@ namespace hajk
 
                 foreach (var shapingPoint in extension.rpt)
                 {
-                    positions.Add(new Position((double)shapingPoint.lat, (double)shapingPoint.lon, 0, false, null));
+                    positions.Add(new Position((double)shapingPoint.lat, (double)shapingPoint.lon));
                 }
             }
 
@@ -1055,7 +1054,7 @@ namespace hajk
 
         private static Position ToPosition(wptType point)
         {
-            return new Position((double)point.lat, (double)point.lon, (double)point.ele, point.eleSpecified, null);
+            return new Position((double)point.lat, (double)point.lon, (double)point.ele, point.eleSpecified);
         }
 
         private static wptType ToWaypoint(Position position)

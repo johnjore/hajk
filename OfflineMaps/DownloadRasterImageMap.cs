@@ -207,7 +207,7 @@ namespace hajk
         {
             if (route == null)
             {
-                return zoom => GPXUtils.GPXUtils.GetTileRange(zoom, bounds);
+                return zoom => GPXUtils.GpxGeometry.GetTileRange(zoom, bounds);
             }
 
             var segments = TileCorridor.GetSegments(route);

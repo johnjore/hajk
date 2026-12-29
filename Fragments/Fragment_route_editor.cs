@@ -376,10 +376,9 @@ namespace hajk.Fragments
             }
 
             (double longitude, double latitude) = SphericalMercator.ToLonLat(args.WorldPosition.X, args.WorldPosition.Y);
-            var handler = new GPXUtils.PositionHandler();
-            var tapped = new GPXUtils.Position(latitude, longitude, 0, false, null);
-            var nearest = _profilePoints.MinBy(point => handler.CalculateDistance(tapped,
-                new GPXUtils.Position(point.Latitude, point.Longitude, 0, false, null), GPXUtils.DistanceType.Meters));
+            var tapped = new GPXUtils.Position(latitude, longitude);
+            var nearest = _profilePoints.MinBy(point => GPXUtils.PositionHandler.CalculateDistance(tapped,
+                new GPXUtils.Position(point.Latitude, point.Longitude)));
             SetSelectedDistance(nearest.DistanceKm);
         }
 

@@ -55,7 +55,6 @@ namespace hajk.GPX
             }
 
             double distance_m = 0;
-            var positionHandler = new PositionHandler();
 
             //The line being built, and the geographic points of it
             AreaSeries series = CreateElevationSeries();
@@ -85,7 +84,7 @@ namespace hajk.GPX
                 {
                     double step_m = previous == null
                         ? 0
-                        : positionHandler.CalculateDistance(ToPosition(previous), ToPosition(point), DistanceType.Meters);
+                        : PositionHandler.CalculateDistance(GPXUtils.GpxGeometry.ToPosition(previous), GPXUtils.GpxGeometry.ToPosition(point));
                     distance_m += step_m;
                     previous = point;
 
@@ -160,11 +159,6 @@ namespace hajk.GPX
                     }
                 }
             }
-        }
-
-        private static GPXUtils.Position ToPosition(wptType point)
-        {
-            return new GPXUtils.Position((double)point.lat, (double)point.lon, 0, false, null);
         }
     }
 }

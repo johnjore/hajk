@@ -145,7 +145,6 @@ namespace hajk
         /// </summary>
         private static List<GPXDataRouteTrack> SortByDistance(List<GPXDataRouteTrack> records, Android.Locations.Location currentLocation, bool descending)
         {
-            var positionHandler = new PositionHandler();
             var known = new List<(GPXDataRouteTrack Item, double Distance)>();
             var unknown = new List<GPXDataRouteTrack>();
 
@@ -154,7 +153,7 @@ namespace hajk
                 //CalculateDistance() returns MaxValue for a start location that is not a position
                 double distance = string.IsNullOrWhiteSpace(item.GPXStartLocation)
                     ? double.MaxValue
-                    : positionHandler.CalculateDistance(item.GPXStartLocation, currentLocation, DistanceType.Meters);
+                    : PositionHandler.CalculateDistance(item.GPXStartLocation, currentLocation);
 
                 if (distance == double.MaxValue)
                 {
