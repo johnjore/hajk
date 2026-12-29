@@ -152,6 +152,12 @@ namespace hajk
 
         public override void OnCreatePreferences(Bundle? savedInstanceState, string? rootKey)
         {
+            //Earlier versions saved the example address as the custom server URL. Remove it, so the source shows as not configured
+            if (Preferences.Get("CustomServerURL", string.Empty) == GetString(Resource.String.CustomServerHint))
+            {
+                Preferences.Remove("CustomServerURL");
+            }
+
             //Load Preference layout
             SetPreferencesFromResource(Resource.Xml.Preferences, rootKey);
 
