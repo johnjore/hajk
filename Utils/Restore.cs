@@ -13,6 +13,7 @@ namespace hajk
     internal static class Restore
     {
         private const string MimeType = "application/zip";
+        private const int BufferSize = 81920;
 
         /// <summary>
         /// The folder a backup is unpacked to. It is emptied before a backup is unpacked, and when the restore is done or cancelled.
@@ -200,13 +201,19 @@ namespace hajk
             Serilog.Log.Information("Restore - Copying the file before unpacking it");
             Progressbar.UpdateProgressBar.MessageBody = Platform.AppContext.GetString(Resource.String.copying_backup_file);
 
-            string copyFile = TempFolder + ".zip";
-            using (FileStream output = File.Create(copyFile))
+            //Removed when closed, so a copy that fails halfway is not left behind
+            var copy = new FileStream(TempFolder + ".zip", FileMode.Create, FileAccess.ReadWrite, FileShare.None, BufferSize, FileOptions.DeleteOnClose);
+            try
             {
-                CopyWithProgress(input, output, size);
+                CopyWithProgress(input, copy, size);
+                copy.Position = 0;
+                return copy;
             }
-
-            return new FileStream(copyFile, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.DeleteOnClose);
+            catch
+            {
+                copy.Dispose();
+                throw;
+            }
         }
 
         /// <summary>
@@ -243,7 +250,7 @@ namespace hajk
                 using FileStream output = File.Create(destination);
 
                 //Report while a big file (map tiles) is written. 100 closes the progress bar, which is done when everything is unpacked
-                var buffer = new byte[81920];
+                var buffer = new byte[BufferSize];
                 int read;
                 while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
                 {
@@ -259,7 +266,7 @@ namespace hajk
 
         private static void CopyWithProgress(Stream input, Stream output, long size)
         {
-            var buffer = new byte[81920];
+            var buffer = new byte[BufferSize];
             long copiedBytes = 0;
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
