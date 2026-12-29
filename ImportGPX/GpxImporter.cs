@@ -79,15 +79,15 @@ namespace hajk
                 Log.Debug("GpxImporter - External file intent detected: {Action} : {Data} : {Type} : {Path}",
                     intent.Action, intent.DataString, intent.Type ?? "(none)", uri.Path);
 
+                string fileName = GetFileName(uri);
                 string? contents = await ReadUriAsync(uri);
                 if (string.IsNullOrEmpty(contents))
                 {
                     Log.Information("GpxImporter - The content of '{Uri}' is empty or could not be read", uri);
-                    await ShowMessageAsync($"'{uri.LastPathSegment}'", Platform.AppContext.GetString(Resource.String.invalid_gpx_file));
+                    await ShowMessageAsync($"'{fileName}'", Platform.AppContext.GetString(Resource.String.invalid_gpx_file));
                     return;
                 }
 
-                string fileName = uri.LastPathSegment ?? Platform.AppContext.GetString(Resource.String.gpx_file);
                 GpxClass? gpx = await Task.Run(() => ParseGpx(contents));
                 if (gpx == null)
                 {
@@ -190,6 +190,25 @@ namespace hajk
 
             using var reader = new StreamReader(stream);
             return await reader.ReadToEndAsync();
+        }
+
+        /// <summary>
+        /// Gets the name of the file behind the URI. The last part of a content:// URI is an id of the app that shares the file, not a name.
+        /// </summary>
+        private static string GetFileName(Android.Net.Uri uri)
+        {
+            string? name = null;
+
+            try
+            {
+                name = uri.Scheme == "file" ? uri.LastPathSegment : Utils.Misc.QueryFile(Platform.AppContext, uri).Name;
+            }
+            catch (Exception ex)
+            {
+                Log.Information(ex, "GpxImporter - Unable to get the file name of '{Uri}'", uri);
+            }
+
+            return string.IsNullOrWhiteSpace(name) ? Platform.AppContext.GetString(Resource.String.gpx_file) : name;
         }
 
         /// <summary>
@@ -320,7 +339,7 @@ namespace hajk
                     }
 
                     var builder = new AlertDialog.Builder(activity);
-                    builder.SetTitle($"'{fileName}'");
+                    builder.SetTitle($"'{GetGpxName(gpx) ?? fileName}'");
                     builder.SetView(scrollView);
                     builder.SetCancelable(false);
                     builder.SetPositiveButton(Platform.AppContext.GetString(Resource.String.import_gpx), (_, _) =>
@@ -373,6 +392,18 @@ namespace hajk
             });
 
             return await MessageDialog.WaitForAnswerAsync(activity, completion, null);
+        }
+
+        /// <returns>The name in the GPX metadata, or else that of its only route or track. <c>null</c> if there is neither.</returns>
+        private static string? GetGpxName(GpxClass gpx)
+        {
+            string? name = gpx.Metadata?.name;
+            if (string.IsNullOrWhiteSpace(name) && gpx.Routes.Count + gpx.Tracks.Count == 1)
+            {
+                name = gpx.Routes.Count == 1 ? gpx.Routes[0].name : gpx.Tracks[0].name;
+            }
+
+            return string.IsNullOrWhiteSpace(name) ? null : name;
         }
 
         private static void AddDescription(LinearLayout content, Context context, string message)
