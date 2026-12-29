@@ -19,17 +19,17 @@ namespace hajk
         /// <summary>
         /// The folder a backup is unpacked to. It is emptied before a backup is unpacked, and when the restore is done or cancelled.
         /// </summary>
-        internal static readonly string TempFolder = Path.Combine(Fragment_Preferences.rootPath, "Temp");
+        internal static readonly string TempFolder = Path.Combine(AppSettings.RootPath, "Temp");
 
         /// <summary>
         /// Where the map tiles of an unpacked backup are.
         /// </summary>
-        internal static string MapBackupFolder => Path.Combine(TempFolder, Path.GetFileName(Fragment_Preferences.MapFolder));
+        internal static string MapBackupFolder => Path.Combine(TempFolder, Path.GetFileName(AppSettings.MapFolder));
 
         /// <summary>
         /// Where the elevation files of an unpacked backup are.
         /// </summary>
-        internal static string ElevationBackupFolder => Path.Combine(TempFolder, Fragment_Preferences.GeoTiffFolder);
+        internal static string ElevationBackupFolder => Path.Combine(TempFolder, AppSettings.GeoTiffFolder);
 
         //Set while the temp folder is being written or read. The progress dialog can be closed while that goes on, and a second
         //restore must not replace the files under it
@@ -156,13 +156,13 @@ namespace hajk
                 return;
             }
 
-            Fragment? previous = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
+            Fragment? previous = fragmentManager.FindFragmentByTag(AppSettings.FragmentTagDialog);
             if (previous != null)
             {
                 transaction.Remove(previous);
             }
 
-            Fragment_restore.NewInstance().Show(transaction, Fragment_Preferences.Fragment_Dialog);
+            Fragment_restore.NewInstance().Show(transaction, AppSettings.FragmentTagDialog);
         }
 
         /// <summary>

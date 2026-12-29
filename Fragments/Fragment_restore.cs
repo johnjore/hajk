@@ -34,9 +34,9 @@ namespace hajk.Fragments
 
         private bool _restoreStarted;
 
-        private static string SettingsBackupFile => Path.Combine(Restore.TempFolder, Fragment_Preferences.SavedSettings);
-        private static string RouteBackupFile => Path.Combine(Restore.TempFolder, Fragment_Preferences.RouteDB);
-        private static string PoiBackupFile => Path.Combine(Restore.TempFolder, Fragment_Preferences.POIDB);
+        private static string SettingsBackupFile => Path.Combine(Restore.TempFolder, AppSettings.SavedSettings);
+        private static string RouteBackupFile => Path.Combine(Restore.TempFolder, AppSettings.RouteDatabaseName);
+        private static string PoiBackupFile => Path.Combine(Restore.TempFolder, AppSettings.PoiDatabase);
 
         public static Fragment_restore NewInstance()
         {
@@ -400,7 +400,7 @@ namespace hajk.Fragments
                 Preferences.Set(GpxData.SortingChoiceKey, settings.GpxSortingChoice);
 
                 //Logging. The logger is told now, nothing else tells it that the setting changed
-                Preferences.Set(Fragment_Preferences.EnableLogKey, settings.EnableLog);
+                Preferences.Set(AppSettings.EnableLogKey, settings.EnableLog);
                 MainActivity.ConfigureLogging();
             }
             catch (Exception ex)
@@ -569,7 +569,7 @@ namespace hajk.Fragments
             }
 
             //Show the POIs on the map, if they are shown at all
-            if (Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b))
+            if (Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui))
             {
                 await DisplayMapItems.AddPOIToMapAsync();
             }
@@ -605,7 +605,7 @@ namespace hajk.Fragments
                 return true;
             }
 
-            Directory.CreateDirectory(Fragment_Preferences.MapFolder);
+            Directory.CreateDirectory(AppSettings.MapFolder);
 
             if (choice == RestoreSelection.Overwrite)
             {
@@ -626,7 +626,7 @@ namespace hajk.Fragments
             {
                 string backupFile = backupFiles[i];
                 string fileName = Path.GetFileName(backupFile);
-                string targetFile = Path.Combine(Fragment_Preferences.MapFolder, fileName);
+                string targetFile = Path.Combine(AppSettings.MapFolder, fileName);
 
                 SetProgress(100.0 * i / backupFiles.Length, fileName);
 
@@ -840,7 +840,7 @@ namespace hajk.Fragments
                 return true;
             }
 
-            string destinationFolder = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder);
+            string destinationFolder = Path.Combine(AppSettings.LiveData, AppSettings.GeoTiffFolder);
             Directory.CreateDirectory(destinationFolder);
 
             bool succeeded = true;

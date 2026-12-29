@@ -39,7 +39,7 @@ namespace hajk
             Failed,
         }
 
-        private static string GeoTiffFolder => Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.GeoTiffFolder);
+        private static string GeoTiffFolder => Path.Combine(AppSettings.LiveData, AppSettings.GeoTiffFolder);
 
         #region Download
 
@@ -57,7 +57,7 @@ namespace hajk
         private static List<AwesomeTiles.Tile> GetElevationTiles(GpxClass gpx)
         {
             var segments = TileCorridor.GetSegments(gpx);
-            int zoom = Fragment_Preferences.Elevation_Tile_Zoom;
+            int zoom = AppSettings.ElevationTileZoom;
             if (segments.All(segment => segment.Count == 0))
             {
                 return GPXUtils.GPXUtils.GetTileRange(zoom, gpx)?.ToList() ?? [];
@@ -182,7 +182,7 @@ namespace hajk
         //LookupElevationData(Position) blocks on this from the UI thread, which would deadlock otherwise
         private static async Task<DownloadResult> DownloadTileAsync(AwesomeTiles.Tile tile, string fileName, CancellationToken cancellationToken)
         {
-            string url = $"{Fragment_Preferences.COGGeoTiffServer}{tile.Zoom}/{tile.X}/{tile.Y}.tif";
+            string url = $"{AppSettings.CogGeoTiffServer}{tile.Zoom}/{tile.X}/{tile.Y}.tif";
 
             for (int attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
             {
@@ -248,7 +248,7 @@ namespace hajk
         private static AwesomeTiles.Tile? GetTile(double latitude, double longitude)
         {
             var position = new Position(latitude, longitude, 0, false, null);
-            return GPXUtils.GPXUtils.GetTileRange(Fragment_Preferences.Elevation_Tile_Zoom, position)?.FirstOrDefault();
+            return GPXUtils.GPXUtils.GetTileRange(AppSettings.ElevationTileZoom, position)?.FirstOrDefault();
         }
 
         #endregion

@@ -181,7 +181,7 @@ namespace Utils
             {
                 //Take a copy first, as layers can't be removed while the collection is enumerated
                 List<ILayer> layers = hajk.Fragments.Fragment_map.Map.Layers
-                    .Where(layer => (layer.Tag as string) is Fragment_Preferences.Layer_Route or Fragment_Preferences.Layer_Track)
+                    .Where(layer => (layer.Tag as string) is AppSettings.LayerRoute or AppSettings.LayerTrack)
                     .ToList();
 
                 foreach (ILayer layer in layers)

@@ -11,7 +11,7 @@ namespace hajk
         private const int BreakIntervalMinutes = 120;
 
         /// <summary>
-        /// Calculates the travel time at <see cref="Fragment_Preferences.naismith_speed_kmh"/>.
+        /// Calculates the travel time at <see cref="AppSettings.NaismithSpeedKmh"/>.
         /// </summary>
         /// <param name="distanceKm">Distance in km</param>
         /// <param name="ascentM">Total ascent in meters</param>
@@ -28,14 +28,14 @@ namespace hajk
                 }
 
                 //Distance. It is not rounded to whole km, a 3.4 km walk is not a 3 km walk
-                decimal minutes = (decimal)Math.Max(distanceKm, 0f) / Fragment_Preferences.naismith_speed_kmh * MinutesPerHour;
+                decimal minutes = (decimal)Math.Max(distanceKm, 0f) / AppSettings.NaismithSpeedKmh * MinutesPerHour;
 
                 //Ascent and descent
-                minutes += Math.Max(ascentM, 0) / Fragment_Preferences.naismith_ascent;
-                minutes += Math.Max(descentM, 0) / Fragment_Preferences.naismith_descent;
+                minutes += Math.Max(ascentM, 0) / AppSettings.NaismithAscentMetersPerMinute;
+                minutes += Math.Max(descentM, 0) / AppSettings.NaismithDescentMetersPerMinute;
 
                 //Breaks
-                minutes += Math.Floor(minutes / BreakIntervalMinutes) * Fragment_Preferences.naismith_min_per_2hour;
+                minutes += Math.Floor(minutes / BreakIntervalMinutes) * AppSettings.NaismithBreakMinutesPer2Hours;
 
                 //Round once, on the total. Rounding the minutes of the hour on their own could give 60
                 int totalMinutes = (int)Math.Round(minutes, MidpointRounding.AwayFromZero);

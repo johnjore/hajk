@@ -4,12 +4,12 @@ using Android.Content;
 namespace hajk
 {
     /// <summary>
-    /// Shares files with other apps. The files are made in <see cref="Fragment_Preferences.ShareFolder"/>, which is emptied at startup.
+    /// Shares files with other apps. The files are made in <see cref="AppSettings.ShareFolder"/>, which is emptied at startup.
     /// </summary>
     internal static class Share
     {
         /// <summary>
-        /// Opens the share sheet for a file. The file must be in <see cref="Fragment_Preferences.ShareFolder"/>, as that is the folder the
+        /// Opens the share sheet for a file. The file must be in <see cref="AppSettings.ShareFolder"/>, as that is the folder the
         /// file provider (Resources/Xml/file_paths.xml) hands out.
         /// </summary>
         /// <returns>True if the share sheet was opened</returns>
@@ -58,9 +58,9 @@ namespace hajk
         /// </summary>
         public static void CleanShareFolder()
         {
-            Directory.CreateDirectory(Fragment_Preferences.ShareFolder);
+            Directory.CreateDirectory(AppSettings.ShareFolder);
 
-            foreach (string fileName in Directory.GetFiles(Fragment_Preferences.ShareFolder))
+            foreach (string fileName in Directory.GetFiles(AppSettings.ShareFolder))
             {
                 try
                 {

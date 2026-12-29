@@ -10,5 +10,5 @@ namespace hajk.Models
     /// <param name="DefaultKeyResourceId">The string resource with the key of the "Set as default" checkbox of the source in Preferences.xml.</param>
     /// <param name="DisplayNameResourceId">The string resource with the name of the source that the user is shown in messages.</param>
     /// <param name="MaxZoom">The highest zoom level that the source has tiles for. Higher zoom levels are not downloaded from it.</param>
-    public sealed record MapSource(string Name, string BaseUrl, string Token, int DefaultKeyResourceId, int DisplayNameResourceId, int MaxZoom = Fragment_Preferences.MaxZoom);
+    public sealed record MapSource(string Name, string BaseUrl, string Token, int DefaultKeyResourceId, int DisplayNameResourceId, int MaxZoom = AppSettings.MaxZoom);
 }

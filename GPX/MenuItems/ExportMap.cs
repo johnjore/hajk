@@ -34,8 +34,8 @@ namespace hajk.GPX
 
             GpxClass gpx = await Task.Run(() => GpxClass.FromXml(gpxXml));
 
-            Directory.CreateDirectory(Fragment_Preferences.ShareFolder);
-            string fileToShare = Path.Combine(Fragment_Preferences.ShareFolder, CreateExportFileName(requestedName, routeName, MapExtension));
+            Directory.CreateDirectory(AppSettings.ShareFolder);
+            string fileToShare = Path.Combine(AppSettings.ShareFolder, CreateExportFileName(requestedName, routeName, MapExtension));
 
             //Tiles are added to an MBTiles file that exists, so a second export with the same name must start with an empty file
             if (System.IO.File.Exists(fileToShare))

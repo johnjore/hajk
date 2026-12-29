@@ -228,7 +228,7 @@
   </PreferenceCategory>
 
   <PreferenceCategory android:title="@string/logging_category">
-		<!-- No defaultValue: it is Off for PROD builds and On for DEBUG builds, so it is set in code (Fragment_Preferences.EnableLog) -->
+		<!-- No defaultValue: it is Off for PROD builds and On for DEBUG builds, so it is set in code (AppSettings.EnableLog) -->
 		<SwitchPreference
 			android:title="@string/EnableLog"
 			android:summary="@string/EnableLogDescription"

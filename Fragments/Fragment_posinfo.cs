@@ -48,13 +48,13 @@ namespace hajk.Fragments
             }
 
             //The map is in the same container, so the old panel is removed instead of replacing the container
-            Fragment? previous = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_PosInfo);
+            Fragment? previous = fragmentManager.FindFragmentByTag(AppSettings.FragmentTagPosInfo);
             if (previous != null)
             {
                 transaction.Remove(previous);
             }
 
-            transaction.Add(Resource.Id.fragment_container, fragment, Fragment_Preferences.Fragment_PosInfo);
+            transaction.Add(Resource.Id.fragment_container, fragment, AppSettings.FragmentTagPosInfo);
             transaction.Commit();
         }
 

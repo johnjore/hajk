@@ -17,7 +17,7 @@ namespace hajk
         public const string SortingOrderKey = "GPXSortingOrder";
 
         /// <summary>
-        /// Must match the order of <see cref="Fragment_Preferences.SortByOptions"/>.
+        /// Must match the order of <see cref="AppSettings.SortByOptions"/>.
         /// </summary>
         private enum SortOption
         {
@@ -40,8 +40,8 @@ namespace hajk
             //Runs on SQLite's own threads, so blocking here can't deadlock
             List<GPXDataRouteTrack> records = RouteDatabase.GetSummariesAsync(gpxType).GetAwaiter().GetResult();
 
-            var option = (SortOption)Preferences.Get(SortingChoiceKey, Fragment_Preferences.GPXSortingChoice);
-            bool descending = (SortOrder)Preferences.Get(SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder) == SortOrder.Descending;
+            var option = (SortOption)Preferences.Get(SortingChoiceKey, AppSettings.GpxSortingChoice);
+            bool descending = (SortOrder)Preferences.Get(SortingOrderKey, (int)AppSettings.GpxSortingOrder) == SortOrder.Descending;
 
             _items = Sort(records, option, descending);
         }

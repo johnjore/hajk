@@ -16,14 +16,14 @@ namespace hajk
     /// </summary>
     internal static class ProcessFragmentChanges
     {
-        private static readonly string[] PagesOverList = [Fragment_Preferences.Fragment_RouteEditor, Fragment_Preferences.Fragment_3DViewer];
+        private static readonly string[] PagesOverList = [AppSettings.FragmentTagRouteEditor, AppSettings.FragmentTag3DViewer];
 
         /// <summary>
         /// The list that is shown instead of the map, or <c>null</c> if the map is shown.
         /// </summary>
         public static Models.GPXType? ShownList(FragmentActivity activity)
         {
-            if (activity.SupportFragmentManager?.FindFragmentByTag(Fragment_Preferences.Fragment_GPX) == null)
+            if (activity.SupportFragmentManager?.FindFragmentByTag(AppSettings.FragmentTagGpx) == null)
             {
                 return null;
             }
@@ -76,7 +76,7 @@ namespace hajk
 
             Fragment_gpx.GPXDisplay = type;
             fragmentManager.BeginTransaction()
-                ?.Add(Resource.Id.fragment_container, new Fragment_gpx(), Fragment_Preferences.Fragment_GPX)
+                ?.Add(Resource.Id.fragment_container, new Fragment_gpx(), AppSettings.FragmentTagGpx)
                 ?.Commit();
             fragmentManager.ExecutePendingTransactions();
 
@@ -113,7 +113,7 @@ namespace hajk
 
         private static void RemoveListFragment(FragmentManager? fragmentManager)
         {
-            Fragment? list = fragmentManager?.FindFragmentByTag(Fragment_Preferences.Fragment_GPX);
+            Fragment? list = fragmentManager?.FindFragmentByTag(AppSettings.FragmentTagGpx);
             if (fragmentManager == null || list == null)
             {
                 return;

@@ -49,7 +49,7 @@ namespace hajk
             string satelliteSourceKey = Platform.AppContext.GetString(Resource.String.Satellite_Browse_Source);
             if (string.IsNullOrEmpty(Preferences.Get(satelliteSourceKey, string.Empty)))
             {
-                Preferences.Set(satelliteSourceKey, Fragment_Preferences.SatelliteBrowseSource);
+                Preferences.Set(satelliteSourceKey, AppSettings.SatelliteBrowseSource);
             }
 
             ConfigureLogging();
@@ -65,14 +65,14 @@ namespace hajk
                 EnsureFolders();
 
                 //Extract initial map, if not there
-                Utils.Misc.ExtractInitialMap(this, Fragment_Preferences.MapFolder);
+                Utils.Misc.ExtractInitialMap(this, AppSettings.MapFolder);
 
                 SetupGui();
 
                 //Sanity
                 Log.Debug("Set RecordingTrack to false - sanity check");
                 Preferences.Set("RecordingTrack", false);
-                Preferences.Set(Fragment_Preferences.TrackLocationKey, false);
+                Preferences.Set(AppSettings.TrackLocationKey, false);
 
                 await RequestPermissionsAsync();
                 await StartLocationServiceAsync();
@@ -101,17 +101,17 @@ namespace hajk
         {
             lock (LoggingLock)
             {
-                string logPath = System.IO.Path.Combine(Fragment_Preferences.rootPath, Fragment_Preferences.logFile);
+                string logPath = System.IO.Path.Combine(AppSettings.RootPath, AppSettings.LogFile);
                 string? sentryDsn = Platform.AppContext.Resources?.GetString(Resource.String.Sentry_APIKey);
-                bool hasSentryDsn = !string.IsNullOrWhiteSpace(sentryDsn) && sentryDsn != Fragment_Preferences.SentryDsnPlaceholder;
+                bool hasSentryDsn = !string.IsNullOrWhiteSpace(sentryDsn) && sentryDsn != AppSettings.SentryDsnPlaceholder;
 
                 //The default depends on the build: Off for PROD, On for DEBUG. It is saved, so the settings screen shows it
-                if (!Preferences.ContainsKey(Fragment_Preferences.EnableLogKey))
+                if (!Preferences.ContainsKey(AppSettings.EnableLogKey))
                 {
-                    Preferences.Set(Fragment_Preferences.EnableLogKey, Fragment_Preferences.EnableLog);
+                    Preferences.Set(AppSettings.EnableLogKey, AppSettings.EnableLog);
                 }
 
-                bool enableLog = Preferences.Get(Fragment_Preferences.EnableLogKey, Fragment_Preferences.EnableLog);
+                bool enableLog = Preferences.Get(AppSettings.EnableLogKey, AppSettings.EnableLog);
 
                 //Stop what the previous call started
                 Log.CloseAndFlush();
@@ -188,7 +188,7 @@ namespace hajk
         /// </summary>
         internal static void OnSettingChanged(string? key)
         {
-            if (key == Fragment_Preferences.EnableLogKey)
+            if (key == AppSettings.EnableLogKey)
             {
                 ConfigureLogging();
             }
@@ -196,8 +196,8 @@ namespace hajk
 
         private static void EnsureFolders()
         {
-            EnsureFolder(Fragment_Preferences.LiveData);
-            EnsureFolder(Fragment_Preferences.LiveData + "/" + Fragment_Preferences.GeoTiffFolder);
+            EnsureFolder(AppSettings.LiveData);
+            EnsureFolder(AppSettings.LiveData + "/" + AppSettings.GeoTiffFolder);
         }
 
         private static void EnsureFolder(string folder)
@@ -253,7 +253,7 @@ namespace hajk
             navigationView?.SetNavigationItemSelectedListener(this);
 
             SupportFragmentManager?.BeginTransaction()
-                ?.Add(Resource.Id.fragment_container, new Fragment_map(), Fragment_Preferences.Fragment_Map)
+                ?.Add(Resource.Id.fragment_container, new Fragment_map(), AppSettings.FragmentTagMap)
                 ?.Commit();
             SupportFragmentManager?.ExecutePendingTransactions();
         }
@@ -341,14 +341,14 @@ namespace hajk
 
         private static async Task RunDailyBackupAsync()
         {
-            if (!Preferences.Get("EnableBackupAtStartup", Fragment_Preferences.EnableBackupAtStartup))
+            if (!Preferences.Get("EnableBackupAtStartup", AppSettings.EnableBackupAtStartup))
             {
                 return;
             }
 
             if (!await WaitForCacheDatabaseAsync())
             {
-                Log.Warning("MainActivity - The cache database did not open within {Seconds} seconds. No backup is made at startup", Fragment_Preferences.CacheDatabaseTimeout.TotalSeconds);
+                Log.Warning("MainActivity - The cache database did not open within {Seconds} seconds. No backup is made at startup", AppSettings.CacheDatabaseTimeout.TotalSeconds);
                 return;
             }
 
@@ -361,7 +361,7 @@ namespace hajk
         /// <returns><c>false</c> if the tile cache database was not open when the time was up.</returns>
         private static async Task<bool> WaitForCacheDatabaseAsync()
         {
-            using var timeout = new CancellationTokenSource(Fragment_Preferences.CacheDatabaseTimeout);
+            using var timeout = new CancellationTokenSource(AppSettings.CacheDatabaseTimeout);
 
             try
             {
@@ -380,8 +380,8 @@ namespace hajk
 
         private static void LogAllFiles()
         {
-            Log.Debug("All files in rootPath, '{RootPath}'", Fragment_Preferences.rootPath);
-            foreach (string file in Directory.EnumerateFiles(Fragment_Preferences.rootPath, "*", SearchOption.AllDirectories))
+            Log.Debug("All files in rootPath, '{RootPath}'", AppSettings.RootPath);
+            foreach (string file in Directory.EnumerateFiles(AppSettings.RootPath, "*", SearchOption.AllDirectories))
             {
                 Log.Debug("{File}", file);
             }
@@ -427,7 +427,7 @@ namespace hajk
             AndroidX.Fragment.App.FragmentManager? fragmentManager = SupportFragmentManager;
             if (fragmentManager != null)
             {
-                AndroidX.Fragment.App.Fragment? settings = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Settings);
+                AndroidX.Fragment.App.Fragment? settings = fragmentManager.FindFragmentByTag(AppSettings.FragmentTagSettings);
                 if (settings != null && fragmentManager.Fragments?.Contains(settings) == true)
                 {
                     fragmentManager.PopBackStack();
@@ -504,8 +504,8 @@ namespace hajk
 
                 SupportFragmentManager?.BeginTransaction()
                     ?.SetReorderingAllowed(true)
-                    ?.Replace(Resource.Id.fragment_container, new Fragment_Preferences(), Fragment_Preferences.Fragment_Settings)
-                    ?.AddToBackStack(Fragment_Preferences.Fragment_Settings)
+                    ?.Replace(Resource.Id.fragment_container, new Fragment_Preferences(), AppSettings.FragmentTagSettings)
+                    ?.AddToBackStack(AppSettings.FragmentTagSettings)
                     ?.Commit();
                 SupportFragmentManager?.ExecutePendingTransactions();
 
@@ -527,14 +527,14 @@ namespace hajk
                 return;
             }
 
-            AndroidX.Fragment.App.Fragment? previous = fragmentManager.FindFragmentByTag(Fragment_Preferences.Fragment_Dialog);
+            AndroidX.Fragment.App.Fragment? previous = fragmentManager.FindFragmentByTag(AppSettings.FragmentTagDialog);
             if (previous != null)
             {
                 transaction.Remove(previous);
             }
 
             transaction.AddToBackStack(null);
-            dialog.Show(transaction, Fragment_Preferences.Fragment_Dialog);
+            dialog.Show(transaction, AppSettings.FragmentTagDialog);
         }
 
         /// <summary>
@@ -675,8 +675,8 @@ namespace hajk
         private void FabOnClick(object? sender, EventArgs? eventArgs)
         {
             //Toggle tracking
-            bool tracking = !Preferences.Get(Fragment_Preferences.TrackLocationKey, true);
-            Preferences.Set(Fragment_Preferences.TrackLocationKey, tracking);
+            bool tracking = !Preferences.Get(AppSettings.TrackLocationKey, true);
+            Preferences.Set(AppSettings.TrackLocationKey, tracking);
 
             //Floating Button
             FloatingActionButton? fabCompass = FindViewById<FloatingActionButton>(Resource.Id.fabCompass);
@@ -695,7 +695,7 @@ namespace hajk
         {
             try
             {
-                StartActivity(new Intent(Fragment_Preferences.StillImageCameraAction));
+                StartActivity(new Intent(AppSettings.StillImageCameraAction));
             }
             catch (ActivityNotFoundException ex)
             {
@@ -811,11 +811,11 @@ namespace hajk
             {
                 List<string> files = await Task.Run(() =>
                 {
-                    List<string> found = Directory.GetFiles(Fragment_Preferences.rootPath, "walkabout*", SearchOption.AllDirectories).ToList();
+                    List<string> found = Directory.GetFiles(AppSettings.RootPath, "walkabout*", SearchOption.AllDirectories).ToList();
 
-                    if (File.Exists(Fragment_Preferences.CheckpointGPX))
+                    if (File.Exists(AppSettings.CheckpointGpx))
                     {
-                        found.Add(Fragment_Preferences.CheckpointGPX);
+                        found.Add(AppSettings.CheckpointGpx);
                     }
 
                     return found;
@@ -828,7 +828,7 @@ namespace hajk
                         long length = new System.IO.FileInfo(file).Length;
                         Log.Debug("Name: {File}, Size: {Length} bytes", file, length);
 
-                        if (length >= Fragment_Preferences.MaxSentryAttachmentBytes)
+                        if (length >= AppSettings.MaxSentryAttachmentBytes)
                         {
                             Log.Information("'{File}' is too large for Sentry, it is not attached", file);
                             Utils.Misc.ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.log_file_too_large), System.IO.Path.GetFileName(file)));

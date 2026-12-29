@@ -17,8 +17,8 @@ namespace hajk.Data
         {
             try
             {
-                Directory.CreateDirectory(Fragment_Preferences.LiveData);
-                _databasePath = Path.Combine(Fragment_Preferences.LiveData, Fragment_Preferences.POIDB);
+                Directory.CreateDirectory(AppSettings.LiveData);
+                _databasePath = Path.Combine(AppSettings.LiveData, AppSettings.PoiDatabase);
 
                 // Create/upgrade the schema synchronously so no thread has to block on an async call
                 using (var connection = new SQLiteConnection(_databasePath))

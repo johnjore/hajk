@@ -79,7 +79,7 @@ namespace hajk
                     return false;
                 }
 
-                return await DownloadMapTilesAsync(new TileDownloadTarget(database, CreateGetRequestFactory(urlTemplate), Fragment_Preferences.MaxZoom,
+                return await DownloadMapTilesAsync(new TileDownloadTarget(database, CreateGetRequestFactory(urlTemplate), AppSettings.MaxZoom,
                     DownloadStep.Navigation, Resource.String.failed_to_download_map_tiles, TileImage.IsImage), TilesToDownload(bounds, route), id, progress);
             });
         }
@@ -268,7 +268,7 @@ namespace hajk
             int total = 0;
             int missing = 0;
 
-            for (int zoom = Fragment_Preferences.MinZoom; zoom <= Fragment_Preferences.MaxZoom; zoom++)
+            for (int zoom = AppSettings.MinZoom; zoom <= AppSettings.MaxZoom; zoom++)
             {
                 int zoomTotal = 0;
                 int zoomMissing = 0;
@@ -304,7 +304,7 @@ namespace hajk
             using SQLiteConnection? database = OpenExistingSatelliteDatabase(GetSatelliteSourceName());
             DateTime cutoff = GetFreshnessCutoffUtc();
 
-            for (int zoom = Fragment_Preferences.MinZoom; zoom <= maxZoom; zoom++)
+            for (int zoom = AppSettings.MinZoom; zoom <= maxZoom; zoom++)
             {
                 foreach (AwesomeTiles.Tile tile in TileCorridor.GetTiles(segments, zoom))
                 {
@@ -353,9 +353,9 @@ namespace hajk
         private static List<(int Zoom, IReadOnlyList<AwesomeTiles.Tile> Tiles)> PlanZoomLevels(Func<int, IEnumerable<AwesomeTiles.Tile>?> getTiles, int maxZoom, TileProgress progress, SQLiteConnection? database, CancellationToken cancellationToken)
         {
             var work = new List<(int Zoom, IReadOnlyList<AwesomeTiles.Tile> Tiles)>();
-            int zoomLevels = maxZoom - Fragment_Preferences.MinZoom + 1;
+            int zoomLevels = maxZoom - AppSettings.MinZoom + 1;
 
-            for (int zoom = Fragment_Preferences.MinZoom; zoom <= maxZoom && !cancellationToken.IsCancellationRequested; zoom++)
+            for (int zoom = AppSettings.MinZoom; zoom <= maxZoom && !cancellationToken.IsCancellationRequested; zoom++)
             {
                 //Kept as a list, as the tiles are counted first and downloaded later
                 List<AwesomeTiles.Tile>? tiles = getTiles(zoom)?.ToList();
@@ -377,7 +377,7 @@ namespace hajk
                 }
 
                 progress.AddCounts(totalTiles, missingTiles);
-                progress.ReportCounting(zoom - Fragment_Preferences.MinZoom + 1, zoomLevels);
+                progress.ReportCounting(zoom - AppSettings.MinZoom + 1, zoomLevels);
                 Log.Information("Zoom level '{Zoom}': '{Total}' tiles, '{Missing}' to download. Totals: '{TotalSum}' tiles, '{MissingSum}' to download", zoom, totalTiles, missingTiles, progress.Total, progress.Missing);
 
                 if (totalTiles > 0)
@@ -643,7 +643,7 @@ namespace hajk
                 Mapsui.Map map = Fragments.Fragment_map.Map;
                 var tileLayer = new TileLayer(tileSource)
                 {
-                    Name = Fragment_Preferences.TileLayerName,
+                    Name = AppSettings.TileLayerName,
                 };
 
                 MapAttribution.Apply(tileLayer, ResolveBrowseTileServer().SourceName);
@@ -660,7 +660,7 @@ namespace hajk
         {
             Mapsui.Map map = Fragments.Fragment_map.Map;
 
-            foreach (var layer in map.Layers.FindLayer(Fragment_Preferences.TileLayerName).Concat(map.Layers.FindLayer(Fragment_Preferences.SatelliteLayerName)).ToList())
+            foreach (var layer in map.Layers.FindLayer(AppSettings.TileLayerName).Concat(map.Layers.FindLayer(AppSettings.SatelliteLayerName)).ToList())
             {
                 map.Layers.Remove(layer);
             }
@@ -676,14 +676,14 @@ namespace hajk
             //The map of the view that asked for it: the view can be replaced while a provider is signed in to
             Mapsui.Map map = Fragments.Fragment_map.Map;
 
-            TileLayer? mapLayer = FindTileLayer(map, Fragment_Preferences.TileLayerName);
+            TileLayer? mapLayer = FindTileLayer(map, AppSettings.TileLayerName);
             if (mapLayer == null)
             {
                 Log.Error("DownloadRasterImageMap - The map has no tile layer to show the imagery with");
                 return MapImagery.Map;
             }
 
-            TileLayer? satelliteLayer = FindTileLayer(map, Fragment_Preferences.SatelliteLayerName);
+            TileLayer? satelliteLayer = FindTileLayer(map, AppSettings.SatelliteLayerName);
             if (imagery == MapImagery.Satellite && satelliteLayer == null)
             {
                 satelliteLayer = await AddSatelliteLayerAsync(map);
@@ -728,7 +728,7 @@ namespace hajk
             }
 
             var tileSource = new SatelliteTileSource(
-                new GlobalSphericalMercator(Fragment_Preferences.MinZoom, satellite.Server.MaxZoom),
+                new GlobalSphericalMercator(AppSettings.MinZoom, satellite.Server.MaxZoom),
                 satellite.Server.DisplayName,
                 OpenSatelliteCache(satellite.Server.SourceName),
                 satellite.CreateRequest);
@@ -736,7 +736,7 @@ namespace hajk
             //A layer that is switched on is asked for tiles. It goes above the map, and below the routes, tracks and POIs
             var layer = new TileLayer(tileSource)
             {
-                Name = Fragment_Preferences.SatelliteLayerName,
+                Name = AppSettings.SatelliteLayerName,
                 Enabled = false,
             };
             map.Layers.Insert(1, layer);
@@ -793,7 +793,7 @@ namespace hajk
         private static void ExportTiles(GpxClass gpx, SQLiteConnection exportDb, TileProgress progress)
         {
             var segments = TileCorridor.GetSegments(gpx);
-            var work = PlanZoomLevels(zoom => TileCorridor.GetTiles(segments, zoom), Fragment_Preferences.MaxZoom, progress, database: null, CancellationToken.None);
+            var work = PlanZoomLevels(zoom => TileCorridor.GetTiles(segments, zoom), AppSettings.MaxZoom, progress, database: null, CancellationToken.None);
 
             int exported = 0;
             int skipped = 0;

@@ -107,12 +107,12 @@ namespace hajk.Fragments
 
                 _ = AddScaleBarWhenLayersAreReadyAsync(map, _viewLifetime.Token);
 
-                if (Preferences.Get("DrawPOIOnGui", Fragment_Preferences.DrawPOIonGui_b))
+                if (Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui))
                 {
                     _ = DisplayMapItems.AddPOIToMapAsync();
                 }
 
-                if (Preferences.Get("DrawTracksOnGui", Fragment_Preferences.DrawTracksOnGui_b))
+                if (Preferences.Get("DrawTracksOnGui", AppSettings.DrawTracksOnGui))
                 {
                     _ = DisplayMapItems.AddAllTracksToMapAsync();
                 }
@@ -435,7 +435,7 @@ namespace hajk.Fragments
             map.Navigator.UnSnapRotation = 0;
             map.Navigator.ReSnapRotation = 0;
 
-            bool lockMapRotation = Preferences.Get("MapLockNorth", Fragment_Preferences.DisableMapRotate_b);
+            bool lockMapRotation = Preferences.Get("MapLockNorth", AppSettings.MapLockNorth);
             Log.Information("Fragment_map - Map rotation locked: {LockMapRotation}", lockMapRotation);
             map.Navigator.RotationLock = lockMapRotation;
 
@@ -522,11 +522,11 @@ namespace hajk.Fragments
 
                 string? tag = layer.Tag.ToString();
 
-                if (layer.Name == Fragment_Preferences.Layer_Poi && tag == Fragment_Preferences.Layer_Poi)
+                if (layer.Name == AppSettings.LayerPoi && tag == AppSettings.LayerPoi)
                 {
                     OnPoiTapped(e.GestureType, feature);
                 }
-                else if (tag == Fragment_Preferences.Layer_Track || tag == Fragment_Preferences.Layer_Route)
+                else if (tag == AppSettings.LayerTrack || tag == AppSettings.LayerRoute)
                 {
                     ShowRouteTrackInfo(layer.Name);
                 }

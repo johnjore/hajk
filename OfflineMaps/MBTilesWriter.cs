@@ -24,12 +24,12 @@ namespace hajk
         /// <param name="report">Told how many of the databases are done, and how many there are.</param>
         public static void ReleaseTiles(int id, Action<int, int> report)
         {
-            if (!Directory.Exists(Fragment_Preferences.MapFolder))
+            if (!Directory.Exists(AppSettings.MapFolder))
             {
                 return;
             }
 
-            string[] databases = Directory.GetFiles(Fragment_Preferences.MapFolder, "*" + MbTilesFileExtension);
+            string[] databases = Directory.GetFiles(AppSettings.MapFolder, "*" + MbTilesFileExtension);
 
             for (int i = 0; i < databases.Length; i++)
             {

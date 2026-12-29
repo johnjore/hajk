@@ -9,7 +9,7 @@ namespace hajk.GPX
         /// <summary>Opens the experimental 3D terrain view for the selected route or track.</summary>
         public static void ShowIn3D(GPXViewHolder vh, ViewGroup parent)
         {
-            OpenOverList(parent, Fragment_gpx_3d.Create(vh.Id), Fragment_Preferences.Fragment_3DViewer);
+            OpenOverList(parent, Fragment_gpx_3d.Create(vh.Id), AppSettings.FragmentTag3DViewer);
         }
     }
 }

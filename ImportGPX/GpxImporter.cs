@@ -966,7 +966,7 @@ namespace hajk
             MainThread.BeginInvokeOnMainThread(() =>
             {
                 var activity = Platform.CurrentActivity as FragmentActivity;
-                if (activity?.SupportFragmentManager?.FindFragmentByTag(Fragment_Preferences.Fragment_GPX) != null && Fragment_gpx.GPXDisplay == type)
+                if (activity?.SupportFragmentManager?.FindFragmentByTag(AppSettings.FragmentTagGpx) != null && Fragment_gpx.GPXDisplay == type)
                 {
                     Fragment_gpx.mAdapter?.UpdateItems(type);
                 }
@@ -990,7 +990,7 @@ namespace hajk
             }
 
             var positionHandler = new PositionHandler();
-            double maxDistance = Fragment_Preferences.ElevationDistanceLookup; //Divvy up the leg in sections
+            double maxDistance = AppSettings.ElevationDistanceLookupMeters; //Divvy up the leg in sections
             float distanceMeters = 0.0f;
             var result = new List<Position>(positions.Count);
 

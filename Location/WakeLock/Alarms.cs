@@ -42,7 +42,7 @@ internal static class Alarms
     internal static readonly TimeSpan SafetyTimeout = WaitTimeout + TimeSpan.FromSeconds(15);
 
     /// <summary>True if the user has the wake-up switched on in the settings.</summary>
-    internal static bool IsEnabled => Preferences.Get(EnableWakeLockKey, Fragment_Preferences.EnableWakeLock);
+    internal static bool IsEnabled => Preferences.Get(EnableWakeLockKey, AppSettings.EnableWakeLock);
 
     /// <summary>
     /// True while an alarm has woken the device and is waiting for a location to be added to the
@@ -204,7 +204,7 @@ internal static class Alarms
         }
 
         //Time since boot, not the clock: the alarm is an interval, so it must not fire early or late when the clock is set
-        long intervalMs = (long)TimeSpan.FromSeconds(Fragment_Preferences.WakeLockInterval).TotalMilliseconds;
+        long intervalMs = (long)TimeSpan.FromSeconds(AppSettings.WakeLockIntervalSeconds).TotalMilliseconds;
         long triggerAtMs = SystemClock.ElapsedRealtime() + intervalMs;
 
         //The system may defer an inexact alarm, most of all in Doze, which shows up as gaps in the recorded track

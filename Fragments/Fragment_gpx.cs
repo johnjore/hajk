@@ -67,10 +67,10 @@ namespace hajk.Fragments
                 }
 
                 //Spinner - Sort Ascending or Descending
-                SetupSpinner(view, Resource.Id.spinnerSortedBy, Fragment_Preferences.SortByOrder, GpxData.SortingOrderKey, (int)Fragment_Preferences.GPXSortingOrder);
+                SetupSpinner(view, Resource.Id.spinnerSortedBy, AppSettings.SortByOrder, GpxData.SortingOrderKey, (int)AppSettings.GpxSortingOrder);
 
                 //Spinner - Sort by name, length, date etc
-                SetupSpinner(view, Resource.Id.spinnerSelection, Fragment_Preferences.SortByOptions, GpxData.SortingChoiceKey, Fragment_Preferences.GPXSortingChoice);
+                SetupSpinner(view, Resource.Id.spinnerSelection, AppSettings.SortByOptions, GpxData.SortingChoiceKey, AppSettings.GpxSortingChoice);
 
                 //Menu
                 TextView? options = view.FindViewById<TextView>(Resource.Id.textViewGPXOptions);

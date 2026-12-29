@@ -247,7 +247,7 @@ namespace hajk
                 }
 
                 LocationUpdater.UpdateLocationMarker(true, lastKnown);
-                Fragment_map.Map.Navigator.ZoomToLevel(Fragment_Preferences.MaxZoom);
+                Fragment_map.Map.Navigator.ZoomToLevel(AppSettings.MaxZoom);
             }
             catch (Exception ex)
             {
@@ -270,7 +270,7 @@ namespace hajk
             _currentLocation = location;
 
             RecordTrack.OnLocationChanged(location);
-            LocationUpdater.UpdateLocationMarker(Preferences.Get(Fragment_Preferences.TrackLocationKey, false), location);
+            LocationUpdater.UpdateLocationMarker(Preferences.Get(AppSettings.TrackLocationKey, false), location);
 
             //A subscriber that fails must not stop the updates
             try

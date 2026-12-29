@@ -61,7 +61,7 @@ namespace hajk
                     await WaitForLayersAsync(Fragment_map.Map);
 
                     //Remove the old layer, or deleted POIs stay on the map when there are none left
-                    foreach (ILayer layer in Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.Layer_Poi).ToList())
+                    foreach (ILayer layer in Fragment_map.Map.Layers.FindLayer(AppSettings.LayerPoi).ToList())
                     {
                         Fragment_map.Map.Layers.Remove(layer);
                     }
@@ -73,8 +73,8 @@ namespace hajk
 
                     Fragment_map.Map.Layers.Add(new MemoryLayer
                     {
-                        Name = Fragment_Preferences.Layer_Poi,
-                        Tag = Fragment_Preferences.Layer_Poi,
+                        Name = AppSettings.LayerPoi,
+                        Tag = AppSettings.LayerPoi,
                         Enabled = true,
                         Features = ConvertListToFeatures(pois),
                         Style = new SymbolStyle { Enabled = false },
@@ -115,7 +115,7 @@ namespace hajk
                         }
 
                         layer.Enabled = true;
-                        layer.Tag = routeTrack.GPXType == GPXType.Route ? Fragment_Preferences.Layer_Route : Fragment_Preferences.Layer_Track;
+                        layer.Tag = routeTrack.GPXType == GPXType.Route ? AppSettings.LayerRoute : AppSettings.LayerTrack;
                         layer.Name = name;
                         Fragment_map.Map.Layers.Add(layer);
                     }
@@ -275,7 +275,7 @@ namespace hajk
         /// <returns>The tile layer, or <c>null</c> if the map on the screen has none</returns>
         private static TileLayer? CreateThumbnailTileLayer()
         {
-            TileLayer? visibleTileLayer = Fragment_map.Map.Layers.FindLayer(Fragment_Preferences.TileLayerName).OfType<TileLayer>().FirstOrDefault();
+            TileLayer? visibleTileLayer = Fragment_map.Map.Layers.FindLayer(AppSettings.TileLayerName).OfType<TileLayer>().FirstOrDefault();
             if (visibleTileLayer == null)
             {
                 Serilog.Log.Warning("DisplayMapItems - The map has no tile layer, the thumbnail only has the route or track");
@@ -284,7 +284,7 @@ namespace hajk
 
             return new TileLayer(visibleTileLayer.TileSource)
             {
-                Name = Fragment_Preferences.TileLayerName,
+                Name = AppSettings.TileLayerName,
             };
         }
 
