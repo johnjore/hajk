@@ -379,10 +379,6 @@
 <string name="utm_y_placeholder">5798</string>
 <string name="utm_offset_x_placeholder">19</string>
 <string name="utm_offset_y_placeholder">7</string>
-<string name="position_label_1">Label 1</string>
-<string name="position_label_2">Label 2</string>
-<string name="position_label_3">Label 3</string>
-<string name="position_label_4">Label 4</string>
 <string name="general_category">General</string>
 <string name="off_route_category">Off-Route</string>
 <string name="backup_category">Backup</string>

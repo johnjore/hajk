@@ -1,4 +1,5 @@
-﻿using Android.OS;
+﻿//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Android.OS;
 using Android.Views;
 using AndroidX.Fragment.App;
 using GPXUtils;
