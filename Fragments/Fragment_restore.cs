@@ -323,12 +323,12 @@ namespace hajk.Fragments
                     return false;
                 }
 
-                //What to include in a backup. The keys are the ones of the backup dialog
-                Preferences.Set("BackupPreferences", settings.BackupPreferences);
-                Preferences.Set("BackupRoute&TrackData", settings.BackupRouteTrackData);
-                Preferences.Set("BackupPOIData", settings.BackupPoiData);
-                Preferences.Set("BackupMapTiles", settings.BackupMapTiles);
-                Preferences.Set("BackupElevationData", settings.BackupElevationData);
+                //What to include in a backup
+                Preferences.Set(Backup.PreferencesKey, settings.BackupPreferences);
+                Preferences.Set(Backup.RouteTrackDataKey, settings.BackupRouteTrackData);
+                Preferences.Set(Backup.PoiDataKey, settings.BackupPoiData);
+                Preferences.Set(Backup.MapTilesKey, settings.BackupMapTiles);
+                Preferences.Set(Backup.ElevationDataKey, settings.BackupElevationData);
                 SetNumber("KeepNBackups", settings.KeepBackupCount);
                 Preferences.Set("EnableBackupAtStartup", settings.EnableBackupAtStartup);
 

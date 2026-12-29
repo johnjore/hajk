@@ -22,11 +22,11 @@ namespace hajk
         private static readonly string DefaultFailureMessage = Platform.AppContext.GetString(Resource.String.backup_error_message);
 
         //The keys of the backup selection. The restore sets the same keys when it restores the preferences
-        private const string PreferencesKey = "BackupPreferences";
-        private const string RouteTrackDataKey = "BackupRoute&TrackData";
-        private const string PoiDataKey = "BackupPOIData";
-        private const string MapTilesKey = "BackupMapTiles";
-        private const string ElevationDataKey = "BackupElevationData";
+        internal const string PreferencesKey = "BackupPreferences";
+        internal const string RouteTrackDataKey = "BackupRoute&TrackData";
+        internal const string PoiDataKey = "BackupPOIData";
+        internal const string MapTilesKey = "BackupMapTiles";
+        internal const string ElevationDataKey = "BackupElevationData";
 
         /// <summary>
         /// One part of a backup. The order of <see cref="Items"/> is the order in the backup dialog, and the order of the work.
