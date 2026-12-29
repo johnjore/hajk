@@ -298,6 +298,10 @@ namespace hajk
                 return null;
             }
 
+            //The title is found first, as the file name is not a name in the GPX
+            string title = GetGpxName(gpx) ?? fileName;
+            NameUnnamedItems(gpx, fileName);
+
             var completion = new TaskCompletionSource<GpxClass?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             MainThread.BeginInvokeOnMainThread(() =>
@@ -322,13 +326,13 @@ namespace hajk
 
                     foreach (rteType route in gpx.Routes)
                     {
-                        RadioGroup selection = AddSelectionRow(content, activity, string.Format(Platform.AppContext.GetString(Resource.String.route_label), DisplayName(route.name)));
+                        RadioGroup selection = AddSelectionRow(content, activity, string.Format(Platform.AppContext.GetString(Resource.String.route_label), route.name));
                         routeSelections.Add((route, selection));
                     }
 
                     foreach (trkType track in gpx.Tracks)
                     {
-                        RadioGroup selection = AddSelectionRow(content, activity, string.Format(Platform.AppContext.GetString(Resource.String.track_label), DisplayName(track.name)));
+                        RadioGroup selection = AddSelectionRow(content, activity, string.Format(Platform.AppContext.GetString(Resource.String.track_label), track.name));
                         trackSelections.Add((track, selection));
                     }
 
@@ -339,7 +343,7 @@ namespace hajk
                     }
 
                     var builder = new AlertDialog.Builder(activity);
-                    builder.SetTitle($"'{GetGpxName(gpx) ?? fileName}'");
+                    builder.SetTitle($"'{title}'");
                     builder.SetView(scrollView);
                     builder.SetCancelable(false);
                     builder.SetPositiveButton(Platform.AppContext.GetString(Resource.String.import_gpx), (_, _) =>
@@ -406,6 +410,28 @@ namespace hajk
             return string.IsNullOrWhiteSpace(name) ? null : name;
         }
 
+        /// <summary>
+        /// Names the routes and tracks that have no name of their own: the name in the GPX metadata, or else the file name.
+        /// </summary>
+        private static void NameUnnamedItems(GpxClass gpx, string fileName)
+        {
+            string fallback = gpx.Metadata?.name ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(fallback))
+            {
+                fallback = fileName.EndsWith(".gpx", StringComparison.OrdinalIgnoreCase) ? fileName[..^4] : fileName;
+            }
+
+            foreach (rteType route in gpx.Routes.Where(route => string.IsNullOrWhiteSpace(route.name)))
+            {
+                route.name = fallback;
+            }
+
+            foreach (trkType track in gpx.Tracks.Where(track => string.IsNullOrWhiteSpace(track.name)))
+            {
+                track.name = fallback;
+            }
+        }
+
         private static void AddDescription(LinearLayout content, Context context, string message)
         {
             var description = new TextView(context)
@@ -453,11 +479,6 @@ namespace hajk
             });
 
             return selection;
-        }
-
-        private static string DisplayName(string? name)
-        {
-            return string.IsNullOrWhiteSpace(name) ? Platform.AppContext.GetString(Resource.String.unnamed) : name;
         }
 
         private static int ToPixels(Context context, int dp)
