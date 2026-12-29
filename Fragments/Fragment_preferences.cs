@@ -103,7 +103,6 @@ namespace hajk
         public const int SERVICE_RUNNING_NOTIFICATION_ID = 11000;
         public const string NOTIFICATION_CHANNEL_ID = "no.jore.walkabout";
         public static readonly string channelName = Android.App.Application.Context.GetString(Resource.String.location_service_channel_name);
-        public const string SERVICE_STARTED_KEY = "has_service_been_started";
         public const string ACTION_START_SERVICE = "walkabout.action.START_SERVICE";
         public const string ACTION_MAIN_ACTIVITY = "walkabout.action.MAIN_ACTIVITY";
 

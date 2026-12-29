@@ -23,7 +23,7 @@ namespace hajk
         private static volatile Android.Locations.Location? _currentLocation;
         private static volatile bool _isStarted;
 
-        private string? _activeProvider;
+        private string _activeProvider = string.Empty;
 
         /// <summary>Raised on the main thread when a new location has arrived.</summary>
         public static event Action<Android.Locations.Location>? LocationUpdated;
@@ -174,7 +174,7 @@ namespace hajk
             try
             {
                 locationManager.RemoveUpdates(this);
-                _activeProvider = null;
+                _activeProvider = string.Empty;
 
                 string provider = SelectProvider(locationManager);
                 if (provider.Length == 0)
@@ -200,7 +200,7 @@ namespace hajk
             try
             {
                 (GetSystemService(LocationService) as LocationManager)?.RemoveUpdates(this);
-                _activeProvider = null;
+                _activeProvider = string.Empty;
             }
             catch (Exception ex)
             {
@@ -219,7 +219,7 @@ namespace hajk
                 return;
             }
 
-            if (SelectProvider(locationManager) != (_activeProvider ?? string.Empty))
+            if (SelectProvider(locationManager) != _activeProvider)
             {
                 StartLocationUpdates();
             }
@@ -312,7 +312,6 @@ namespace hajk
             builder.SetOngoing(true);
             builder.SetSmallIcon(Resource.Drawable.track);
             builder.SetContentText(Resources?.GetString(Resource.String.notification_text));
-            builder.SetAutoCancel(true);
             builder.SetPriority((int)NotificationPriority.Low);
 
             //The navigation category needs Android 9
@@ -340,7 +339,6 @@ namespace hajk
             Intent notificationIntent = new(this, typeof(MainActivity));
             notificationIntent.SetAction(Fragment_Preferences.ACTION_MAIN_ACTIVITY);
             notificationIntent.SetFlags(ActivityFlags.ReorderToFront);
-            notificationIntent.PutExtra(Fragment_Preferences.SERVICE_STARTED_KEY, true);
 
             return PendingIntent.GetActivity(this, 0, notificationIntent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
         }
