@@ -737,8 +737,9 @@ namespace hajk
         /// difficulty and thumbnail. The elevation of a track is only looked up if the track does not have it already.
         /// </summary>
         /// <param name="progress">Shows the progress. Nothing more is done when the user cancels.</param>
-        /// <returns><c>true</c> if the route or track was updated. <c>false</c> if it was not, or the user cancelled.</returns>
-        internal static async Task<bool> UpdateRouteTrackAsync(int id, OfflineMapProgress progress)
+        /// <returns><c>Updated</c>: the route or track was saved with its new details. <c>Downloaded</c>: the elevation data, map tiles
+        /// and satellite tiles are all complete. Both are <c>false</c> if it was not saved, or the user cancelled.</returns>
+        internal static async Task<(bool Updated, bool Downloaded)> UpdateRouteTrackAsync(int id, OfflineMapProgress progress)
         {
             GPXDataRouteTrack? record = null;
 
@@ -749,7 +750,7 @@ namespace hajk
                 {
                     Log.Error("GpxImporter - Route or track {Id} does not exist, or has no GPX data", id);
                     ShowToast(Platform.AppContext.GetString(Resource.String.unable_to_update_route_track_not_found));
-                    return false;
+                    return (false, false);
                 }
 
                 progress.StartItem(record.Name);
@@ -760,7 +761,7 @@ namespace hajk
                 {
                     Log.Information("GpxImporter - Unable to get the bounds of route or track {Id}", id);
                     ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.unable_to_update_item), record.Name));
-                    return false;
+                    return (false, false);
                 }
 
                 //Terrain elevation is required by the 3D viewer even when the GPX already
@@ -784,6 +785,8 @@ namespace hajk
                 });
                 await Task.WhenAll(elevationDownload, mapDownload);
 
+                bool downloaded = await elevationDownload && await mapDownload;
+
                 if (!await elevationDownload && !progress.IsCancelled)
                 {
                     Log.Information("GpxImporter - Not all terrain elevation data was downloaded for route or track {Id}", id);
@@ -792,7 +795,7 @@ namespace hajk
                 if (progress.IsCancelled)
                 {
                     Log.Information("GpxImporter - Updating route or track {Id} is cancelled", id);
-                    return false;
+                    return (false, false);
                 }
 
                 //Update with elevation data
@@ -800,7 +803,7 @@ namespace hajk
                 if (!await Task.Run(() => UpdateElevation(current, gpx, lookupElevation, progress)))
                 {
                     ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.unable_to_update_item), record.Name));
-                    return false;
+                    return (false, false);
                 }
 
                 //Records saved before the start location was stored
@@ -834,13 +837,13 @@ namespace hajk
                         Fragments.Fragment_gpx_3d.PrepareCacheAsync(id, percent => progress.Report(DownloadStep.Cache3D, percent, string.Empty)));
                 }
 
-                return true;
+                return (true, downloaded);
             }
             catch (Exception ex)
             {
                 Log.Write(ex.LogLevel(), ex, "GpxImporter - Failed to update route or track {Id}", id);
                 ShowToast(string.Format(Platform.AppContext.GetString(Resource.String.failed_to_update_item), record?.Name));
-                return false;
+                return (false, false);
             }
         }
 
