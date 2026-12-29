@@ -37,8 +37,6 @@ namespace hajk.Fragments
         private static string SettingsBackupFile => Path.Combine(Restore.TempFolder, Fragment_Preferences.SavedSettings);
         private static string RouteBackupFile => Path.Combine(Restore.TempFolder, Fragment_Preferences.RouteDB);
         private static string PoiBackupFile => Path.Combine(Restore.TempFolder, Fragment_Preferences.POIDB);
-        private static string MapBackupFolder => Path.Combine(Restore.TempFolder, Path.GetFileName(Fragment_Preferences.MapFolder));
-        private static string ElevationBackupFolder => Path.Combine(Restore.TempFolder, Fragment_Preferences.GeoTiffFolder);
 
         public static Fragment_restore NewInstance()
         {
@@ -53,8 +51,8 @@ namespace hajk.Fragments
             return File.Exists(SettingsBackupFile)
                 || File.Exists(RouteBackupFile)
                 || File.Exists(PoiBackupFile)
-                || Directory.Exists(MapBackupFolder)
-                || Directory.Exists(ElevationBackupFolder);
+                || Directory.Exists(Restore.MapBackupFolder)
+                || Directory.Exists(Restore.ElevationBackupFolder);
         }
 
         public override Android.Views.View? OnCreateView(LayoutInflater? inflater, ViewGroup? container, Bundle? savedInstanceState)
@@ -74,8 +72,8 @@ namespace hajk.Fragments
             SetOptionVisible(view, Resource.Id.lblRestorePreferences, Resource.Id.radioPreferences, File.Exists(SettingsBackupFile));
             SetOptionVisible(view, Resource.Id.lblRestoreRouteTrack, Resource.Id.radioRouteTrack, File.Exists(RouteBackupFile));
             SetOptionVisible(view, Resource.Id.lblRestorePOI, Resource.Id.radioPOI, File.Exists(PoiBackupFile));
-            SetOptionVisible(view, Resource.Id.lblRestoreMap, Resource.Id.radioMapData, Directory.Exists(MapBackupFolder));
-            SetOptionVisible(view, Resource.Id.lblRestoreElevation, Resource.Id.radioElevationData, Directory.Exists(ElevationBackupFolder));
+            SetOptionVisible(view, Resource.Id.lblRestoreMap, Resource.Id.radioMapData, Directory.Exists(Restore.MapBackupFolder));
+            SetOptionVisible(view, Resource.Id.lblRestoreElevation, Resource.Id.radioElevationData, Directory.Exists(Restore.ElevationBackupFolder));
 
             Android.Widget.Button? btnCancel = view.FindViewById<Android.Widget.Button>(Resource.Id.btnCancel2);
             if (btnCancel != null)
@@ -94,7 +92,7 @@ namespace hajk.Fragments
                 btnRunRestore.Click += (_, _) =>
                 {
                     //The button can be tapped again before the dialog is gone
-                    if (_restoreStarted)
+                    if (_restoreStarted || !Restore.TryStart())
                     {
                         return;
                     }
@@ -229,6 +227,7 @@ namespace hajk.Fragments
             finally
             {
                 Utils.Misc.DeleteFolder(Restore.TempFolder);
+                Restore.Finish();
             }
 
             if (failed.Count == 0)
@@ -599,7 +598,7 @@ namespace hajk.Fragments
         {
             Serilog.Log.Information("Restore - Map tiles: {Choice}", choice);
 
-            string[] backupFiles = Directory.GetFiles(MapBackupFolder, "*" + TileCache.MbTilesFileExtension);
+            string[] backupFiles = Directory.GetFiles(Restore.MapBackupFolder, "*" + TileCache.MbTilesFileExtension);
             if (backupFiles.Length == 0)
             {
                 Serilog.Log.Information("Restore - There are no map tile databases in the backup");
@@ -834,7 +833,7 @@ namespace hajk.Fragments
         {
             Serilog.Log.Information("Restore - Elevation data (GeoTiff files): {Choice}", choice);
 
-            string[] backupFiles = Directory.GetFiles(ElevationBackupFolder);
+            string[] backupFiles = Directory.GetFiles(Restore.ElevationBackupFolder);
             if (backupFiles.Length == 0)
             {
                 Serilog.Log.Information("Restore - There are no elevation files in the backup");

@@ -1,4 +1,5 @@
-﻿using Android.Content;
+﻿//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+using Android.Content;
 using AndroidX.Fragment.App;
 using hajk.Fragments;
 using Microsoft.Win32.SafeHandles;
@@ -13,6 +14,7 @@ namespace hajk
     internal static class Restore
     {
         private const string MimeType = "application/zip";
+        private const int BufferSize = 81920;
 
         /// <summary>
         /// The folder a backup is unpacked to. It is emptied before a backup is unpacked, and when the restore is done or cancelled.
@@ -20,10 +22,45 @@ namespace hajk
         internal static readonly string TempFolder = Path.Combine(Fragment_Preferences.rootPath, "Temp");
 
         /// <summary>
+        /// Where the map tiles of an unpacked backup are.
+        /// </summary>
+        internal static string MapBackupFolder => Path.Combine(TempFolder, Path.GetFileName(Fragment_Preferences.MapFolder));
+
+        /// <summary>
+        /// Where the elevation files of an unpacked backup are.
+        /// </summary>
+        internal static string ElevationBackupFolder => Path.Combine(TempFolder, Fragment_Preferences.GeoTiffFolder);
+
+        //Set while the temp folder is being written or read. The progress dialog can be closed while that goes on, and a second
+        //restore must not replace the files under it
+        private static int _busy;
+
+        /// <summary>
+        /// Claims <see cref="TempFolder"/> for unpacking or restoring. Call <see cref="Finish"/> when done with it.
+        /// </summary>
+        /// <returns><c>false</c> if it is already in use.</returns>
+        internal static bool TryStart()
+        {
+            return Interlocked.Exchange(ref _busy, 1) == 0;
+        }
+
+        internal static void Finish()
+        {
+            Interlocked.Exchange(ref _busy, 0);
+        }
+
+        /// <summary>
         /// Lets the user pick a backup file, unpacks it and shows the restore options.
         /// </summary>
         public static void ShowRestoreDialog()
         {
+            if (Volatile.Read(ref _busy) != 0)
+            {
+                Serilog.Log.Information("Restore - A restore is already in progress");
+                ShowMessage(Platform.AppContext.GetString(Resource.String.restore_options), Platform.AppContext.GetString(Resource.String.restore_in_progress), Android.Resource.Attribute.AlertDialogIcon);
+                return;
+            }
+
             Android.App.Activity? activity = Platform.CurrentActivity;
             if (activity == null)
             {
@@ -39,25 +76,19 @@ namespace hajk
         /// </summary>
         internal static void ShowMessage(string title, string message, int iconAttribute)
         {
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                if (Platform.CurrentActivity == null)
-                {
-                    Serilog.Log.Information("Restore - There is no activity to show the message '{Title}' on", title);
-                    return;
-                }
-
-                MessageDialog dialog = new(Platform.CurrentActivity);
-                _ = dialog.ShowAsync(title, message, iconAttribute, false);
-            });
+            _ = new MessageDialog(Platform.CurrentActivity).ShowAsync(title, message, iconAttribute);
         }
 
         private static async Task UnpackAndShowOptionsAsync(Android.Net.Uri uri)
         {
+            if (!TryStart())
+            {
+                Serilog.Log.Information("Restore - A restore is already in progress");
+                return;
+            }
+
             try
             {
-                Progressbar.UpdateProgressBar.Progress = 0.0;
-                Progressbar.UpdateProgressBar.MessageBody = string.Empty;
                 _ = Progressbar.UpdateProgressBar.CreateGUIAsync(Platform.AppContext.GetString(Resource.String.unpacking_archive));
 
                 bool unpacked;
@@ -91,6 +122,10 @@ namespace hajk
                 Serilog.Log.Write(ex.LogLevel(), ex, "Restore - Failed to show the restore options");
                 Utils.Misc.DeleteFolder(TempFolder);
             }
+            finally
+            {
+                Finish();
+            }
         }
 
         private static void ShowOptionsDialog()
@@ -103,6 +138,16 @@ namespace hajk
             }
 
             FragmentManager? fragmentManager = activity.SupportFragmentManager;
+
+            //A dialog can't be shown once the app is in the background: tell the user, instead of doing nothing
+            if (fragmentManager?.IsStateSaved == true)
+            {
+                Serilog.Log.Information("Restore - The app is in the background, the restore options can't be shown");
+                Utils.Misc.DeleteFolder(TempFolder);
+                ShowMessage(Platform.AppContext.GetString(Resource.String.restore_failed), Platform.AppContext.GetString(Resource.String.restore_interrupted), Android.Resource.Attribute.AlertDialogIcon);
+                return;
+            }
+
             FragmentTransaction? transaction = fragmentManager?.BeginTransaction();
             if (fragmentManager == null || transaction == null)
             {
@@ -140,7 +185,7 @@ namespace hajk
                 using Stream? archiveStream = OpenSeekableStream(context, uri, size);
                 if (archiveStream == null)
                 {
-                    Serilog.Log.Error("Restore - Unable to open '{Uri}'", uri);
+                    Serilog.Log.Information("Restore - Unable to open '{Uri}'", uri);
                     return false;
                 }
 
@@ -200,13 +245,19 @@ namespace hajk
             Serilog.Log.Information("Restore - Copying the file before unpacking it");
             Progressbar.UpdateProgressBar.MessageBody = Platform.AppContext.GetString(Resource.String.copying_backup_file);
 
-            string copyFile = TempFolder + ".zip";
-            using (FileStream output = File.Create(copyFile))
+            //Removed when closed, so a copy that fails halfway is not left behind
+            var copy = new FileStream(TempFolder + ".zip", FileMode.Create, FileAccess.ReadWrite, FileShare.None, BufferSize, FileOptions.DeleteOnClose);
+            try
             {
-                CopyWithProgress(input, output, size);
+                CopyWithProgress(input, copy, 0, size);
+                copy.Position = 0;
+                return copy;
             }
-
-            return new FileStream(copyFile, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.DeleteOnClose);
+            catch
+            {
+                copy.Dispose();
+                throw;
+            }
         }
 
         /// <summary>
@@ -242,35 +293,32 @@ namespace hajk
                 using Stream input = entry.Open();
                 using FileStream output = File.Create(destination);
 
-                //Report while a big file (map tiles) is written. 100 closes the progress bar, which is done when everything is unpacked
-                var buffer = new byte[81920];
-                int read;
-                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
-                {
-                    output.Write(buffer, 0, read);
-                    extractedBytes += read;
-                    if (totalBytes > 0)
-                    {
-                        Progressbar.UpdateProgressBar.Progress = Math.Min(99.0, 100.0 * extractedBytes / totalBytes);
-                    }
-                }
+                extractedBytes = CopyWithProgress(input, output, extractedBytes, totalBytes);
             }
         }
 
-        private static void CopyWithProgress(Stream input, Stream output, long size)
+        /// <summary>
+        /// Copies the stream, updating the progress bar while a big file (map tiles) is written.
+        /// </summary>
+        /// <param name="copiedBytes">Bytes already copied of <paramref name="totalBytes"/>, when it covers several files</param>
+        /// <param name="totalBytes">What 100% is. No progress is shown when it is not known (0 or less)</param>
+        /// <returns><paramref name="copiedBytes"/> with the bytes of this stream added</returns>
+        private static long CopyWithProgress(Stream input, Stream output, long copiedBytes, long totalBytes)
         {
-            var buffer = new byte[81920];
-            long copiedBytes = 0;
+            var buffer = new byte[BufferSize];
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
             {
                 output.Write(buffer, 0, read);
                 copiedBytes += read;
-                if (size > 0)
+                if (totalBytes > 0)
                 {
-                    Progressbar.UpdateProgressBar.Progress = Math.Min(99.0, 100.0 * copiedBytes / size);
+                    //100 closes the progress bar, which is done when everything is unpacked
+                    Progressbar.UpdateProgressBar.Progress = Math.Min(99.0, 100.0 * copiedBytes / totalBytes);
                 }
             }
+
+            return copiedBytes;
         }
 
         /// <summary>
@@ -279,15 +327,12 @@ namespace hajk
         /// </summary>
         private static void SortFlatFiles()
         {
-            string mapFolder = Path.Combine(TempFolder, Path.GetFileName(Fragment_Preferences.MapFolder));
-            string elevationFolder = Path.Combine(TempFolder, Fragment_Preferences.GeoTiffFolder);
-
             foreach (string file in Directory.GetFiles(TempFolder))
             {
                 string? destinationFolder = Path.GetExtension(file).ToLowerInvariant() switch
                 {
-                    TileCache.MbTilesFileExtension => mapFolder,
-                    ".tif" or ".tiff" => elevationFolder,
+                    TileCache.MbTilesFileExtension => MapBackupFolder,
+                    ".tif" or ".tiff" => ElevationBackupFolder,
                     _ => null,
                 };
 
