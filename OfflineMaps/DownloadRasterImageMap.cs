@@ -514,12 +514,6 @@ namespace hajk
             return null;
         }
 
-        internal static async Task<byte[]?> DownloadImageAsync(string imageUrl)
-        {
-            (DownloadOutcome outcome, byte[]? data) = await TryDownloadAsync(() => Task.FromResult(CreateGetRequest(imageUrl)), CancellationToken.None);
-            return outcome == DownloadOutcome.Success ? data : null;
-        }
-
         private static HttpRequestMessage CreateGetRequest(string url)
         {
             return new HttpRequestMessage(HttpMethod.Get, url);

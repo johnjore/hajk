@@ -9,8 +9,8 @@ using static hajk.TileCache;
 namespace hajk
 {
     /// <summary>
-    /// Maintenance of the tile cache database: releasing the tiles of a deleted route or track, importing tiles from a map file,
-    /// and removing or refreshing stale tiles.
+    /// Maintenance of the tile cache database: releasing the tiles of a deleted route or track,
+    /// and importing tiles from a map file.
     /// </summary>
     public static class MBTilesWriter
     {
@@ -187,102 +187,6 @@ namespace hajk
             }
 
             return imported;
-        }
-
-        /// <summary>
-        /// Deletes the old tiles: stale (see <see cref="TileCache.IsStale"/>) and not referenced by any GPX or POI.
-        /// Referenced tiles are never purged, as they are needed for offline routing.
-        /// </summary>
-        /// <returns>The number of deleted tiles</returns>
-        public static int PurgeOldTiles()
-        {
-            SQLiteConnection? connection = MbTileCache.SqlConn;
-            if (connection == null)
-            {
-                return 0;
-            }
-
-            try
-            {
-                int deleted;
-
-                lock (connection)
-                {
-                    //A single statement, so none of the tile data is read
-                    deleted = connection.Execute("DELETE FROM tiles WHERE createDate <= ? AND (reference IS NULL OR reference = '')", GetFreshnessCutoffUtc());
-                }
-
-                Log.Debug("Purged {Count} stale tiles", deleted);
-                return deleted;
-            }
-            catch (Exception ex)
-            {
-                Log.Write(ex.LogLevel(), ex, "MBTilesWriter - PurgeOldTiles()");
-                return 0;
-            }
-        }
-
-        /// <summary>Downloads a fresh copy of every stale tile in the tile cache.</summary>
-        /// <returns>The number of tiles that were refreshed.</returns>
-        public static async Task<int> RefreshOldTilesAsync()
-        {
-            string? urlTemplate = await GetBulkDownloadUrlTemplateAsync();
-            if (urlTemplate == null)
-            {
-                return 0;
-            }
-
-            //The database that is active now is the one that gets refreshed, even if the tile source is changed meanwhile
-            SQLiteConnection? connection = MbTileCache.SqlConn;
-            if (connection == null)
-            {
-                Log.Error("MBTilesWriter - RefreshOldTilesAsync() - the tile cache database is not open");
-                return 0;
-            }
-
-            int refreshed = 0;
-
-            try
-            {
-                List<(int Id, int Zoom, int Column, int TmsRow)> staleTiles = GetStaleTileKeys(connection);
-                Log.Debug("Stale tiles to refresh: {Count}", staleTiles.Count);
-
-                foreach ((int tileId, int zoom, int column, int tmsRow) in staleTiles)
-                {
-                    //The database stores the TMS row, but tile servers expect the OSM (XYZ) row
-                    string url = BuildTileUrl(urlTemplate, zoom, column, OsmToTms(zoom, tmsRow));
-                    byte[]? data = await DownloadRasterImageMap.DownloadImageAsync(url);
-                    if (data == null)
-                    {
-                        continue;
-                    }
-
-                    //Only the data and the date change, so the references of the tile are kept
-                    lock (connection)
-                    {
-                        refreshed += connection.Execute("UPDATE tiles SET tile_data = ?, createDate = ? WHERE id = ?", data, DateTime.UtcNow, tileId);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Write(ex.LogLevel(), ex, "MBTilesWriter - RefreshOldTilesAsync()");
-            }
-
-            Log.Information("Refreshed {Count} stale tiles", refreshed);
-            return refreshed;
-        }
-
-        /// <summary>Gets the keys of the stale tiles. Only the keys are kept, to avoid holding all the tile data in memory.</summary>
-        private static List<(int Id, int Zoom, int Column, int TmsRow)> GetStaleTileKeys(SQLiteConnection connection)
-        {
-            lock (connection)
-            {
-                //Without the tile data
-                List<MapTile> stale = connection.Query<MapTile>("SELECT id, zoom_level, tile_column, tile_row FROM tiles WHERE createDate <= ?", GetFreshnessCutoffUtc());
-
-                return stale.Select(tile => (tile.Id, tile.ZoomLevel, tile.TileColumn, tile.TileRow)).ToList();
-            }
         }
     }
 }
