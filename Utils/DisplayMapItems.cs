@@ -50,6 +50,9 @@ namespace hajk
         private const int DefaultThumbnailSizePixels = 1080;
         private const string ThumbnailCrs = "EPSG:3857";
 
+        //The POIs are hidden on the map when zoomed out further than this
+        private const double PoiMaxVisible = 30.0;
+
         //Map resolution limits for when the route and track symbols are visible
         private const float MarkerMaxVisible = 2.0f;
         private const float WaypointMaxVisible = 1.5f;
@@ -86,7 +89,7 @@ namespace hajk
                         Name = AppSettings.LayerPoi,
                         Tag = AppSettings.LayerPoi,
                         Enabled = true,
-                        Features = ConvertListToFeatures(pois),
+                        Features = ConvertListToFeatures(pois, PoiMaxVisible),
                         Style = new SymbolStyle { Enabled = false },
                     });
                 }
@@ -212,7 +215,7 @@ namespace hajk
 
         /// <summary>
         /// Creates a map thumbnail for a given route or track.
-        /// The thumbnail is rendered by a map of its own, with only the tiles and the route or track on it. It uses the tile source of the
+        /// The thumbnail is rendered by a map of its own, with only the tiles, the route or track and the POIs on it. It uses the tile source of the
         /// map on the screen, so it has the same tiles and the same offline cache, and the map on the screen is never touched.
         /// </summary>
         /// <returns>The thumbnail as a Base64 string, or <c>null</c> if it could not be created.</returns>
@@ -233,6 +236,7 @@ namespace hajk
             Mapsui.Map? map = null;
             TileLayer? tileLayer = null;
             MemoryLayer? routeLayer = null;
+            MemoryLayer? poiLayer = null;
 
             try
             {
@@ -256,6 +260,13 @@ namespace hajk
 
                 map.Layers.Add(routeLayer);
 
+                //Last, so the POIs are drawn on top
+                poiLayer = await CreateThumbnailPoiLayerAsync();
+                if (poiLayer != null)
+                {
+                    map.Layers.Add(poiLayer);
+                }
+
                 string credits = tileLayer == null ? string.Empty : MapAttribution.GetCreditsText(TileCache.ResolveBrowseTileServer().SourceName);
                 return AddCredits(await RenderThumbnailAsync(map, bounds), credits);
             }
@@ -270,6 +281,42 @@ namespace hajk
                 map?.Dispose();
                 tileLayer?.Dispose();
                 routeLayer?.Dispose();
+                poiLayer?.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// A layer with the saved POIs for the thumbnail map. Only those inside the picture are seen.
+        /// </summary>
+        /// <returns>The layer, or <c>null</c> if POIs are turned off in the settings, there are none or they could not be read</returns>
+        private static async Task<MemoryLayer?> CreateThumbnailPoiLayerAsync()
+        {
+            try
+            {
+                if (!Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui))
+                {
+                    return null;
+                }
+
+                List<GPXDataPOI> pois = await POIDatabase.GetAllPOIsAsync();
+                if (pois.Count == 0)
+                {
+                    return null;
+                }
+
+                //Shown at any zoom level, or a long route would get a thumbnail without POIs
+                return new MemoryLayer
+                {
+                    Name = AppSettings.LayerPoi,
+                    Features = ConvertListToFeatures(pois, double.MaxValue),
+                    Style = new SymbolStyle { Enabled = false },
+                };
+            }
+            catch (Exception ex)
+            {
+                //The thumbnail is still created, without the POIs
+                Serilog.Log.Error(ex, "DisplayMapItems - CreateThumbnailPoiLayerAsync");
+                return null;
             }
         }
 
@@ -652,7 +699,7 @@ namespace hajk
             return feature;
         }
 
-        private static List<IFeature> ConvertListToFeatures(List<GPXDataPOI> pois)
+        private static List<IFeature> ConvertListToFeatures(List<GPXDataPOI> pois, double maxVisible)
         {
             var features = new List<IFeature>();
 
@@ -670,7 +717,7 @@ namespace hajk
                     SymbolScale = 1.0f,
                     RotateWithMap = true,
                     Image = "embedded://" + POISymbols.GetIcon(poi.Symbol),
-                    MaxVisible = 30.0f,
+                    MaxVisible = maxVisible,
                     MinVisible = 0.0f,
                 });
 

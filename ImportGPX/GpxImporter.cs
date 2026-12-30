@@ -562,6 +562,18 @@ namespace hajk
             int total = gpx.Routes.Count + gpx.Tracks.Count + gpx.Waypoints.Count;
             int position = 0;
 
+            //The POIs first, so they are on the thumbnails of the routes and tracks
+            int failedPois = 0;
+            foreach (wptType waypoint in gpx.Waypoints)
+            {
+                position++;
+                progress?.SetPosition(Resource.String.offline_map_poi_position, position, total);
+                if (!await AddWayPointAsync(waypoint, progress))
+                {
+                    failedPois++;
+                }
+            }
+
             foreach (rteType route in gpx.Routes)
             {
                 position++;
@@ -574,17 +586,6 @@ namespace hajk
                 position++;
                 progress?.SetPosition(Resource.String.offline_map_route_position, position, total);
                 await ImportItemAsync(track.name, () => AddTrackAsync(track, progress));
-            }
-
-            int failedPois = 0;
-            foreach (wptType waypoint in gpx.Waypoints)
-            {
-                position++;
-                progress?.SetPosition(Resource.String.offline_map_poi_position, position, total);
-                if (!await AddWayPointAsync(waypoint, progress))
-                {
-                    failedPois++;
-                }
             }
 
             return failedPois;
