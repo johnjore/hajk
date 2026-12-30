@@ -14,6 +14,9 @@ namespace hajk.Progressbar
         Satellite,
         Thumbnail,
         Cache3D,
+        PrintMap,
+        PrintElevation,
+        PrintPdf,
     }
 
     /// <summary>How a <see cref="DownloadStep"/> ended.</summary>
@@ -256,6 +259,9 @@ namespace hajk.Progressbar
                 DownloadStep.Satellite => (Resource.Id.offlineMapRowSatellite, Resource.String.offline_map_step_satellite),
                 DownloadStep.Thumbnail => (Resource.Id.offlineMapRowThumbnail, Resource.String.offline_map_step_thumbnail),
                 DownloadStep.Cache3D => (Resource.Id.offlineMapRowCache3D, Resource.String.offline_map_step_cache_3d),
+                DownloadStep.PrintMap => (Resource.Id.offlineMapRowPrintMap, Resource.String.print_step_map),
+                DownloadStep.PrintElevation => (Resource.Id.offlineMapRowPrintElevation, Resource.String.print_step_elevation),
+                DownloadStep.PrintPdf => (Resource.Id.offlineMapRowPrintPdf, Resource.String.print_step_pdf),
                 _ => throw new ArgumentOutOfRangeException(nameof(step), step, null),
             };
         }
