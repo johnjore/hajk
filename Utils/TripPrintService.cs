@@ -199,10 +199,11 @@ namespace hajk
 
             using SKImage mapImage = SKImage.FromEncodedData(map.Png)
                 ?? throw new InvalidOperationException("The rendered map image could not be decoded");
+            using SKImage? appLogo = LoadAppLogo();
 
             SKCanvas firstPage = document.BeginPage(layout.Width, layout.Height);
             firstPage.Clear(SKColors.White);
-            DrawHeader(firstPage, record.Name, "Route overview", layout, showBrand: true);
+            DrawHeader(firstPage, record.Name, "Route overview", layout, showBrand: true, appLogo: appLogo);
             firstPage.DrawImage(mapImage, layout.MapRect, new SKSamplingOptions(SKFilterMode.Linear));
             string? utmZone = DrawUtmGrid(firstPage, map, layout);
             DrawDistanceMarkers(firstPage, map, layout);
@@ -235,11 +236,47 @@ namespace hajk
             document.Close();
         }
 
-        private static void DrawHeader(SKCanvas canvas, string? routeName, string subtitle, PageLayout layout, bool showBrand = false)
+        private static SKImage? LoadAppLogo()
+        {
+            try
+            {
+                using Stream stream = Android.App.Application.Context.Resources!.OpenRawResource(Resource.Drawable.logo);
+                return SKImage.FromEncodedData(stream);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "TripPrintService - Could not load the app logo for the print header");
+                return null;
+            }
+        }
+
+        private static void DrawHeader(
+            SKCanvas canvas,
+            string? routeName,
+            string subtitle,
+            PageLayout layout,
+            bool showBrand = false,
+            SKImage? appLogo = null)
         {
             if (showBrand)
             {
-                DrawCenteredText(canvas, "walkabout", layout.Width / 2, 29, 21, bold: true);
+                const float logoSize = 25;
+                const float logoGap = 7;
+                using var brandFont = new SKFont(SKTypeface.Default, 21) { Embolden = true };
+                using var brandPaint = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+                const string brand = "walkabout";
+                float brandWidth = brandFont.MeasureText(brand, brandPaint);
+                float logoWidth = appLogo == null ? 0 : logoSize + logoGap;
+                float combinedWidth = logoWidth + brandWidth;
+                float left = (layout.Width - combinedWidth) / 2;
+
+                if (appLogo != null)
+                {
+                    SKRect logoRect = new(left, 5, left + logoSize, 5 + logoSize);
+                    canvas.DrawImage(appLogo, logoRect, new SKSamplingOptions(SKFilterMode.Linear));
+                }
+
+                canvas.DrawText(brand, left + logoWidth, 29, SKTextAlign.Left, brandFont, brandPaint);
             }
 
             string title = string.IsNullOrWhiteSpace(routeName) ? "Unnamed route" : routeName.Trim();
@@ -572,7 +609,7 @@ namespace hajk
 
                     for (double easting = firstEasting; easting <= maxEasting; easting += spacing)
                     {
-                        using var path = new SKPath();
+                        using var pathBuilder = new SKPathBuilder();
                         bool started = false;
                         for (int i = 0; i <= 16; i++)
                         {
@@ -585,15 +622,16 @@ namespace hajk
 
                             if (!started)
                             {
-                                path.MoveTo(point);
+                                pathBuilder.MoveTo(point);
                                 started = true;
                             }
                             else
                             {
-                                path.LineTo(point);
+                                pathBuilder.LineTo(point);
                             }
                         }
 
+                        using SKPath path = pathBuilder.Detach();
                         canvas.DrawPath(path, gridPaint);
 
                         if (TryProjectUtmPoint(zone, easting, minNorthing, map, layout, out SKPoint labelPoint))
@@ -605,7 +643,7 @@ namespace hajk
 
                     for (double northing = firstNorthing; northing <= maxNorthing; northing += spacing)
                     {
-                        using var path = new SKPath();
+                        using var pathBuilder = new SKPathBuilder();
                         bool started = false;
                         for (int i = 0; i <= 16; i++)
                         {
@@ -618,15 +656,16 @@ namespace hajk
 
                             if (!started)
                             {
-                                path.MoveTo(point);
+                                pathBuilder.MoveTo(point);
                                 started = true;
                             }
                             else
                             {
-                                path.LineTo(point);
+                                pathBuilder.LineTo(point);
                             }
                         }
 
+                        using SKPath path = pathBuilder.Detach();
                         canvas.DrawPath(path, gridPaint);
 
                         if (TryProjectUtmPoint(zone, minEasting, northing, map, layout, out SKPoint labelPoint))
