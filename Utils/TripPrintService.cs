@@ -245,7 +245,7 @@ namespace hajk
             string title = string.IsNullOrWhiteSpace(routeName) ? "Unnamed route" : routeName.Trim();
             if (showBrand)
             {
-                DrawCenteredText(canvas, title, layout.Width / 2, 53, 15, bold: true);
+                DrawText(canvas, title, PageMargin, 53, 15, bold: true, maxWidth: layout.Width - (PageMargin * 2));
             }
             else
             {
@@ -763,7 +763,7 @@ namespace hajk
                 font.Size -= 0.25f;
             }
 
-            float baseline = layout.MapRect.Bottom - 5;
+            float baseline = layout.MapRect.Bottom - 18;
             canvas.DrawText(attribution, layout.MapRect.Right - 4, baseline, SKTextAlign.Right, font, halo);
             canvas.DrawText(attribution, layout.MapRect.Right - 4, baseline, SKTextAlign.Right, font, fill);
         }
