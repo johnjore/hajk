@@ -161,6 +161,10 @@ namespace hajk
             return stream.ToArray();
         }
 
+        /// <summary>
+        /// Uses Android's built-in geomagnetic model at the map centre. The date is the model
+        /// evaluation date passed to GeomagneticField, not a date stored in the route.
+        /// </summary>
         private static MagneticDeclination? GetMagneticDeclination(double latitude, double longitude)
         {
             try
@@ -205,7 +209,8 @@ namespace hajk
             DrawPoiLabels(firstPage, map, layout);
             DrawProjectionLabel(firstPage, layout, utmZone);
             DrawMapScaleAndNorthReference(firstPage, layout, map, declination);
-            DrawFooter(firstPage, map.Attribution, "1 / 2", layout);
+            DrawMapAttributionOnMap(firstPage, map.Attribution, layout);
+            DrawFooter(firstPage, "1 / 2", layout);
             document.EndPage();
 
             SKCanvas secondPage = document.BeginPage(elevationLayout.Width, elevationLayout.Height);
@@ -225,7 +230,7 @@ namespace hajk
             }
 
             DrawStatistics(secondPage, record, elevationLayout);
-            DrawFooter(secondPage, string.Empty, "2 / 2", elevationLayout);
+            DrawFooter(secondPage, "2 / 2", elevationLayout);
             document.EndPage();
             document.Close();
         }
@@ -234,11 +239,18 @@ namespace hajk
         {
             if (showBrand)
             {
-                DrawCenteredText(canvas, "walkabout", layout.Width / 2, 27, 14, bold: true);
+                DrawCenteredText(canvas, "walkabout", layout.Width / 2, 29, 21, bold: true);
             }
 
             string title = string.IsNullOrWhiteSpace(routeName) ? "Unnamed route" : routeName.Trim();
-            DrawText(canvas, title, PageMargin, 48, 21, bold: true, maxWidth: layout.Width - (PageMargin * 2));
+            if (showBrand)
+            {
+                DrawCenteredText(canvas, title, layout.Width / 2, 53, 15, bold: true);
+            }
+            else
+            {
+                DrawText(canvas, title, PageMargin, 48, 21, bold: true, maxWidth: layout.Width - (PageMargin * 2));
+            }
             DrawText(canvas, subtitle, PageMargin, 70, 10, bold: false, color: new SKColor(90, 90, 90));
             using var line = new SKPaint { Color = new SKColor(220, 220, 220), StrokeWidth = 0.8f, IsAntialias = true };
             canvas.DrawLine(PageMargin, 81, layout.Width - PageMargin, 81, line);
@@ -320,7 +332,7 @@ namespace hajk
             using var markerBorder = new SKPaint { Color = SKColors.White, StrokeWidth = 1.25f, IsAntialias = true, Style = SKPaintStyle.Stroke };
             using var labelFont = new SKFont(SKTypeface.Default, 7.5f) { Embolden = true };
             using var labelPaint = new SKPaint { Color = new SKColor(170, 20, 20), IsAntialias = true };
-            using var labelBackground = new SKPaint { Color = new SKColor(255, 255, 255, 235), IsAntialias = true };
+            using var labelHalo = new SKPaint { Color = SKColors.White, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.2f };
 
             foreach (DisplayMapItems.PrintDistanceMarker marker in map.DistanceMarkers)
             {
@@ -334,18 +346,17 @@ namespace hajk
 
                 string label = $"{marker.DistanceMeters / 1000:0} km";
                 float width = labelFont.MeasureText(label, labelPaint);
-                SKRect background = new(point.X + 6, point.Y - 12, point.X + width + 11, point.Y - 1);
-                if (background.Right > layout.MapRect.Right)
+                float labelX = point.X + 6;
+                float labelY = point.Y - 3;
+                if (labelX + width > layout.MapRect.Right)
                 {
-                    background.Offset(-(background.Right - layout.MapRect.Right), 0);
+                    labelX = point.X - width - 6;
                 }
-                if (background.Top < layout.MapRect.Top)
-                {
-                    background.Offset(0, layout.MapRect.Top - background.Top);
-                }
+                labelX = Math.Clamp(labelX, layout.MapRect.Left + 2, layout.MapRect.Right - width - 2);
+                labelY = Math.Clamp(labelY, layout.MapRect.Top + 8, layout.MapRect.Bottom - 2);
 
-                canvas.DrawRect(background, labelBackground);
-                canvas.DrawText(label, background.Left + 2, background.Bottom - 2, SKTextAlign.Left, labelFont, labelPaint);
+                canvas.DrawText(label, labelX, labelY, SKTextAlign.Left, labelFont, labelHalo);
+                canvas.DrawText(label, labelX, labelY, SKTextAlign.Left, labelFont, labelPaint);
             }
         }
 
@@ -358,8 +369,7 @@ namespace hajk
 
             List<SKRect> occupied = [];
             using var textPaint = new SKPaint { Color = SKColors.Black, IsAntialias = true };
-            using var backgroundPaint = new SKPaint { Color = new SKColor(255, 255, 255, 235), IsAntialias = true };
-            using var borderPaint = new SKPaint { Color = new SKColor(80, 80, 80, 150), StrokeWidth = 0.35f, IsAntialias = true, Style = SKPaintStyle.Stroke };
+            using var textHalo = new SKPaint { Color = SKColors.White, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.2f };
 
             foreach (Models.GPXDataPOI poi in map.VisiblePois)
             {
@@ -423,11 +433,10 @@ namespace hajk
                 }
 
                 occupied.Add(chosen);
-                canvas.DrawRect(chosen, backgroundPaint);
-                canvas.DrawRect(chosen, borderPaint);
 
                 float baselineX = chosen.Left + padding;
                 float baselineY = chosen.Bottom - padding - 1;
+                canvas.DrawText(label, baselineX, baselineY, SKTextAlign.Left, font, textHalo);
                 canvas.DrawText(label, baselineX, baselineY, SKTextAlign.Left, font, textPaint);
             }
         }
@@ -730,14 +739,38 @@ namespace hajk
             DrawText(canvas, value, left, top + 25, 18, bold: true, maxWidth: width - 12);
         }
 
-        private static void DrawFooter(SKCanvas canvas, string attribution, string page, PageLayout layout)
+        /// <summary>Draws the required map-provider credit inside the map at the bottom-right, as on the phone map.</summary>
+        private static void DrawMapAttributionOnMap(SKCanvas canvas, string attribution, PageLayout layout)
         {
-            float baseline = layout.Height - 18;
-            if (!string.IsNullOrWhiteSpace(attribution))
+            if (string.IsNullOrWhiteSpace(attribution))
             {
-                DrawText(canvas, attribution, PageMargin, baseline, 5.8f, color: new SKColor(90, 90, 90), maxWidth: layout.Width - 112);
+                return;
             }
 
+            using var font = new SKFont(SKTypeface.Default, 6);
+            using var fill = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+            using var halo = new SKPaint
+            {
+                Color = SKColors.White,
+                IsAntialias = true,
+                Style = SKPaintStyle.Stroke,
+                StrokeWidth = 1.7f,
+            };
+
+            float maximumWidth = layout.MapRect.Width * 0.7f;
+            while (font.MeasureText(attribution, fill) > maximumWidth && font.Size > 4.5f)
+            {
+                font.Size -= 0.25f;
+            }
+
+            float baseline = layout.MapRect.Bottom - 5;
+            canvas.DrawText(attribution, layout.MapRect.Right - 4, baseline, SKTextAlign.Right, font, halo);
+            canvas.DrawText(attribution, layout.MapRect.Right - 4, baseline, SKTextAlign.Right, font, fill);
+        }
+
+        private static void DrawFooter(SKCanvas canvas, string page, PageLayout layout)
+        {
+            float baseline = layout.Height - 18;
             DrawText(canvas, $"Walkabout  ·  {page}", layout.Width - 112, baseline, 7,
                 color: new SKColor(90, 90, 90), maxWidth: 76);
         }
