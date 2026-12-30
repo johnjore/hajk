@@ -83,7 +83,7 @@ namespace hajk
             GpxClass? followedRoute = MainActivity.ActiveRoute;
 
             //Looking up the elevations can take long if elevation data has to be downloaded, so it does not hold up the rest
-            Task<string> elevationTask = Task.Run(() => DescribeElevations(gpsPosition, mapPosition), cancellationToken);
+            Task<string> elevationTask = Task.Run(() => DescribeElevationsAsync(gpsPosition, mapPosition), cancellationToken);
             Task<RouteInfo> routeTask = Task.Run(() => CalculateRouteInfoAsync(routeTrackId, followedRoute, gpsPosition, mapPosition), cancellationToken);
 
             RouteInfo routeInfo = await routeTask;
@@ -199,32 +199,23 @@ namespace hajk
         /// The elevation of the GPS position and the tapped position, as reported by the device and as looked up in the elevation data.
         /// Runs on a worker thread, as the elevation data may have to be downloaded.
         /// </summary>
-        private static string DescribeElevations(Position? gpsPosition, Position? mapPosition)
+        private static async Task<string> DescribeElevationsAsync(Position? gpsPosition, Position? mapPosition)
         {
             string gpsAltitude = gpsPosition is { ElevationSpecified: true } ? $"{Math.Round(gpsPosition.Elevation):N0}m" : NotAvailable;
-            string gpsLookup = LookupElevation(gpsPosition);
-            string mapLookup = LookupElevation(mapPosition);
+            string gpsLookup = await LookupElevationAsync(gpsPosition);
+            string mapLookup = await LookupElevationAsync(mapPosition);
 
             return string.Format(Android.App.Application.Context.GetString(Resource.String.gps_map_elevation_summary), gpsAltitude, gpsLookup, mapLookup);
         }
 
-        private static string LookupElevation(Position? position)
+        private static async Task<string> LookupElevationAsync(Position? position)
         {
             if (position == null)
             {
                 return NotAvailable;
             }
 
-            try
-            {
-                decimal elevation = Elevation.LookupElevationData(position);
-                return elevation != Elevation.LookupFailed ? $"{elevation:N0}m" : NotAvailable;
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "PositionInfoPage - Failed to look up the elevation at {Latitude}, {Longitude}", position.Latitude, position.Longitude);
-                return NotAvailable;
-            }
+            return await Elevation.LookupElevationDataAsync(position) is { } elevation ? $"{elevation:N0}m" : NotAvailable;
         }
 
         #endregion
