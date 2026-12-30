@@ -36,16 +36,11 @@ namespace hajk
                 return false;
             }
 
-            List<Models.GPXDataPOI> pois;
-            try
-            {
-                pois = await POIDatabase.GetAllPOIsAsync();
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Warning(ex, "TripPrintService - Could not load saved POIs; printing the route without them");
-                pois = [];
-            }
+            using var progress = await hajk.Progressbar.OfflineMapProgress.ShowAsync(
+                hajk.Progressbar.DownloadStep.PrintMap,
+                hajk.Progressbar.DownloadStep.PrintElevation,
+                hajk.Progressbar.DownloadStep.PrintPdf);
+            progress.StartItem(record.Name);
 
             // Android PrintAttributes apply to the print job, not individual pages.
             // Use landscape for both pages so the print preview and PDF agree.
@@ -54,22 +49,48 @@ namespace hajk
             int mapWidthPixels = Math.Max(1, (int)Math.Ceiling(layout.MapRect.Width * MapRenderPixelsPerPoint));
             int mapHeightPixels = Math.Max(1, (int)Math.Ceiling(layout.MapRect.Height * MapRenderPixelsPerPoint));
 
-            DisplayMapItems.PrintMapImage? map = await DisplayMapItems.CreatePrintMapImageAsync(
-                record, gpx, pois, mapWidthPixels, mapHeightPixels);
-            if (map == null)
+            DisplayMapItems.PrintMapImage? map = null;
+            bool mapReady = await progress.RunAsync(hajk.Progressbar.DownloadStep.PrintMap, async () =>
+            {
+                List<Models.GPXDataPOI> pois;
+                try
+                {
+                    pois = await POIDatabase.GetAllPOIsAsync();
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "TripPrintService - Could not load saved POIs; printing the route without them");
+                    pois = [];
+                }
+
+                // Mapsui preparation, tile loading and bitmap rendering must not occupy the UI thread.
+                map = await Task.Run(async () => await DisplayMapItems.CreatePrintMapImageAsync(
+                    record, gpx, pois, mapWidthPixels, mapHeightPixels));
+                return map != null;
+            });
+            if (!mapReady || progress.IsCancelled || map == null)
             {
                 Serilog.Log.Error("TripPrintService - Failed to render the route map for {Id}", record.Id);
                 return false;
             }
 
-            PlotModel? plotModel = await Task.Run(() => GPX.Helpers.CreatePlotModel(gpx));
             byte[]? elevationPng = null;
-            if (plotModel != null)
+            bool elevationReady = await progress.RunAsync(hajk.Progressbar.DownloadStep.PrintElevation, async () =>
             {
-                int plotWidthPixels = Math.Max(1, (int)Math.Ceiling(elevationLayout.MapRect.Width * MapRenderPixelsPerPoint));
-                int plotHeightPixels = Math.Max(1, (int)Math.Ceiling(elevationLayout.MapRect.Height * MapRenderPixelsPerPoint));
-                elevationPng = await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(
-                    () => RenderElevationPlot(activity, plotModel, plotWidthPixels, plotHeightPixels));
+                PlotModel? plotModel = await Task.Run(() => GPX.Helpers.CreatePlotModel(gpx));
+                if (plotModel != null)
+                {
+                    int plotWidthPixels = Math.Max(1, (int)Math.Ceiling(elevationLayout.MapRect.Width * MapRenderPixelsPerPoint));
+                    int plotHeightPixels = Math.Max(1, (int)Math.Ceiling(elevationLayout.MapRect.Height * MapRenderPixelsPerPoint));
+                    // PlotView is an Android View and must be measured/drawn on the UI thread.
+                    elevationPng = await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(
+                        () => RenderElevationPlot(activity, plotModel, plotWidthPixels, plotHeightPixels));
+                }
+                return true;
+            });
+            if (!elevationReady || progress.IsCancelled)
+            {
+                return false;
             }
 
             MagneticDeclination? declination = GetMagneticDeclination(map.Value.CenterLatitude, map.Value.CenterLongitude);
@@ -79,14 +100,23 @@ namespace hajk
 
             try
             {
-                await Task.Run(() => CreatePdf(
-                    pdfPath,
-                    record,
-                    map.Value,
-                    elevationPng,
-                    declination,
-                    layout,
-                    elevationLayout));
+                bool pdfReady = await progress.RunAsync(hajk.Progressbar.DownloadStep.PrintPdf, async () =>
+                {
+                    await Task.Run(() => CreatePdf(
+                        pdfPath,
+                        record,
+                        map.Value,
+                        elevationPng,
+                        declination,
+                        layout,
+                        elevationLayout));
+                    return true;
+                });
+                if (!pdfReady || progress.IsCancelled)
+                {
+                    try { File.Delete(pdfPath); } catch { /* Best-effort cleanup */ }
+                    return false;
+                }
 
                 PrintAttributes.MediaSize? mediaSize = PrintAttributes.MediaSize.IsoA4?.AsLandscape();
 
