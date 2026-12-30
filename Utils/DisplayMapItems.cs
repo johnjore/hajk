@@ -288,6 +288,288 @@ namespace hajk
             };
         }
 
+
+        /// <summary>Rendered map data used by the two-page route printout.</summary>
+        internal readonly record struct PrintDistanceMarker(double Longitude, double Latitude, double DistanceMeters);
+
+        internal readonly record struct PrintMapImage(
+            byte[] Png,
+            double ProjectedWidthMeters,
+            double CenterLatitude,
+            double CenterLongitude,
+            string Attribution,
+            double MinX,
+            double MinY,
+            double MaxX,
+            double MaxY,
+            List<GPXDataPOI> VisiblePois,
+            List<PrintDistanceMarker> DistanceMarkers);
+
+        /// <summary>
+        /// Renders a print-specific map without changing the interactive map. The route is fitted with a margin
+        /// and the viewport aspect ratio is supplied by the PDF page layout.
+        /// </summary>
+        internal static async Task<PrintMapImage?> CreatePrintMapImageAsync(
+            GPXDataRouteTrack routeTrack,
+            GpxClass gpx,
+            List<GPXDataPOI> pois,
+            int widthPixels,
+            int heightPixels)
+        {
+            if (widthPixels <= 0 || heightPixels <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(widthPixels), "The print map dimensions must be positive");
+            }
+
+            boundsType? bounds = gpx.GetBounds();
+            if (bounds == null)
+            {
+                return null;
+            }
+
+            Mapsui.Map? map = null;
+            TileLayer? tileLayer = null;
+            MemoryLayer? routeLayer = null;
+            MemoryLayer? poiLayer = null;
+
+            try
+            {
+                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), routeTrack.GPXType, routeTrack.LineColor);
+                if (routeLayer == null)
+                {
+                    return null;
+                }
+
+                routeLayer.Enabled = true;
+                map = new Mapsui.Map { CRS = ThumbnailCrs };
+                map.Widgets.Clear();
+
+                tileLayer = CreateThumbnailTileLayer();
+                if (tileLayer != null)
+                {
+                    map.Layers.Add(tileLayer);
+                }
+
+                map.Layers.Add(routeLayer);
+                var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
+                var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
+                (minX, maxX) = ExpandToMinimumExtent(minX, maxX);
+                (minY, maxY) = ExpandToMinimumExtent(minY, maxY);
+
+                double routeWidth = Math.Max(1, maxX - minX);
+                double routeHeight = Math.Max(1, maxY - minY);
+                double centerX = (minX + maxX) / 2;
+                double centerY = (minY + maxY) / 2;
+                double aspectRatio = widthPixels / (double)heightPixels;
+
+                //Keep at least 12% clear space around the route, then expand the shorter dimension
+                //so the projected map extent exactly matches the print viewport's aspect ratio.
+                double mapWidth = Math.Max(routeWidth * 1.12, routeHeight * 1.12 * aspectRatio);
+                double mapHeight = mapWidth / aspectRatio;
+
+                // Preserve the route's original print extent. Add only saved POIs that lie inside
+                // this already calculated viewport; distant POIs must never change the map zoom.
+                double mapMinX = centerX - mapWidth / 2;
+                double mapMinY = centerY - mapHeight / 2;
+                double mapMaxX = centerX + mapWidth / 2;
+                double mapMaxY = centerY + mapHeight / 2;
+                List<GPXDataPOI> visiblePois = [];
+                foreach (GPXDataPOI poi in pois)
+                {
+                    double latitude = (double)poi.Lat;
+                    double longitude = (double)poi.Lon;
+                    if (!double.IsFinite(latitude) || !double.IsFinite(longitude)
+                        || latitude < -85.05112878 || latitude > 85.05112878
+                        || longitude < -180 || longitude > 180)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        var (poiX, poiY) = SphericalMercator.FromLonLat(longitude, latitude);
+                        if (poiX >= mapMinX && poiX <= mapMaxX && poiY >= mapMinY && poiY <= mapMaxY)
+                        {
+                            visiblePois.Add(poi);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Warning(ex, "DisplayMapItems - Could not project POI {PoiId} for the print map", poi.Id);
+                    }
+                }
+
+                if (visiblePois.Count > 0)
+                {
+                    List<IFeature> poiFeatures = ConvertListToFeatures(visiblePois);
+                    foreach (ImageStyle poiStyle in poiFeatures.SelectMany(feature => feature.Styles).OfType<ImageStyle>())
+                    {
+                        poiStyle.MaxVisible = float.MaxValue;
+                    }
+
+                    poiLayer = new MemoryLayer
+                    {
+                        Name = AppSettings.LayerPoi,
+                        Tag = AppSettings.LayerPoi,
+                        Enabled = true,
+                        Features = poiFeatures,
+                        Style = new SymbolStyle { Enabled = false },
+                    };
+                    map.Layers.Add(poiLayer);
+                }
+
+                map.Navigator.SetSize(widthPixels, heightPixels);
+                map.Navigator.ZoomToBox(
+                    new MRect(centerX - mapWidth / 2, centerY - mapHeight / 2, centerX + mapWidth / 2, centerY + mapHeight / 2),
+                    MBoxFit.Fit);
+
+                await map.RenderService.ImageSourceCache.FetchAllImageDataAsync(Mapsui.Styles.Image.SourceToSourceId);
+
+                try
+                {
+                    await map.RefreshDataAsync().WaitAsync(LayerBusyTimeout);
+                }
+                catch (TimeoutException)
+                {
+                    Serilog.Log.Information("DisplayMapItems - Some map tiles did not arrive before the print map timeout");
+                }
+
+                await WaitForLayersAsync(map);
+
+                var renderer = new MapRenderer();
+                using var bitmap = renderer.RenderToBitmapStream(map, pixelDensity: 2f);
+                bitmap.Position = 0;
+
+                var (centerLongitude, centerLatitude) = SphericalMercator.ToLonLat(centerX, centerY);
+                string sourceName = TileCache.ResolveBrowseTileServer().SourceName;
+                string attribution = tileLayer == null
+                    ? string.Empty
+                    : MapAttribution.GetCreditsText(sourceName);
+
+                // A printed/static map has no clickable licence link, so include the OSM copyright URL in the visible credit.
+                if (attribution.Contains("OpenStreetMap", StringComparison.OrdinalIgnoreCase)
+                    && !attribution.Contains("openstreetmap.org/copyright", StringComparison.OrdinalIgnoreCase))
+                {
+                    attribution += " · https://www.openstreetmap.org/copyright";
+                }
+
+                List<PrintDistanceMarker> distanceMarkers = CreateDistanceMarkers(gpx, routeTrack.GPXType);
+
+                return new PrintMapImage(
+                    bitmap.ToArray(), mapWidth, centerLatitude, centerLongitude, attribution,
+                    centerX - mapWidth / 2, centerY - mapHeight / 2,
+                    centerX + mapWidth / 2, centerY + mapHeight / 2,
+                    visiblePois, distanceMarkers);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "DisplayMapItems - CreatePrintMapImageAsync()");
+                return null;
+            }
+            finally
+            {
+                map?.Dispose();
+                tileLayer?.Dispose();
+                routeLayer?.Dispose();
+                poiLayer?.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Creates markers at 5 km intervals along the original, ordered GPX geometry.
+        /// Distances accumulate through track segments without counting gaps between segments.
+        /// </summary>
+        private static List<PrintDistanceMarker> CreateDistanceMarkers(GpxClass gpx, GPXType? gpxType)
+        {
+            const double intervalMeters = 5000;
+            List<PrintDistanceMarker> markers = [];
+            double cumulativeMeters = 0;
+            double nextMarkerMeters = intervalMeters;
+
+            if (gpxType == GPXType.Route)
+            {
+                var route = gpx.Routes.FirstOrDefault();
+                if (route != null)
+                {
+                    AddDistanceMarkers(route.rtept, markers, ref cumulativeMeters, ref nextMarkerMeters);
+                }
+            }
+            else if (gpxType == GPXType.Track)
+            {
+                var track = gpx.Tracks.FirstOrDefault();
+                if (track != null)
+                {
+                    foreach (var segment in track.trkseg)
+                    {
+                        AddDistanceMarkers(segment.trkpt, markers, ref cumulativeMeters, ref nextMarkerMeters);
+                    }
+                }
+            }
+
+            return markers;
+        }
+
+        private static void AddDistanceMarkers(
+            IEnumerable<wptType> segmentPoints,
+            List<PrintDistanceMarker> markers,
+            ref double cumulativeMeters,
+            ref double nextMarkerMeters)
+        {
+            List<wptType> points = segmentPoints.ToList();
+            for (int i = 1; i < points.Count; i++)
+            {
+                wptType start = points[i - 1];
+                wptType end = points[i];
+                double segmentMeters = HaversineDistanceMeters(
+                    (double)start.lat, (double)start.lon,
+                    (double)end.lat, (double)end.lon);
+
+                if (!double.IsFinite(segmentMeters) || segmentMeters <= 0)
+                {
+                    continue;
+                }
+
+                while (cumulativeMeters + segmentMeters >= nextMarkerMeters)
+                {
+                    double fraction = (nextMarkerMeters - cumulativeMeters) / segmentMeters;
+                    double latitude = (double)start.lat + (((double)end.lat - (double)start.lat) * fraction);
+                    double longitudeDelta = (double)end.lon - (double)start.lon;
+                    if (longitudeDelta > 180)
+                    {
+                        longitudeDelta -= 360;
+                    }
+                    else if (longitudeDelta < -180)
+                    {
+                        longitudeDelta += 360;
+                    }
+
+                    double longitude = (double)start.lon + (longitudeDelta * fraction);
+                    longitude = ((longitude + 540) % 360) - 180;
+
+                    markers.Add(new PrintDistanceMarker(longitude, latitude, nextMarkerMeters));
+                    nextMarkerMeters += 5000;
+                }
+
+                cumulativeMeters += segmentMeters;
+            }
+        }
+
+        private static double HaversineDistanceMeters(double latitude1, double longitude1, double latitude2, double longitude2)
+        {
+            const double earthMeanRadiusMeters = 6371008.8;
+            double lat1 = latitude1 * Math.PI / 180;
+            double lat2 = latitude2 * Math.PI / 180;
+            double deltaLat = (latitude2 - latitude1) * Math.PI / 180;
+            double deltaLon = (longitude2 - longitude1) * Math.PI / 180;
+
+            double sinLat = Math.Sin(deltaLat / 2);
+            double sinLon = Math.Sin(deltaLon / 2);
+            double a = (sinLat * sinLat) + (Math.Cos(lat1) * Math.Cos(lat2) * sinLon * sinLon);
+            double centralAngle = 2 * Math.Atan2(Math.Sqrt(Math.Clamp(a, 0, 1)), Math.Sqrt(Math.Clamp(1 - a, 0, 1)));
+
+            return earthMeanRadiusMeters * centralAngle;
+        }
+
         public static IStyle? CreateStyle(string? colour)
         {
             if (colour == null)

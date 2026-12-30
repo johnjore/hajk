@@ -310,6 +310,9 @@ namespace hajk.Adapter
                     case var id when id == Resource.Id.gpx_menu_editroute:
                         Menus.EditRouteTrack(vh, parent);
                         break;
+                    case var id when id == Resource.Id.gpx_menu_print:
+                        await Menus.PrintRouteTrack(vh, parent);
+                        break;
                 }
             }
             catch (Exception ex)

@@ -13,6 +13,8 @@
     <string name="save_offline_map">Save offline map</string>
     <string name="edit_route">Edit route</string>
     <string name="edit_track">Edit track</string>
+    <string name="print">Print</string>
+    <string name="failed_to_print_route_track">Unable to print the route or track</string>
     <string name="follow_route">Follow route</string>
     <string name="delete_route">Delete route</string>
     <string name="reverse_route">Reverse route</string>
