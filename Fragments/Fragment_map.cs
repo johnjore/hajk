@@ -420,7 +420,8 @@ namespace hajk.Fragments
             }
         }
 
-        private static Mapsui.Map CreateMap()
+        /// <summary>A map without layers, set up the way every interactive map in the app is.</summary>
+        internal static Mapsui.Map CreateMap()
         {
             Mapsui.Map map = new() { CRS = MapCrs };
 
