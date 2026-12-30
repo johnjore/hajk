@@ -48,7 +48,6 @@
     <None Remove="Resources\layout\fragment_map.xml" />
     <None Remove="Resources\layout\fragment_posinfo.xml" />
     <None Remove="Resources\layout\fragment_rogaining_poi.xml" />
-    <None Remove="Resources\layout\fragment_stats.xml" />
     <None Remove="Resources\layout\get_userinput.xml" />
     <None Remove="Resources\layout\nav_header_main.xml" />
     <None Remove="Resources\layout\progressbardialog.xml" />
