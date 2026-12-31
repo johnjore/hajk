@@ -65,7 +65,9 @@ namespace hajk
 
                 // Mapsui preparation, tile loading and bitmap rendering must not occupy the UI thread.
                 map = await Task.Run(async () => await DisplayMapItems.CreatePrintMapImageAsync(
-                    record, gpx, pois, mapWidthPixels, mapHeightPixels));
+                    record, gpx, pois, mapWidthPixels, mapHeightPixels,
+                    (percent, message, indeterminate) => progress.Report(
+                        hajk.Progressbar.DownloadStep.PrintMap, percent, message, indeterminate)));
                 return map != null;
             });
             if (!mapReady || progress.IsCancelled || map == null)
@@ -77,7 +79,9 @@ namespace hajk
             byte[]? elevationPng = null;
             bool elevationReady = await progress.RunAsync(hajk.Progressbar.DownloadStep.PrintElevation, async () =>
             {
+                progress.Report(hajk.Progressbar.DownloadStep.PrintElevation, 10, "Preparing elevation data");
                 PlotModel? plotModel = await Task.Run(() => GPX.Helpers.CreatePlotModel(gpx));
+                progress.Report(hajk.Progressbar.DownloadStep.PrintElevation, 55, "Rendering elevation profile");
                 if (plotModel != null)
                 {
                     int plotWidthPixels = Math.Max(1, (int)Math.Ceiling(elevationLayout.MapRect.Width * MapRenderPixelsPerPoint));
@@ -86,6 +90,7 @@ namespace hajk
                     elevationPng = await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(
                         () => RenderElevationPlot(activity, plotModel, plotWidthPixels, plotHeightPixels));
                 }
+                progress.Report(hajk.Progressbar.DownloadStep.PrintElevation, 95, "Elevation profile ready");
                 return true;
             });
             if (!elevationReady || progress.IsCancelled)
@@ -102,6 +107,7 @@ namespace hajk
             {
                 bool pdfReady = await progress.RunAsync(hajk.Progressbar.DownloadStep.PrintPdf, async () =>
                 {
+                    progress.Report(hajk.Progressbar.DownloadStep.PrintPdf, 5, "Opening PDF document");
                     await Task.Run(() => CreatePdf(
                         pdfPath,
                         record,
@@ -109,7 +115,9 @@ namespace hajk
                         elevationPng,
                         declination,
                         layout,
-                        elevationLayout));
+                        elevationLayout,
+                        (percent, message) => progress.Report(
+                            hajk.Progressbar.DownloadStep.PrintPdf, percent, message)));
                     return true;
                 });
                 if (!pdfReady || progress.IsCancelled)
@@ -222,7 +230,8 @@ namespace hajk
             byte[]? elevationPng,
             MagneticDeclination? declination,
             PageLayout layout,
-            PageLayout elevationLayout)
+            PageLayout elevationLayout,
+            Action<int, string>? reportProgress = null)
         {
             using SKDocument document = SKDocument.CreatePdf(path)
                 ?? throw new InvalidOperationException("SkiaSharp could not create the PDF document");
@@ -243,6 +252,7 @@ namespace hajk
             DrawMapAttributionOnMap(firstPage, map.Attribution, layout);
             DrawFooter(firstPage, "1 / 2", layout);
             document.EndPage();
+            reportProgress?.Invoke(50, "First page created");
 
             SKCanvas secondPage = document.BeginPage(elevationLayout.Width, elevationLayout.Height);
             secondPage.Clear(SKColors.White);
@@ -263,7 +273,9 @@ namespace hajk
             DrawStatistics(secondPage, record, elevationLayout);
             DrawFooter(secondPage, "2 / 2", elevationLayout);
             document.EndPage();
+            reportProgress?.Invoke(90, "Second page created");
             document.Close();
+            reportProgress?.Invoke(98, "Finalising PDF");
         }
 
         private static SKImage? LoadAppLogo()
