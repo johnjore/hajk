@@ -1,4 +1,4 @@
-//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 using Android.Graphics;
 using Android.Views;
 using Android.Widget;
@@ -311,7 +311,7 @@ namespace hajk.Adapter
                         Menus.EditRouteTrack(vh, parent);
                         break;
                     case var id when id == Resource.Id.gpx_menu_print:
-                        await Menus.PrintRouteTrack(vh, parent);
+                        await Menus.PrintRouteTrack(vh);
                         break;
                 }
             }

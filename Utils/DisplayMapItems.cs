@@ -1,4 +1,4 @@
-//AI-REVIEWED 2026-12-30 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 using GPXUtils;
 using hajk.Data;
 using hajk.Fragments;
@@ -25,7 +25,7 @@ namespace hajk
     internal static class DisplayMapItems
     {
         //Workaround for https://github.com/Mapsui/Mapsui/issues/3048: the extent must be at least this big
-        private const double MinimumExtentMeters = 1500;
+        internal const double MinimumExtentMeters = 1500;
         /// <summary>
         /// The height in pixels of a thumbnail. It follows the shorter screen dimension so the thumbnail fits in both orientations.
         /// The route and track lists reserve this height, so a row does not change size when its thumbnail has loaded.
@@ -233,6 +233,41 @@ namespace hajk
                 return null;
             }
 
+            try
+            {
+                var image = await RenderRouteTrackAsync(gpxType, gpx, lineColor, ToMercatorBox(bounds, MinimumExtentMeters),
+                    GetThumbnailWidthPixels(), ThumbnailViewportHeight, await GetThumbnailPoisAsync());
+
+                return image == null ? null : AddCredits(image.Value.Png, image.Value.Credits);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "DisplayMapItems - CreateThumbnailAsync");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Renders a route or track with a map of its own, with only the tiles, the route or track and the POIs on it. It uses the tile source
+        /// of the map on the screen, so it has the same tiles and the same offline cache, and the map on the screen is never touched.
+        /// Used for the thumbnails and the printout. Call it on the UI thread.
+        /// </summary>
+        /// <param name="extent">The area to show, in map coordinates</param>
+        /// <param name="pois">The POIs to draw. Only those inside the picture are seen</param>
+        /// <param name="onRendering">Called when the tiles are loaded and the image is about to be drawn</param>
+        /// <returns>The image as PNG and the credits of its tiles (empty without tiles), or <c>null</c> if there is nothing to draw</returns>
+        internal static async Task<(byte[] Png, string Credits)?> RenderRouteTrackAsync(
+            GPXType? gpxType,
+            GpxClass gpx,
+            string? lineColor,
+            MRect extent,
+            int widthPixels,
+            int heightPixels,
+            List<GPXDataPOI> pois,
+            float pixelDensity = 1,
+            Action? onRendering = null,
+            CancellationToken cancellationToken = default)
+        {
             Mapsui.Map? map = null;
             TileLayer? tileLayer = null;
             MemoryLayer? routeLayer = null;
@@ -240,7 +275,7 @@ namespace hajk
 
             try
             {
-                routeLayer = await Task.Run(() => CreateLayer(GPXOptimize.Optimize(gpx), gpxType, lineColor));
+                routeLayer = await Task.Run(() => CreateLayer(GPXOptimize.Optimize(gpx), gpxType, lineColor), cancellationToken);
                 if (routeLayer == null)
                 {
                     return null;
@@ -248,7 +283,7 @@ namespace hajk
 
                 map = new Mapsui.Map { CRS = ThumbnailCrs };
 
-                //No scale bar and no performance widget in the thumbnail
+                //No scale bar and no performance widget in the image
                 map.Widgets.Clear();
 
                 //The tiles first, so the route or track is drawn on top of them
@@ -261,19 +296,50 @@ namespace hajk
                 map.Layers.Add(routeLayer);
 
                 //Last, so the POIs are drawn on top
-                poiLayer = await CreateThumbnailPoiLayerAsync();
-                if (poiLayer != null)
+                if (pois.Count > 0)
                 {
+                    //Shown at any zoom level, or a long route would get a picture without POIs
+                    poiLayer = new MemoryLayer
+                    {
+                        Name = AppSettings.LayerPoi,
+                        Features = ConvertListToFeatures(pois, double.MaxValue),
+                        Style = new SymbolStyle { Enabled = false },
+                    };
                     map.Layers.Add(poiLayer);
                 }
 
                 string credits = tileLayer == null ? string.Empty : MapAttribution.GetCreditsText(TileCache.ResolveBrowseTileServer().SourceName);
-                return AddCredits(await RenderThumbnailAsync(map, bounds), credits);
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "DisplayMapItems - CreateThumbnailAsync");
-                return null;
+
+                map.Navigator.SetSize(widthPixels, heightPixels);
+                map.Navigator.ZoomToBox(extent, MBoxFit.Fit);
+
+                //A map of its own has not loaded the images of the symbols (the arrows and the end markers) yet
+                await map.RenderService.ImageSourceCache.FetchAllImageDataAsync(Mapsui.Styles.Image.SourceToSourceId);
+
+                //The tiles. The tile server can be slow or not reachable, so how long to wait is limited
+                try
+                {
+                    await map.RefreshDataAsync().WaitAsync(LayerBusyTimeout, cancellationToken);
+                }
+                catch (TimeoutException)
+                {
+                    Serilog.Log.Information("DisplayMapItems - Not all tiles arrived in time for the image");
+                }
+
+                await WaitForLayersAsync(map, cancellationToken);
+                onRendering?.Invoke();
+
+                //Drawing a large image takes a while, so not on the UI thread
+                byte[] png = await Task.Run(() =>
+                {
+                    var renderer = new MapRenderer();
+                    using var bitmap = renderer.RenderToBitmapStream(map, pixelDensity: pixelDensity);
+                    bitmap.Position = 0;
+
+                    return bitmap.ToArray();
+                }, cancellationToken);
+
+                return (png, credits);
             }
             finally
             {
@@ -285,38 +351,18 @@ namespace hajk
             }
         }
 
-        /// <summary>
-        /// A layer with the saved POIs for the thumbnail map. Only those inside the picture are seen.
-        /// </summary>
-        /// <returns>The layer, or <c>null</c> if POIs are turned off in the settings, there are none or they could not be read</returns>
-        private static async Task<MemoryLayer?> CreateThumbnailPoiLayerAsync()
+        /// <returns>The saved POIs for a thumbnail. None if POIs are turned off in the settings or they could not be read</returns>
+        private static async Task<List<GPXDataPOI>> GetThumbnailPoisAsync()
         {
             try
             {
-                if (!Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui))
-                {
-                    return null;
-                }
-
-                List<GPXDataPOI> pois = await POIDatabase.GetAllPOIsAsync();
-                if (pois.Count == 0)
-                {
-                    return null;
-                }
-
-                //Shown at any zoom level, or a long route would get a thumbnail without POIs
-                return new MemoryLayer
-                {
-                    Name = AppSettings.LayerPoi,
-                    Features = ConvertListToFeatures(pois, double.MaxValue),
-                    Style = new SymbolStyle { Enabled = false },
-                };
+                return Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui) ? await POIDatabase.GetAllPOIsAsync() : [];
             }
             catch (Exception ex)
             {
                 //The thumbnail is still created, without the POIs
-                Serilog.Log.Error(ex, "DisplayMapItems - CreateThumbnailPoiLayerAsync");
-                return null;
+                Serilog.Log.Error(ex, "DisplayMapItems - GetThumbnailPoisAsync");
+                return [];
             }
         }
 
@@ -378,296 +424,6 @@ namespace hajk
             };
         }
 
-        /// <summary>Rendered map data used by the two-page route printout.</summary>
-        internal readonly record struct PrintDistanceMarker(double Longitude, double Latitude, double DistanceMeters);
-
-        internal readonly record struct PrintMapImage(
-            byte[] Png,
-            double ProjectedWidthMeters,
-            double CenterLatitude,
-            double CenterLongitude,
-            string Attribution,
-            double MinX,
-            double MinY,
-            double MaxX,
-            double MaxY,
-            List<GPXDataPOI> VisiblePois,
-            List<PrintDistanceMarker> DistanceMarkers);
-
-        /// <summary>
-        /// Renders a print-specific map without changing the interactive map. The route is fitted with a margin
-        /// and the viewport aspect ratio is supplied by the PDF page layout.
-        /// </summary>
-        internal static async Task<PrintMapImage?> CreatePrintMapImageAsync(
-            GPXDataRouteTrack routeTrack,
-            GpxClass gpx,
-            List<GPXDataPOI> pois,
-            int widthPixels,
-            int heightPixels,
-            Action<int, string, bool>? reportProgress = null)
-        {
-            if (widthPixels <= 0 || heightPixels <= 0)
-            {
-                throw new ArgumentOutOfRangeException(nameof(widthPixels), "The print map dimensions must be positive");
-            }
-
-            boundsType? bounds = gpx.GetBounds();
-            if (bounds == null)
-            {
-                return null;
-            }
-
-            Mapsui.Map? map = null;
-            TileLayer? tileLayer = null;
-            MemoryLayer? routeLayer = null;
-            MemoryLayer? poiLayer = null;
-
-            try
-            {
-                reportProgress?.Invoke(5, "Preparing route geometry", false);
-                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), routeTrack.GPXType, routeTrack.LineColor);
-                if (routeLayer == null)
-                {
-                    return null;
-                }
-
-                routeLayer.Enabled = true;
-                map = new Mapsui.Map { CRS = ThumbnailCrs };
-                map.Widgets.Clear();
-
-                tileLayer = CreateThumbnailTileLayer();
-                if (tileLayer != null)
-                {
-                    map.Layers.Add(tileLayer);
-                }
-
-                map.Layers.Add(routeLayer);
-                reportProgress?.Invoke(15, "Preparing map layers", false);
-                var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
-                var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
-                (minX, maxX) = ExpandToMinimumExtent(minX, maxX, MinimumExtentMeters);
-                (minY, maxY) = ExpandToMinimumExtent(minY, maxY, MinimumExtentMeters);
-
-                double routeWidth = Math.Max(1, maxX - minX);
-                double routeHeight = Math.Max(1, maxY - minY);
-                double centerX = (minX + maxX) / 2;
-                double centerY = (minY + maxY) / 2;
-                double aspectRatio = widthPixels / (double)heightPixels;
-
-                //Keep at least 12% clear space around the route, then expand the shorter dimension
-                //so the projected map extent exactly matches the print viewport's aspect ratio.
-                double mapWidth = Math.Max(routeWidth * 1.12, routeHeight * 1.12 * aspectRatio);
-                double mapHeight = mapWidth / aspectRatio;
-
-                // Preserve the route's original print extent. Add only saved POIs that lie inside
-                // this already calculated viewport; distant POIs must never change the map zoom.
-                double mapMinX = centerX - mapWidth / 2;
-                double mapMinY = centerY - mapHeight / 2;
-                double mapMaxX = centerX + mapWidth / 2;
-                double mapMaxY = centerY + mapHeight / 2;
-                List<GPXDataPOI> visiblePois = [];
-                foreach (GPXDataPOI poi in pois)
-                {
-                    double latitude = (double)poi.Lat;
-                    double longitude = (double)poi.Lon;
-                    if (!double.IsFinite(latitude) || !double.IsFinite(longitude)
-                        || latitude < -85.05112878 || latitude > 85.05112878
-                        || longitude < -180 || longitude > 180)
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        var (poiX, poiY) = SphericalMercator.FromLonLat(longitude, latitude);
-                        if (poiX >= mapMinX && poiX <= mapMaxX && poiY >= mapMinY && poiY <= mapMaxY)
-                        {
-                            visiblePois.Add(poi);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Serilog.Log.Warning(ex, "DisplayMapItems - Could not project POI {PoiId} for the print map", poi.Id);
-                    }
-                }
-
-                reportProgress?.Invoke(25, $"Checking saved POIs ({visiblePois.Count} in map area)", false);
-                if (visiblePois.Count > 0)
-                {
-                    List<IFeature> poiFeatures = ConvertListToFeatures(visiblePois, double.MaxValue);
-                    foreach (ImageStyle poiStyle in poiFeatures.SelectMany(feature => feature.Styles).OfType<ImageStyle>())
-                    {
-                        poiStyle.MaxVisible = float.MaxValue;
-                    }
-
-                    poiLayer = new MemoryLayer
-                    {
-                        Name = AppSettings.LayerPoi,
-                        Tag = AppSettings.LayerPoi,
-                        Enabled = true,
-                        Features = poiFeatures,
-                        Style = new SymbolStyle { Enabled = false },
-                    };
-                    map.Layers.Add(poiLayer);
-                }
-
-                map.Navigator.SetSize(widthPixels, heightPixels);
-                map.Navigator.ZoomToBox(
-                    new MRect(centerX - mapWidth / 2, centerY - mapHeight / 2, centerX + mapWidth / 2, centerY + mapHeight / 2),
-                    MBoxFit.Fit);
-
-                reportProgress?.Invoke(35, "Loading map symbols", false);
-                await map.RenderService.ImageSourceCache.FetchAllImageDataAsync(Mapsui.Styles.Image.SourceToSourceId);
-
-                reportProgress?.Invoke(40, "Loading map tiles", true);
-                try
-                {
-                    await map.RefreshDataAsync().WaitAsync(LayerBusyTimeout);
-                }
-                catch (TimeoutException)
-                {
-                    Serilog.Log.Information("DisplayMapItems - Some map tiles did not arrive before the print map timeout");
-                }
-
-                reportProgress?.Invoke(82, "Finishing map layers", false);
-                await WaitForLayersAsync(map);
-
-                reportProgress?.Invoke(92, "Rendering map image", false);
-                var renderer = new MapRenderer();
-                using var bitmap = renderer.RenderToBitmapStream(map, pixelDensity: 2f);
-                bitmap.Position = 0;
-
-                var (centerLongitude, centerLatitude) = SphericalMercator.ToLonLat(centerX, centerY);
-                string sourceName = TileCache.ResolveBrowseTileServer().SourceName;
-                string attribution = tileLayer == null
-                    ? string.Empty
-                    : MapAttribution.GetCreditsText(sourceName);
-
-                // A printed/static map has no clickable licence link, so include the OSM copyright URL in the visible credit.
-                if (attribution.Contains("OpenStreetMap", StringComparison.OrdinalIgnoreCase)
-                    && !attribution.Contains("openstreetmap.org/copyright", StringComparison.OrdinalIgnoreCase))
-                {
-                    attribution += " · https://www.openstreetmap.org/copyright";
-                }
-
-                List<PrintDistanceMarker> distanceMarkers = CreateDistanceMarkers(gpx, routeTrack.GPXType);
-                reportProgress?.Invoke(98, "Map image ready", false);
-
-                return new PrintMapImage(
-                    bitmap.ToArray(), mapWidth, centerLatitude, centerLongitude, attribution,
-                    centerX - mapWidth / 2, centerY - mapHeight / 2,
-                    centerX + mapWidth / 2, centerY + mapHeight / 2,
-                    visiblePois, distanceMarkers);
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "DisplayMapItems - CreatePrintMapImageAsync()");
-                return null;
-            }
-            finally
-            {
-                map?.Dispose();
-                tileLayer?.Dispose();
-                routeLayer?.Dispose();
-                poiLayer?.Dispose();
-            }
-        }
-
-        /// <summary>
-        /// Creates markers at 5 km intervals along the original, ordered GPX geometry.
-        /// Distances accumulate through track segments without counting gaps between segments.
-        /// </summary>
-        private static List<PrintDistanceMarker> CreateDistanceMarkers(GpxClass gpx, GPXType? gpxType)
-        {
-            const double intervalMeters = 5000;
-            List<PrintDistanceMarker> markers = [];
-            double cumulativeMeters = 0;
-            double nextMarkerMeters = intervalMeters;
-
-            if (gpxType == GPXType.Route)
-            {
-                var route = gpx.Routes.FirstOrDefault();
-                if (route != null)
-                {
-                    AddDistanceMarkers(route.rtept, markers, ref cumulativeMeters, ref nextMarkerMeters);
-                }
-            }
-            else if (gpxType == GPXType.Track)
-            {
-                var track = gpx.Tracks.FirstOrDefault();
-                if (track != null)
-                {
-                    foreach (var segment in track.trkseg)
-                    {
-                        AddDistanceMarkers(segment.trkpt, markers, ref cumulativeMeters, ref nextMarkerMeters);
-                    }
-                }
-            }
-
-            return markers;
-        }
-
-        private static void AddDistanceMarkers(
-            IEnumerable<wptType> segmentPoints,
-            List<PrintDistanceMarker> markers,
-            ref double cumulativeMeters,
-            ref double nextMarkerMeters)
-        {
-            List<wptType> points = segmentPoints.ToList();
-            for (int i = 1; i < points.Count; i++)
-            {
-                wptType start = points[i - 1];
-                wptType end = points[i];
-                double segmentMeters = HaversineDistanceMeters(
-                    (double)start.lat, (double)start.lon,
-                    (double)end.lat, (double)end.lon);
-
-                if (!double.IsFinite(segmentMeters) || segmentMeters <= 0)
-                {
-                    continue;
-                }
-
-                while (cumulativeMeters + segmentMeters >= nextMarkerMeters)
-                {
-                    double fraction = (nextMarkerMeters - cumulativeMeters) / segmentMeters;
-                    double latitude = (double)start.lat + (((double)end.lat - (double)start.lat) * fraction);
-                    double longitudeDelta = (double)end.lon - (double)start.lon;
-                    if (longitudeDelta > 180)
-                    {
-                        longitudeDelta -= 360;
-                    }
-                    else if (longitudeDelta < -180)
-                    {
-                        longitudeDelta += 360;
-                    }
-
-                    double longitude = (double)start.lon + (longitudeDelta * fraction);
-                    longitude = ((longitude + 540) % 360) - 180;
-
-                    markers.Add(new PrintDistanceMarker(longitude, latitude, nextMarkerMeters));
-                    nextMarkerMeters += 5000;
-                }
-
-                cumulativeMeters += segmentMeters;
-            }
-        }
-
-        private static double HaversineDistanceMeters(double latitude1, double longitude1, double latitude2, double longitude2)
-        {
-            const double earthMeanRadiusMeters = 6371008.8;
-            double lat1 = latitude1 * Math.PI / 180;
-            double lat2 = latitude2 * Math.PI / 180;
-            double deltaLat = (latitude2 - latitude1) * Math.PI / 180;
-            double deltaLon = (longitude2 - longitude1) * Math.PI / 180;
-
-            double sinLat = Math.Sin(deltaLat / 2);
-            double sinLon = Math.Sin(deltaLon / 2);
-            double a = (sinLat * sinLat) + (Math.Cos(lat1) * Math.Cos(lat2) * sinLon * sinLon);
-            double centralAngle = 2 * Math.Atan2(Math.Sqrt(Math.Clamp(a, 0, 1)), Math.Sqrt(Math.Clamp(1 - a, 0, 1)));
-
-            return earthMeanRadiusMeters * centralAngle;
-        }
-
         /// <summary>
         /// The style of the line of a route or track.
         /// </summary>
@@ -701,37 +457,6 @@ namespace hajk
             };
         }
 
-        /// <summary>
-        /// Zooms the thumbnail map to the extent of the GPX, waits for the tiles and the symbols, then renders the map to an image.
-        /// </summary>
-        private static async Task<byte[]> RenderThumbnailAsync(Mapsui.Map map, boundsType bounds)
-        {
-            map.Navigator.SetSize(GetThumbnailWidthPixels(), ThumbnailViewportHeight);
-
-            map.Navigator.ZoomToBox(ToMercatorBox(bounds, MinimumExtentMeters), MBoxFit.Fit);
-
-            //A map of its own has not loaded the images of the symbols (the arrows and the end markers) yet
-            await map.RenderService.ImageSourceCache.FetchAllImageDataAsync(Mapsui.Styles.Image.SourceToSourceId);
-
-            //The tiles. The tile server can be slow or not reachable, so how long to wait is limited
-            try
-            {
-                await map.RefreshDataAsync().WaitAsync(LayerBusyTimeout);
-            }
-            catch (TimeoutException)
-            {
-                Serilog.Log.Information("DisplayMapItems - Not all tiles arrived in time for the thumbnail");
-            }
-
-            await WaitForLayersAsync(map);
-
-            var renderer = new MapRenderer();
-            using var bitmap = renderer.RenderToBitmapStream(map);
-            bitmap.Position = 0;
-
-            return bitmap.ToArray();
-        }
-
         private static Android.Util.DisplayMetrics? GetDisplayMetrics()
         {
             Android.Content.Res.Resources? resources = Platform.CurrentActivity?.Resources ?? Android.App.Application.Context.Resources;
@@ -760,7 +485,7 @@ namespace hajk
         /// <summary>
         /// The bounds of a GPX as a box in map coordinates, with each side at least <paramref name="minimumExtent"/> long.
         /// </summary>
-        private static MRect ToMercatorBox(boundsType bounds, double minimumExtent = 0)
+        internal static MRect ToMercatorBox(boundsType bounds, double minimumExtent = 0)
         {
             var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
             var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);

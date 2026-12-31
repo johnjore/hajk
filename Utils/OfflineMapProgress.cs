@@ -1,4 +1,4 @@
-//AI-REVIEWED 2026-12-23 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 using Android.App;
 using Android.Views;
 using Android.Widget;
@@ -6,7 +6,7 @@ using Serilog;
 
 namespace hajk.Progressbar
 {
-    /// <summary>A part of an offline map download. Each has a row in the <see cref="OfflineMapProgress"/> view.</summary>
+    /// <summary>A part of an offline map download or a printout. Each has a row in the <see cref="OfflineMapProgress"/> view.</summary>
     internal enum DownloadStep
     {
         Elevation,
@@ -28,7 +28,7 @@ namespace hajk.Progressbar
     }
 
     /// <summary>
-    /// The one view that shows the progress of an offline map download: a row with a progress bar for every step, and a Cancel button.
+    /// The one view that shows the progress of an offline map download or a printout: a row with a progress bar for every step, and a Cancel button.
     /// Dispose it to close it when the download is complete. It can be used from any thread. If there is no activity to show it on, the
     /// download goes on without a view.
     /// </summary>
@@ -113,6 +113,8 @@ namespace hajk.Progressbar
             return succeeded;
         }
 
+        /// <summary>Shows how far a step is.</summary>
+        /// <param name="indeterminate">The bar only shows that the work goes on, and <paramref name="percent"/> is not used</param>
         public void Report(DownloadStep step, int percent, string message, bool indeterminate = false)
         {
             RunOnUi(() =>
