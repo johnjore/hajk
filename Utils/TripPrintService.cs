@@ -52,6 +52,7 @@ namespace hajk
             DisplayMapItems.PrintMapImage? map = null;
             bool mapReady = await progress.RunAsync(hajk.Progressbar.DownloadStep.PrintMap, async () =>
             {
+                progress.Report(hajk.Progressbar.DownloadStep.PrintMap, 2, "Loading saved POIs");
                 List<Models.GPXDataPOI> pois;
                 try
                 {
