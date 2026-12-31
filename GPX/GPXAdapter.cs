@@ -1,4 +1,4 @@
-﻿//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+//AI-REVIEWED 2026-12-29 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
 using Android.Graphics;
 using Android.Views;
 using Android.Widget;

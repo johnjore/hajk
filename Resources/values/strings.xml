@@ -190,6 +190,7 @@
     <string name="offline_map_step_failed">Failed</string>
     <string name="offline_map_cancelling">Cancelling</string>
     <string name="offline_map_route_position">Route {0} of {1}</string>
+    <string name="offline_map_track_position">Track {0} of {1}</string>
     <string name="offline_map_poi_position">POI {0} of {1}</string>
     <string name="elevation_lookup_progress">Points: {0} of {1}</string>
     <string name="bulk_download_cancelled">Bulk download cancelled</string>

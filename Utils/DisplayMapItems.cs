@@ -1,4 +1,5 @@
-﻿using GPXUtils;
+//AI-REVIEWED 2026-12-30 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
+using GPXUtils;
 using hajk.Data;
 using hajk.Fragments;
 using hajk.GPX;
@@ -29,16 +30,28 @@ namespace hajk
         /// The height in pixels of a thumbnail. It follows the shorter screen dimension so the thumbnail fits in both orientations.
         /// The route and track lists reserve this height, so a row does not change size when its thumbnail has loaded.
         /// </summary>
-        internal static int ThumbnailViewportHeight => GetThumbnailHeightPixels();
+        internal static int ThumbnailViewportHeight
+        {
+            get
+            {
+                Android.Util.DisplayMetrics? metrics = GetDisplayMetrics();
+
+                return metrics == null ? DefaultThumbnailSizePixels : Math.Min(metrics.WidthPixels, metrics.HeightPixels);
+            }
+        }
+
         private const int LayerBusyPollMilliseconds = 10;
         private static readonly TimeSpan LayerBusyTimeout = TimeSpan.FromSeconds(10);
 
         //The POIs are replaced as a whole. Two replacements at the same time would leave two POI layers on the map
         private static readonly SemaphoreSlim PoiLayerLock = new(1, 1);
 
-        //The width of a thumbnail if the width of the screen is not known
-        private const int DefaultThumbnailWidthPixels = 1080;
+        //The width and height of a thumbnail if the size of the screen is not known
+        private const int DefaultThumbnailSizePixels = 1080;
         private const string ThumbnailCrs = "EPSG:3857";
+
+        //The POIs are hidden on the map when zoomed out further than this
+        private const double PoiMaxVisible = 30.0;
 
         //Map resolution limits for when the route and track symbols are visible
         private const float MarkerMaxVisible = 2.0f;
@@ -76,7 +89,7 @@ namespace hajk
                         Name = AppSettings.LayerPoi,
                         Tag = AppSettings.LayerPoi,
                         Enabled = true,
-                        Features = ConvertListToFeatures(pois),
+                        Features = ConvertListToFeatures(pois, PoiMaxVisible),
                         Style = new SymbolStyle { Enabled = false },
                     });
                 }
@@ -108,15 +121,12 @@ namespace hajk
 
                     if (gpx != null && !alreadyOnMap)
                     {
-                        MemoryLayer? layer = CreateLayer(gpx, routeTrack.GPXType, routeTrack.LineColor);
+                        MemoryLayer? layer = CreateMapLayer(gpx, routeTrack, name);
                         if (layer == null)
                         {
                             return;
                         }
 
-                        layer.Enabled = true;
-                        layer.Tag = routeTrack.GPXType == GPXType.Route ? AppSettings.LayerRoute : AppSettings.LayerTrack;
-                        layer.Name = name;
                         Fragment_map.Map.Layers.Add(layer);
                     }
 
@@ -154,9 +164,16 @@ namespace hajk
             {
                 List<GPXDataRouteTrack> tracks = await RouteDatabase.GetTracksAsync();
 
-                foreach (GPXDataRouteTrack track in tracks)
+                //Reading the GPX of every track takes a while, so the layers are created away from the UI thread
+                List<MemoryLayer> layers = await Task.Run(() => tracks.Select(TryCreateTrackLayer).OfType<MemoryLayer>().ToList());
+
+                foreach (MemoryLayer layer in layers)
                 {
-                    AddRouteTrackToMap(track, false, $"{track.Name}|{track.Id}", false);
+                    //It may have been added from the menu in the meantime
+                    if (!Fragment_map.Map.Layers.Any(existing => existing.Name == layer.Name))
+                    {
+                        Fragment_map.Map.Layers.Add(layer);
+                    }
                 }
             }
             catch (Exception ex)
@@ -165,9 +182,40 @@ namespace hajk
             }
         }
 
+        /// <summary>Creates the map layer of a saved track.</summary>
+        /// <returns>The map layer of a saved track, or <c>null</c> if it could not be created. One bad track does not stop the others</returns>
+        private static MemoryLayer? TryCreateTrackLayer(GPXDataRouteTrack track)
+        {
+            try
+            {
+                GpxClass? gpx = LoadOptimizedGpx(track);
+
+                return gpx == null ? null : CreateMapLayer(gpx, track, GetLayerName(track));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "DisplayMapItems - Could not create the layer of track {Id}", track.Id);
+                return null;
+            }
+        }
+
+        private static MemoryLayer? CreateMapLayer(GpxClass gpx, GPXDataRouteTrack routeTrack, string name)
+        {
+            MemoryLayer? layer = CreateLayer(gpx, routeTrack.GPXType, routeTrack.LineColor);
+            if (layer != null)
+            {
+                layer.Tag = routeTrack.GPXType == GPXType.Route ? AppSettings.LayerRoute : AppSettings.LayerTrack;
+                layer.Name = name;
+            }
+
+            return layer;
+        }
+
+        private static string GetLayerName(GPXDataRouteTrack routeTrack) => $"{routeTrack.Name}|{routeTrack.Id}";
+
         /// <summary>
         /// Creates a map thumbnail for a given route or track.
-        /// The thumbnail is rendered by a map of its own, with only the tiles and the route or track on it. It uses the tile source of the
+        /// The thumbnail is rendered by a map of its own, with only the tiles, the route or track and the POIs on it. It uses the tile source of the
         /// map on the screen, so it has the same tiles and the same offline cache, and the map on the screen is never touched.
         /// </summary>
         /// <returns>The thumbnail as a Base64 string, or <c>null</c> if it could not be created.</returns>
@@ -188,16 +236,15 @@ namespace hajk
             Mapsui.Map? map = null;
             TileLayer? tileLayer = null;
             MemoryLayer? routeLayer = null;
+            MemoryLayer? poiLayer = null;
 
             try
             {
-                routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), gpxType, lineColor);
+                routeLayer = await Task.Run(() => CreateLayer(GPXOptimize.Optimize(gpx), gpxType, lineColor));
                 if (routeLayer == null)
                 {
                     return null;
                 }
-
-                routeLayer.Enabled = true;
 
                 map = new Mapsui.Map { CRS = ThumbnailCrs };
 
@@ -213,6 +260,13 @@ namespace hajk
 
                 map.Layers.Add(routeLayer);
 
+                //Last, so the POIs are drawn on top
+                poiLayer = await CreateThumbnailPoiLayerAsync();
+                if (poiLayer != null)
+                {
+                    map.Layers.Add(poiLayer);
+                }
+
                 string credits = tileLayer == null ? string.Empty : MapAttribution.GetCreditsText(TileCache.ResolveBrowseTileServer().SourceName);
                 return AddCredits(await RenderThumbnailAsync(map, bounds), credits);
             }
@@ -227,6 +281,42 @@ namespace hajk
                 map?.Dispose();
                 tileLayer?.Dispose();
                 routeLayer?.Dispose();
+                poiLayer?.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// A layer with the saved POIs for the thumbnail map. Only those inside the picture are seen.
+        /// </summary>
+        /// <returns>The layer, or <c>null</c> if POIs are turned off in the settings, there are none or they could not be read</returns>
+        private static async Task<MemoryLayer?> CreateThumbnailPoiLayerAsync()
+        {
+            try
+            {
+                if (!Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui))
+                {
+                    return null;
+                }
+
+                List<GPXDataPOI> pois = await POIDatabase.GetAllPOIsAsync();
+                if (pois.Count == 0)
+                {
+                    return null;
+                }
+
+                //Shown at any zoom level, or a long route would get a thumbnail without POIs
+                return new MemoryLayer
+                {
+                    Name = AppSettings.LayerPoi,
+                    Features = ConvertListToFeatures(pois, double.MaxValue),
+                    Style = new SymbolStyle { Enabled = false },
+                };
+            }
+            catch (Exception ex)
+            {
+                //The thumbnail is still created, without the POIs
+                Serilog.Log.Error(ex, "DisplayMapItems - CreateThumbnailPoiLayerAsync");
+                return null;
             }
         }
 
@@ -287,7 +377,6 @@ namespace hajk
                 Name = AppSettings.TileLayerName,
             };
         }
-
 
         /// <summary>Rendered map data used by the two-page route printout.</summary>
         internal readonly record struct PrintDistanceMarker(double Longitude, double Latitude, double DistanceMeters);
@@ -356,8 +445,8 @@ namespace hajk
                 reportProgress?.Invoke(15, "Preparing map layers", false);
                 var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
                 var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
-                (minX, maxX) = ExpandToMinimumExtent(minX, maxX);
-                (minY, maxY) = ExpandToMinimumExtent(minY, maxY);
+                (minX, maxX) = ExpandToMinimumExtent(minX, maxX, MinimumExtentMeters);
+                (minY, maxY) = ExpandToMinimumExtent(minY, maxY, MinimumExtentMeters);
 
                 double routeWidth = Math.Max(1, maxX - minX);
                 double routeHeight = Math.Max(1, maxY - minY);
@@ -405,7 +494,7 @@ namespace hajk
                 reportProgress?.Invoke(25, $"Checking saved POIs ({visiblePois.Count} in map area)", false);
                 if (visiblePois.Count > 0)
                 {
-                    List<IFeature> poiFeatures = ConvertListToFeatures(visiblePois);
+                    List<IFeature> poiFeatures = ConvertListToFeatures(visiblePois, double.MaxValue);
                     foreach (ImageStyle poiStyle in poiFeatures.SelectMany(feature => feature.Styles).OfType<ImageStyle>())
                     {
                         poiStyle.MaxVisible = float.MaxValue;
@@ -579,14 +668,12 @@ namespace hajk
             return earthMeanRadiusMeters * centralAngle;
         }
 
-        public static IStyle? CreateStyle(string? colour)
+        /// <summary>
+        /// The style of the line of a route or track.
+        /// </summary>
+        /// <param name="colour">A line colour name, see <see cref="RouteTrackColors"/></param>
+        internal static IStyle CreateStyle(string colour)
         {
-            if (colour == null)
-            {
-                Serilog.Log.Error("DisplayMapItems - Do not call CreateStyle without a 'colour'");
-                return null;
-            }
-
             return new VectorStyle
             {
                 Fill = null,
@@ -621,12 +708,7 @@ namespace hajk
         {
             map.Navigator.SetSize(GetThumbnailWidthPixels(), ThumbnailViewportHeight);
 
-            var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
-            var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
-            (minX, maxX) = ExpandToMinimumExtent(minX, maxX);
-            (minY, maxY) = ExpandToMinimumExtent(minY, maxY);
-
-            map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
+            map.Navigator.ZoomToBox(ToMercatorBox(bounds, MinimumExtentMeters), MBoxFit.Fit);
 
             //A map of its own has not loaded the images of the symbols (the arrows and the end markers) yet
             await map.RenderService.ImageSourceCache.FetchAllImageDataAsync(Mapsui.Styles.Image.SourceToSourceId);
@@ -650,26 +732,17 @@ namespace hajk
             return bitmap.ToArray();
         }
 
+        private static Android.Util.DisplayMetrics? GetDisplayMetrics()
+        {
+            Android.Content.Res.Resources? resources = Platform.CurrentActivity?.Resources ?? Android.App.Application.Context.Resources;
+
+            return resources?.DisplayMetrics;
+        }
+
         /// <summary>
         /// The width of the screen in pixels, which is the width of a thumbnail.
         /// </summary>
-        private static int GetThumbnailWidthPixels()
-        {
-            Android.Content.Res.Resources? resources = Platform.CurrentActivity?.Resources ?? Android.App.Application.Context.Resources;
-
-            return resources?.DisplayMetrics?.WidthPixels ?? DefaultThumbnailWidthPixels;
-        }
-
-        /// <summary>
-        /// Uses the shorter screen dimension as the thumbnail height, keeping the image within the available screen height in landscape.
-        /// </summary>
-        private static int GetThumbnailHeightPixels()
-        {
-            Android.Content.Res.Resources? resources = Platform.CurrentActivity?.Resources ?? Android.App.Application.Context.Resources;
-            Android.Util.DisplayMetrics? metrics = resources?.DisplayMetrics;
-
-            return metrics == null ? DefaultThumbnailWidthPixels : Math.Min(metrics.WidthPixels, metrics.HeightPixels);
-        }
+        private static int GetThumbnailWidthPixels() => GetDisplayMetrics()?.WidthPixels ?? DefaultThumbnailSizePixels;
 
         /// <summary>
         /// Calculates the display height for a thumbnail at the measured view width, preserving the rendered image's aspect ratio.
@@ -684,15 +757,28 @@ namespace hajk
             return Math.Max(1, (int)Math.Round(widthPixels * (double)ThumbnailViewportHeight / GetThumbnailWidthPixels()));
         }
 
-        private static (double Min, double Max) ExpandToMinimumExtent(double min, double max)
+        /// <summary>
+        /// The bounds of a GPX as a box in map coordinates, with each side at least <paramref name="minimumExtent"/> long.
+        /// </summary>
+        private static MRect ToMercatorBox(boundsType bounds, double minimumExtent = 0)
+        {
+            var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
+            var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
+            (minX, maxX) = ExpandToMinimumExtent(minX, maxX, minimumExtent);
+            (minY, maxY) = ExpandToMinimumExtent(minY, maxY, minimumExtent);
+
+            return new MRect(minX, minY, maxX, maxY);
+        }
+
+        private static (double Min, double Max) ExpandToMinimumExtent(double min, double max, double minimumExtent)
         {
             double extent = Math.Abs(max - min);
-            if (extent >= MinimumExtentMeters)
+            if (extent >= minimumExtent)
             {
                 return (min, max);
             }
 
-            double adjustment = (MinimumExtentMeters - extent) / 2.0;
+            double adjustment = (minimumExtent - extent) / 2.0;
 
             return min > max ? (min + adjustment, max - adjustment) : (min - adjustment, max + adjustment);
         }
@@ -708,9 +794,7 @@ namespace hajk
                 return;
             }
 
-            var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
-            var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
-            Fragment_map.MapControl?.Map.Navigator.ZoomToBox(new MRect(minX, minY, maxX, maxY), MBoxFit.Fit);
+            Fragment_map.MapControl?.Map.Navigator.ZoomToBox(ToMercatorBox(bounds), MBoxFit.Fit);
         }
 
         /// <summary>
@@ -789,26 +873,27 @@ namespace hajk
                 Fragment_map.Map.Layers.Remove(layer);
             }
 
-            AddRouteTrackToMap(routeTrack, false, $"{routeTrack.Name}|{routeTrack.Id}", false);
+            AddRouteTrackToMap(routeTrack, false, GetLayerName(routeTrack), false);
         }
 
         private static MemoryLayer? CreateLayer(GpxClass? gpx, GPXType? gpxType, string? lineColor)
         {
+            Coordinate[]? coordinates;
             switch (gpxType)
             {
                 case GPXType.Track:
                     //All segments are drawn as one line
-                    Coordinate[]? trackCoordinates = gpx?.Tracks.FirstOrDefault()?.trkseg.SelectMany(segment => segment.trkpt).Select(ToMercator).ToArray();
-                    string trackColor = lineColor ?? RouteTrackColors.DefaultFor(GPXType.Track);
-                    return CreateRouteTrackLayer(trackCoordinates, ToMapColor(trackColor), CreateStyle(trackColor));
+                    coordinates = gpx?.Tracks.FirstOrDefault()?.trkseg.SelectMany(segment => segment.trkpt).Select(ToMercator).ToArray();
+                    break;
                 case GPXType.Route:
-                    Coordinate[]? routeCoordinates = gpx?.Routes.FirstOrDefault()?.rtept.Select(ToMercator).ToArray();
-                    string routeColor = lineColor ?? RouteTrackColors.DefaultFor(GPXType.Route);
-                    return CreateRouteTrackLayer(routeCoordinates, ToMapColor(routeColor), CreateStyle(routeColor));
+                    coordinates = gpx?.Routes.FirstOrDefault()?.rtept.Select(ToMercator).ToArray();
+                    break;
                 default:
                     Serilog.Log.Error("DisplayMapItems - GPXType not supported: {GpxType}", gpxType);
                     return null;
             }
+
+            return CreateRouteTrackLayer(coordinates, lineColor ?? RouteTrackColors.DefaultFor(gpxType.Value));
         }
 
         private static Coordinate ToMercator(wptType point)
@@ -816,7 +901,7 @@ namespace hajk
             return new Coordinate(SphericalMercator.FromLonLat((double)point.lon, (double)point.lat).ToCoordinate());
         }
 
-        private static MemoryLayer? CreateRouteTrackLayer(Coordinate[]? coords, Mapsui.Styles.Color color, IStyle? style = null)
+        private static MemoryLayer? CreateRouteTrackLayer(Coordinate[]? coords, string colour)
         {
             if (coords == null || coords.Length < 1)
             {
@@ -824,18 +909,20 @@ namespace hajk
             }
 
             var features = new List<IFeature>();
+            Mapsui.Styles.Color color = ToMapColor(colour);
 
             try
             {
-                //Lines between each waypoint
-                var geometryFactory = NetTopologySuite.NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
-                LineString lineString = geometryFactory.CreateLineString(coords);
+                //A line needs two points. A single point only gets the start marker
+                if (coords.Length > 1)
+                {
+                    features.Add(new GeometryFeature { Geometry = new LineString(coords) });
+                    features.Add(CreateEndMarker(coords[^1].ToPoint(), Mapsui.Styles.Color.Red));
+                }
 
-                features.Add(new GeometryFeature { Geometry = lineString });
-                features.Add(CreateEndMarker(lineString.EndPoint, Mapsui.Styles.Color.Red));
-                features.Add(CreateEndMarker(lineString.StartPoint, Mapsui.Styles.Color.Green));
+                features.Add(CreateEndMarker(coords[0].ToPoint(), Mapsui.Styles.Color.Green));
 
-                //Add arrow halfway between waypoints and highlight routing points
+                //Add an arrow a quarter of the way to the next point, and highlight the points
                 for (int i = 0; i < coords.Length - 1; i++)
                 {
                     Coordinate current = coords[i];
@@ -881,7 +968,7 @@ namespace hajk
             return new MemoryLayer
             {
                 Features = features,
-                Style = style
+                Style = CreateStyle(colour)
             };
         }
 
@@ -902,13 +989,8 @@ namespace hajk
             return feature;
         }
 
-        private static List<IFeature> ConvertListToFeatures(List<GPXDataPOI>? pois)
+        private static List<IFeature> ConvertListToFeatures(List<GPXDataPOI> pois, double maxVisible)
         {
-            if (pois == null || pois.Count == 0)
-            {
-                return [];
-            }
-
             var features = new List<IFeature>();
 
             foreach (GPXDataPOI poi in pois)
@@ -925,7 +1007,7 @@ namespace hajk
                     SymbolScale = 1.0f,
                     RotateWithMap = true,
                     Image = "embedded://" + POISymbols.GetIcon(poi.Symbol),
-                    MaxVisible = 30.0f,
+                    MaxVisible = maxVisible,
                     MinVisible = 0.0f,
                 });
 

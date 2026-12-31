@@ -86,20 +86,13 @@ namespace hajk.Utilities
             try
             {
                 //The GPX and thumbnail are not needed to find the ids, and are large
-                List<GPXDataRouteTrack> routesAndTracks = [];
-                if (routes)
-                {
-                    routesAndTracks.AddRange(await RouteDatabase.GetSummariesAsync(Models.GPXType.Route));
-                }
-
-                if (tracks)
-                {
-                    routesAndTracks.AddRange(await RouteDatabase.GetSummariesAsync(Models.GPXType.Track));
-                }
+                List<GPXDataRouteTrack> routeList = routes ? [.. await RouteDatabase.GetSummariesAsync(Models.GPXType.Route)] : [];
+                List<GPXDataRouteTrack> trackList = tracks ? [.. await RouteDatabase.GetSummariesAsync(Models.GPXType.Track)] : [];
+                bool hasRoutesOrTracks = routeList.Count > 0 || trackList.Count > 0;
 
                 List<GPXDataPOI> poiList = pois ? await POIDatabase.GetAllPOIsAsync() : [];
 
-                if (routesAndTracks.Count == 0 && poiList.Count == 0)
+                if (!hasRoutesOrTracks && poiList.Count == 0)
                 {
                     Log.Information("BulkDownload - There is nothing of the selected types to download");
                     Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.nothing_to_download));
@@ -113,7 +106,7 @@ namespace hajk.Utilities
                 }
 
                 //A POI has no thumbnail or 3D cache, so those rows are only shown if there are routes or tracks
-                DownloadStep[] steps = routesAndTracks.Count > 0
+                DownloadStep[] steps = hasRoutesOrTracks
                     ? OfflineMapProgress.AllSteps
                     : [DownloadStep.Elevation, DownloadStep.Navigation, DownloadStep.Satellite];
 
@@ -124,7 +117,7 @@ namespace hajk.Utilities
                 //One view shows the progress of all items, until the last is done
                 using (OfflineMapProgress progress = await OfflineMapProgress.ShowAsync(steps))
                 {
-                    (succeeded, failed) = await DownloadAsync(routesAndTracks, poiList, progress);
+                    (succeeded, failed) = await DownloadAsync(routeList, trackList, poiList, progress);
                     cancelled = progress.IsCancelled;
                 }
 
@@ -148,33 +141,44 @@ namespace hajk.Utilities
         /// Updates the elevation data, map tiles, satellite tiles and thumbnail of every route and track, and downloads those of every POI.
         /// Stops when the user cancels. A cancelled item is not counted as failed.
         /// </summary>
-        private static async Task<(int Succeeded, int Failed)> DownloadAsync(List<GPXDataRouteTrack> routesAndTracks, List<GPXDataPOI> pois, OfflineMapProgress progress)
+        private static async Task<(int Succeeded, int Failed)> DownloadAsync(List<GPXDataRouteTrack> routes, List<GPXDataRouteTrack> tracks, List<GPXDataPOI> pois, OfflineMapProgress progress)
         {
-            int total = routesAndTracks.Count + pois.Count;
-            int position = 0;
             int succeeded = 0;
             int failed = 0;
 
-            foreach (GPXDataRouteTrack item in routesAndTracks)
+            //Each type is counted on its own, so the heading says how many there are of that type
+            (List<GPXDataRouteTrack> Items, int HeadingId)[] groups = [
+                (routes, Resource.String.offline_map_route_position),
+                (tracks, Resource.String.offline_map_track_position),
+            ];
+
+            foreach ((List<GPXDataRouteTrack> items, int headingId) in groups)
             {
-                if (progress.IsCancelled)
-                {
-                    break;
-                }
+                int position = 0;
 
-                progress.SetPosition(Resource.String.offline_map_route_position, ++position, total);
-                Log.Information("BulkDownload - Processing '{Name}'", item.Name);
+                foreach (GPXDataRouteTrack item in items)
+                {
+                    if (progress.IsCancelled)
+                    {
+                        break;
+                    }
 
-                if ((await GpxImporter.UpdateRouteTrackAsync(item.Id, progress)).Downloaded)
-                {
-                    succeeded++;
-                }
-                else if (!progress.IsCancelled)
-                {
-                    failed++;
-                    Log.Information("BulkDownload - Failed to download everything for '{Name}'", item.Name);
+                    progress.SetPosition(headingId, ++position, items.Count);
+                    Log.Information("BulkDownload - Processing '{Name}'", item.Name);
+
+                    if ((await GpxImporter.UpdateRouteTrackAsync(item.Id, progress)).Downloaded)
+                    {
+                        succeeded++;
+                    }
+                    else if (!progress.IsCancelled)
+                    {
+                        failed++;
+                        Log.Information("BulkDownload - Failed to download everything for '{Name}'", item.Name);
+                    }
                 }
             }
+
+            int poiPosition = 0;
 
             foreach (GPXDataPOI poi in pois)
             {
@@ -183,7 +187,7 @@ namespace hajk.Utilities
                     break;
                 }
 
-                progress.SetPosition(Resource.String.offline_map_poi_position, ++position, total);
+                progress.SetPosition(Resource.String.offline_map_poi_position, ++poiPosition, pois.Count);
 
                 if (await DownloadPoiAsync(poi, progress))
                 {
