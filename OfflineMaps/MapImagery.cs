@@ -1,4 +1,4 @@
-﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 namespace hajk
 {
     /// <summary>What the 2D map or the 3D view shows: the map of the tile source selected in the preferences, or the satellite imagery of the selected provider.</summary>

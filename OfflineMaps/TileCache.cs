@@ -379,15 +379,15 @@ namespace hajk
 
         /// <summary>
         /// The cache of the tiles of a satellite imagery provider on the map: the offline database of the provider, that offline maps are downloaded to.
-        /// Browsing works without it: if the database can't be opened, the tiles are not kept.
+        /// Browsing works without it: <c>null</c> if the database can't be opened, and the tiles are then not kept.
         /// </summary>
-        internal static IPersistentCache<byte[]> OpenSatelliteCache(string sourceName)
+        internal static MbTileCache? OpenSatelliteCache(string sourceName)
         {
             SQLiteConnection? database = OpenSatelliteDatabase(sourceName);
             if (database == null)
             {
                 Log.Information("TileCache - The satellite database of '{Source}' is not open, its tiles are not kept", sourceName);
-                return new NullCache();
+                return null;
             }
 
             return MbTileCache.ForSatellite(database);

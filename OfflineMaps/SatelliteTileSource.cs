@@ -1,6 +1,5 @@
-﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 using BruTile;
-using BruTile.Cache;
 
 namespace hajk
 {
@@ -11,10 +10,11 @@ namespace hajk
     /// </summary>
     internal sealed class SatelliteTileSource : IHttpTileSource
     {
-        private readonly IPersistentCache<byte[]> _cache;
+        private readonly TileCache.MbTileCache? _cache;
         private readonly TileRequestFactory _createRequest;
 
-        public SatelliteTileSource(ITileSchema schema, string name, IPersistentCache<byte[]> cache, TileRequestFactory createRequest)
+        /// <param name="cache">Where the tiles are saved. <c>null</c>: they are not saved.</param>
+        public SatelliteTileSource(ITileSchema schema, string name, TileCache.MbTileCache? cache, TileRequestFactory createRequest)
         {
             Schema = schema;
             Name = name;
@@ -34,7 +34,7 @@ namespace hajk
         {
             TileIndex index = tileInfo.Index;
 
-            byte[]? tile = _cache.Find(index);
+            byte[]? tile = _cache?.Find(index);
             if (tile != null)
             {
                 return tile;
@@ -44,7 +44,7 @@ namespace hajk
             tile = await DownloadRasterImageMap.DownloadSatelliteTileAsync(_createRequest, index.Level, index.Col, index.Row, token);
             if (tile != null)
             {
-                _cache.Add(index, tile);
+                _cache?.Add(index, tile);
                 return tile;
             }
 
@@ -52,7 +52,7 @@ namespace hajk
             token.ThrowIfCancellationRequested();
 
             //An old tile is better than none. Without one, not null: that is a tile that does not exist, and the map would not ask for it again
-            return (_cache as TileCache.MbTileCache)?.FindAnyAge(index)
+            return _cache?.FindAnyAge(index)
                 ?? throw new HttpRequestException($"The satellite tile {index.Level}/{index.Col}/{index.Row} could not be downloaded");
         }
     }
