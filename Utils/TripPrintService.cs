@@ -42,7 +42,7 @@ namespace hajk
                 MRect extent = GetMapExtent(gpx);
                 //The same POIs for the icons and the names. None if POIs are turned off in the settings
                 List<GPXDataPOI> pois = await DisplayMapItems.GetImagePoisAsync();
-                (byte[] Png, string Credits) map = default;
+                (byte[] Png, string Credits) map = ([], string.Empty);
                 await progress.RunAsync(DownloadStep.PrintMap, async () =>
                 {
                     map = await RenderMapAsync(record, gpx, extent, pois, progress);
