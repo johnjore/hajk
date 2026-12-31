@@ -387,10 +387,8 @@ namespace hajk.Fragments
                 ZCoordinates = zCoordinates,
                 Heights = heights,
                 MissingElevationTiles = diagnostics.MissingTiles.Select(tile => new[] { tile.Zoom, tile.X, tile.Y }).ToList(),
-                CorruptElevationTiles = diagnostics.CorruptTiles.Select(tile => new[] { tile.Zoom, tile.X, tile.Y }).ToList(),
                 OpenedElevationTiles = diagnostics.OpenedTiles.Select(tile => new[] { tile.Zoom, tile.X, tile.Y }).ToList(),
                 MissingElevationTileCount = diagnostics.MissingTileCount,
-                CorruptElevationTileCount = diagnostics.OpenFailureCount + diagnostics.ReadFailureCount
             };
         }
 
@@ -409,12 +407,9 @@ namespace hajk.Fragments
             }
             foreach (int[] tile in payload.MissingElevationTiles)
                 diagnostics.MissingTiles.Add((tile[0], tile[1], tile[2]));
-            foreach (int[] tile in payload.CorruptElevationTiles)
-                diagnostics.CorruptTiles.Add((tile[0], tile[1], tile[2]));
             foreach (int[] tile in payload.OpenedElevationTiles)
                 diagnostics.OpenedTiles.Add((tile[0], tile[1], tile[2]));
             diagnostics.MissingTileCount = payload.MissingElevationTileCount;
-            diagnostics.OpenFailureCount = payload.CorruptElevationTileCount;
         }
 
         private void CancelPreflight()

@@ -1,4 +1,4 @@
-//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 using SQLite;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -140,10 +140,8 @@ namespace hajk.Data
         public List<int[]> MapTilesZoom15 { get; set; } = new();
         public List<int[]> MapTilesZoom16 { get; set; } = new();
         public List<int[]> MissingElevationTiles { get; set; } = new();
-        public List<int[]> CorruptElevationTiles { get; set; } = new();
         public List<int[]> OpenedElevationTiles { get; set; } = new();
         public int MissingElevationTileCount { get; set; }
-        public int CorruptElevationTileCount { get; set; }
         public List<ThreeDPreflightRouteSegment>? RouteGeometrySegments { get; set; }
         public int RouteGeometryPointCount { get; set; }
         public int RouteTerrainElevationCount { get; set; }
