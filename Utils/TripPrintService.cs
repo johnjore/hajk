@@ -131,6 +131,7 @@ namespace hajk
 
                 PrintAttributes attributes = new PrintAttributes.Builder()
                     .SetMediaSize(mediaSize)
+                    .SetDuplexMode(PrintAttributes.DuplexMode.LongEdge)
                     .Build();
 
                 PrintManager? printManager = activity.GetSystemService(Android.Content.Context.PrintService) as PrintManager;
