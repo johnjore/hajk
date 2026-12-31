@@ -683,11 +683,17 @@ namespace hajk
                 satelliteLayer = await AddSatelliteLayerAsync(map);
             }
 
+            //The credits are drawn on the screen that is shown now, so they are left alone if that screen has another map
+            bool isCurrentMap = ReferenceEquals(map, Fragments.Fragment_map.Map);
+
             if (imagery == MapImagery.Satellite && satelliteLayer != null)
             {
                 mapLayer.Enabled = false;
                 satelliteLayer.Enabled = true;
-                MapAttribution.ApplySatellite(satelliteLayer, GetSatelliteSourceName());
+                if (isCurrentMap)
+                {
+                    MapAttribution.ApplySatellite(satelliteLayer, GetSatelliteSourceName());
+                }
                 map.Refresh();
                 return MapImagery.Satellite;
             }
@@ -698,7 +704,10 @@ namespace hajk
                 satelliteLayer.Enabled = false;
             }
 
-            MapAttribution.Apply(mapLayer, ResolveBrowseTileServer().SourceName);
+            if (isCurrentMap)
+            {
+                MapAttribution.Apply(mapLayer, ResolveBrowseTileServer().SourceName);
+            }
             map.Refresh();
             return MapImagery.Map;
         }
