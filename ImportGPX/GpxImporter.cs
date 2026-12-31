@@ -559,15 +559,16 @@ namespace hajk
         /// <returns>The number of POIs that failed to import.</returns>
         private static async Task<int> ImportItemsAsync(GpxClass gpx, OfflineMapProgress? progress)
         {
-            int total = gpx.Routes.Count + gpx.Tracks.Count + gpx.Waypoints.Count;
-            int position = 0;
+            //Each type is counted on its own, so the heading says how many there are of that type
+            int poiPosition = 0;
+            int routePosition = 0;
+            int trackPosition = 0;
 
             //The POIs first, so they are on the thumbnails of the routes and tracks
             int failedPois = 0;
             foreach (wptType waypoint in gpx.Waypoints)
             {
-                position++;
-                progress?.SetPosition(Resource.String.offline_map_poi_position, position, total);
+                progress?.SetPosition(Resource.String.offline_map_poi_position, ++poiPosition, gpx.Waypoints.Count);
                 if (!await AddWayPointAsync(waypoint, progress))
                 {
                     failedPois++;
@@ -576,15 +577,13 @@ namespace hajk
 
             foreach (rteType route in gpx.Routes)
             {
-                position++;
-                progress?.SetPosition(Resource.String.offline_map_route_position, position, total);
+                progress?.SetPosition(Resource.String.offline_map_route_position, ++routePosition, gpx.Routes.Count);
                 await ImportItemAsync(route.name, () => AddRouteAsync(route, progress));
             }
 
             foreach (trkType track in gpx.Tracks)
             {
-                position++;
-                progress?.SetPosition(Resource.String.offline_map_route_position, position, total);
+                progress?.SetPosition(Resource.String.offline_map_track_position, ++trackPosition, gpx.Tracks.Count);
                 await ImportItemAsync(track.name, () => AddTrackAsync(track, progress));
             }
 
