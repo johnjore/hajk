@@ -236,7 +236,7 @@ namespace hajk
             try
             {
                 var image = await RenderRouteTrackAsync(gpxType, gpx, lineColor, ToMercatorBox(bounds, MinimumExtentMeters),
-                    GetThumbnailWidthPixels(), ThumbnailViewportHeight, await GetThumbnailPoisAsync());
+                    GetThumbnailWidthPixels(), ThumbnailViewportHeight, await GetImagePoisAsync());
 
                 return image == null ? null : AddCredits(image.Value.Png, image.Value.Credits);
             }
@@ -351,8 +351,8 @@ namespace hajk
             }
         }
 
-        /// <returns>The saved POIs for a thumbnail. None if POIs are turned off in the settings or they could not be read</returns>
-        private static async Task<List<GPXDataPOI>> GetThumbnailPoisAsync()
+        /// <returns>The saved POIs for a thumbnail or a printout. None if POIs are turned off in the settings or they could not be read</returns>
+        internal static async Task<List<GPXDataPOI>> GetImagePoisAsync()
         {
             try
             {
@@ -360,8 +360,8 @@ namespace hajk
             }
             catch (Exception ex)
             {
-                //The thumbnail is still created, without the POIs
-                Serilog.Log.Error(ex, "DisplayMapItems - GetThumbnailPoisAsync");
+                //The picture is still created, without the POIs
+                Serilog.Log.Error(ex, "DisplayMapItems - GetImagePoisAsync");
                 return [];
             }
         }

@@ -2,7 +2,6 @@
 using Android.App;
 using Android.Print;
 using Android.Views;
-using hajk.Data;
 using hajk.Models;
 using hajk.Progressbar;
 using Mapsui;
@@ -41,10 +40,12 @@ namespace hajk
             try
             {
                 MRect extent = GetMapExtent(gpx);
+                //The same POIs for the icons and the names. None if POIs are turned off in the settings
+                List<GPXDataPOI> pois = await DisplayMapItems.GetImagePoisAsync();
                 (byte[] Png, string Credits) map = default;
                 await progress.RunAsync(DownloadStep.PrintMap, async () =>
                 {
-                    map = await RenderMapAsync(record, gpx, extent, progress);
+                    map = await RenderMapAsync(record, gpx, extent, pois, progress);
                     return true;
                 });
                 cancellationToken.ThrowIfCancellationRequested();
@@ -65,7 +66,6 @@ namespace hajk
 
                 await progress.RunAsync(DownloadStep.PrintPdf, async () =>
                 {
-                    List<GPXDataPOI> pois = await GetPoisAsync();
                     await Task.Run(() => RouteSheetPdf.Create(pdfPath, record, gpx, map.Png, extent, map.Credits, pois, elevationPng));
                     return true;
                 });
@@ -102,7 +102,8 @@ namespace hajk
             return new MRect(x - (width / 2), y - (height / 2), x + (width / 2), y + (height / 2));
         }
 
-        private static async Task<(byte[] Png, string Credits)> RenderMapAsync(GPXDataRouteTrack record, GpxClass gpx, MRect extent, OfflineMapProgress progress)
+        private static async Task<(byte[] Png, string Credits)> RenderMapAsync(
+            GPXDataRouteTrack record, GpxClass gpx, MRect extent, List<GPXDataPOI> pois, OfflineMapProgress progress)
         {
             progress.Report(DownloadStep.PrintMap, 0, Platform.AppContext.GetString(Resource.String.print_loading_tiles), indeterminate: true);
 
@@ -113,25 +114,12 @@ namespace hajk
                 extent,
                 (int)Math.Ceiling(RouteSheetPdf.MapRect.Width * RenderPixelsPerPoint),
                 (int)Math.Ceiling(RouteSheetPdf.MapRect.Height * RenderPixelsPerPoint),
-                await GetPoisAsync(),
+                pois,
                 MapPixelDensity,
                 () => progress.Report(DownloadStep.PrintMap, 90, Platform.AppContext.GetString(Resource.String.print_rendering)),
                 progress.CancellationToken);
 
             return map ?? throw new InvalidOperationException("There is nothing to draw on the map");
-        }
-
-        private static async Task<List<GPXDataPOI>> GetPoisAsync()
-        {
-            try
-            {
-                return await POIDatabase.GetAllPOIsAsync();
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Warning(ex, "TripPrintService - Could not load the saved POIs, printing without them");
-                return [];
-            }
         }
 
         /// <summary>Draws the plot to a PNG. A PlotView is an Android view, so this runs on the UI thread.</summary>
