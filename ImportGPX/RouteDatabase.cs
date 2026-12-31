@@ -1,4 +1,4 @@
-﻿//AI-REVIEWED 2026-12-27 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 using hajk.Models;
 using SQLite;
 
@@ -144,10 +144,11 @@ namespace hajk.Data
         /// Deletes a route or track, and its cached 3D preparation.
         /// </summary>
         /// <returns>The number of rows deleted (0 if it does not exist).</returns>
-        public static Task<int> DeleteRouteTrackAsync(int id)
+        public static async Task<int> DeleteRouteTrackAsync(int id)
         {
-            ThreeDPreflightCache.RemoveOtherEntries(id, string.Empty);
-            return _database.DeleteAsync<GPXDataRouteTrack>(id);
+            //Not on the calling thread: it is disk work, and waits while the 3D view is using the cache
+            await Task.Run(() => ThreeDPreflightCache.RemoveOtherEntries(id, string.Empty));
+            return await _database.DeleteAsync<GPXDataRouteTrack>(id);
         }
     }
 }
