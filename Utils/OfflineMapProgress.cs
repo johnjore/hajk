@@ -93,6 +93,7 @@ namespace hajk.Progressbar
 
                 foreach (StepRow row in _rows.Values)
                 {
+                    row.Bar.IsIndeterminate = false;
                     row.Bar.Progress = 0;
                     row.Status.Text = string.Empty;
                 }
@@ -112,13 +113,17 @@ namespace hajk.Progressbar
             return succeeded;
         }
 
-        public void Report(DownloadStep step, int percent, string message)
+        public void Report(DownloadStep step, int percent, string message, bool indeterminate = false)
         {
             RunOnUi(() =>
             {
                 if (_rows.TryGetValue(step, out StepRow? row))
                 {
-                    row.Bar.Progress = Math.Clamp(percent, 0, MaxPercent);
+                    row.Bar.IsIndeterminate = indeterminate;
+                    if (!indeterminate)
+                    {
+                        row.Bar.Progress = Math.Clamp(percent, 0, MaxPercent);
+                    }
                     row.Status.Text = message;
                 }
             });
@@ -137,6 +142,7 @@ namespace hajk.Progressbar
             {
                 if (_rows.TryGetValue(step, out StepRow? row))
                 {
+                    row.Bar.IsIndeterminate = false;
                     row.Bar.Progress = outcome == StepOutcome.Done ? MaxPercent : 0;
                     row.Status.Text = Platform.AppContext.GetString(GetOutcomeResourceId(outcome));
                 }
