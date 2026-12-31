@@ -1,4 +1,4 @@
-﻿//AI-REVIEWED 2026-12-30 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 using GPXUtils;
 using hajk.Data;
 using hajk.Fragments;
@@ -25,7 +25,7 @@ namespace hajk
     internal static class DisplayMapItems
     {
         //Workaround for https://github.com/Mapsui/Mapsui/issues/3048: the extent must be at least this big
-        private const double MinimumExtentMeters = 1500;
+        internal const double MinimumExtentMeters = 1500;
         /// <summary>
         /// The height in pixels of a thumbnail. It follows the shorter screen dimension so the thumbnail fits in both orientations.
         /// The route and track lists reserve this height, so a row does not change size when its thumbnail has loaded.
@@ -233,6 +233,41 @@ namespace hajk
                 return null;
             }
 
+            try
+            {
+                var image = await RenderRouteTrackAsync(gpxType, gpx, lineColor, ToMercatorBox(bounds, MinimumExtentMeters),
+                    GetThumbnailWidthPixels(), ThumbnailViewportHeight, await GetImagePoisAsync());
+
+                return image == null ? null : AddCredits(image.Value.Png, image.Value.Credits);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "DisplayMapItems - CreateThumbnailAsync");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Renders a route or track with a map of its own, with only the tiles, the route or track and the POIs on it. It uses the tile source
+        /// of the map on the screen, so it has the same tiles and the same offline cache, and the map on the screen is never touched.
+        /// Used for the thumbnails and the printout. Call it on the UI thread.
+        /// </summary>
+        /// <param name="extent">The area to show, in map coordinates</param>
+        /// <param name="pois">The POIs to draw. Only those inside the picture are seen</param>
+        /// <param name="onRendering">Called when the tiles are loaded and the image is about to be drawn</param>
+        /// <returns>The image as PNG and the credits of its tiles (empty without tiles), or <c>null</c> if there is nothing to draw</returns>
+        internal static async Task<(byte[] Png, string Credits)?> RenderRouteTrackAsync(
+            GPXType? gpxType,
+            GpxClass gpx,
+            string? lineColor,
+            MRect extent,
+            int widthPixels,
+            int heightPixels,
+            List<GPXDataPOI> pois,
+            float pixelDensity = 1,
+            Action? onRendering = null,
+            CancellationToken cancellationToken = default)
+        {
             Mapsui.Map? map = null;
             TileLayer? tileLayer = null;
             MemoryLayer? routeLayer = null;
@@ -240,7 +275,7 @@ namespace hajk
 
             try
             {
-                routeLayer = await Task.Run(() => CreateLayer(GPXOptimize.Optimize(gpx), gpxType, lineColor));
+                routeLayer = await Task.Run(() => CreateLayer(GPXOptimize.Optimize(gpx), gpxType, lineColor), cancellationToken);
                 if (routeLayer == null)
                 {
                     return null;
@@ -248,7 +283,7 @@ namespace hajk
 
                 map = new Mapsui.Map { CRS = ThumbnailCrs };
 
-                //No scale bar and no performance widget in the thumbnail
+                //No scale bar and no performance widget in the image
                 map.Widgets.Clear();
 
                 //The tiles first, so the route or track is drawn on top of them
@@ -261,19 +296,50 @@ namespace hajk
                 map.Layers.Add(routeLayer);
 
                 //Last, so the POIs are drawn on top
-                poiLayer = await CreateThumbnailPoiLayerAsync();
-                if (poiLayer != null)
+                if (pois.Count > 0)
                 {
+                    //Shown at any zoom level, or a long route would get a picture without POIs
+                    poiLayer = new MemoryLayer
+                    {
+                        Name = AppSettings.LayerPoi,
+                        Features = ConvertListToFeatures(pois, double.MaxValue),
+                        Style = new SymbolStyle { Enabled = false },
+                    };
                     map.Layers.Add(poiLayer);
                 }
 
                 string credits = tileLayer == null ? string.Empty : MapAttribution.GetCreditsText(TileCache.ResolveBrowseTileServer().SourceName);
-                return AddCredits(await RenderThumbnailAsync(map, bounds), credits);
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "DisplayMapItems - CreateThumbnailAsync");
-                return null;
+
+                map.Navigator.SetSize(widthPixels, heightPixels);
+                map.Navigator.ZoomToBox(extent, MBoxFit.Fit);
+
+                //A map of its own has not loaded the images of the symbols (the arrows and the end markers) yet
+                await map.RenderService.ImageSourceCache.FetchAllImageDataAsync(Mapsui.Styles.Image.SourceToSourceId);
+
+                //The tiles. The tile server can be slow or not reachable, so how long to wait is limited
+                try
+                {
+                    await map.RefreshDataAsync().WaitAsync(LayerBusyTimeout, cancellationToken);
+                }
+                catch (TimeoutException)
+                {
+                    Serilog.Log.Information("DisplayMapItems - Not all tiles arrived in time for the image");
+                }
+
+                await WaitForLayersAsync(map, cancellationToken);
+                onRendering?.Invoke();
+
+                //Drawing a large image takes a while, so not on the UI thread
+                byte[] png = await Task.Run(() =>
+                {
+                    var renderer = new MapRenderer();
+                    using var bitmap = renderer.RenderToBitmapStream(map, pixelDensity: pixelDensity);
+                    bitmap.Position = 0;
+
+                    return bitmap.ToArray();
+                }, cancellationToken);
+
+                return (png, credits);
             }
             finally
             {
@@ -285,38 +351,18 @@ namespace hajk
             }
         }
 
-        /// <summary>
-        /// A layer with the saved POIs for the thumbnail map. Only those inside the picture are seen.
-        /// </summary>
-        /// <returns>The layer, or <c>null</c> if POIs are turned off in the settings, there are none or they could not be read</returns>
-        private static async Task<MemoryLayer?> CreateThumbnailPoiLayerAsync()
+        /// <returns>The saved POIs for a thumbnail or a printout. None if POIs are turned off in the settings or they could not be read</returns>
+        internal static async Task<List<GPXDataPOI>> GetImagePoisAsync()
         {
             try
             {
-                if (!Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui))
-                {
-                    return null;
-                }
-
-                List<GPXDataPOI> pois = await POIDatabase.GetAllPOIsAsync();
-                if (pois.Count == 0)
-                {
-                    return null;
-                }
-
-                //Shown at any zoom level, or a long route would get a thumbnail without POIs
-                return new MemoryLayer
-                {
-                    Name = AppSettings.LayerPoi,
-                    Features = ConvertListToFeatures(pois, double.MaxValue),
-                    Style = new SymbolStyle { Enabled = false },
-                };
+                return Preferences.Get("DrawPOIOnGui", AppSettings.DrawPoiOnGui) ? await POIDatabase.GetAllPOIsAsync() : [];
             }
             catch (Exception ex)
             {
-                //The thumbnail is still created, without the POIs
-                Serilog.Log.Error(ex, "DisplayMapItems - CreateThumbnailPoiLayerAsync");
-                return null;
+                //The picture is still created, without the POIs
+                Serilog.Log.Error(ex, "DisplayMapItems - GetImagePoisAsync");
+                return [];
             }
         }
 
@@ -411,37 +457,6 @@ namespace hajk
             };
         }
 
-        /// <summary>
-        /// Zooms the thumbnail map to the extent of the GPX, waits for the tiles and the symbols, then renders the map to an image.
-        /// </summary>
-        private static async Task<byte[]> RenderThumbnailAsync(Mapsui.Map map, boundsType bounds)
-        {
-            map.Navigator.SetSize(GetThumbnailWidthPixels(), ThumbnailViewportHeight);
-
-            map.Navigator.ZoomToBox(ToMercatorBox(bounds, MinimumExtentMeters), MBoxFit.Fit);
-
-            //A map of its own has not loaded the images of the symbols (the arrows and the end markers) yet
-            await map.RenderService.ImageSourceCache.FetchAllImageDataAsync(Mapsui.Styles.Image.SourceToSourceId);
-
-            //The tiles. The tile server can be slow or not reachable, so how long to wait is limited
-            try
-            {
-                await map.RefreshDataAsync().WaitAsync(LayerBusyTimeout);
-            }
-            catch (TimeoutException)
-            {
-                Serilog.Log.Information("DisplayMapItems - Not all tiles arrived in time for the thumbnail");
-            }
-
-            await WaitForLayersAsync(map);
-
-            var renderer = new MapRenderer();
-            using var bitmap = renderer.RenderToBitmapStream(map);
-            bitmap.Position = 0;
-
-            return bitmap.ToArray();
-        }
-
         private static Android.Util.DisplayMetrics? GetDisplayMetrics()
         {
             Android.Content.Res.Resources? resources = Platform.CurrentActivity?.Resources ?? Android.App.Application.Context.Resources;
@@ -470,7 +485,7 @@ namespace hajk
         /// <summary>
         /// The bounds of a GPX as a box in map coordinates, with each side at least <paramref name="minimumExtent"/> long.
         /// </summary>
-        private static MRect ToMercatorBox(boundsType bounds, double minimumExtent = 0)
+        internal static MRect ToMercatorBox(boundsType bounds, double minimumExtent = 0)
         {
             var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
             var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);

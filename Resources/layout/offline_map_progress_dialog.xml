@@ -51,6 +51,24 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
+    <include
+        android:id="@+id/offlineMapRowPrintMap"
+        layout="@layout/offline_map_progress_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <include
+        android:id="@+id/offlineMapRowPrintElevation"
+        layout="@layout/offline_map_progress_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <include
+        android:id="@+id/offlineMapRowPrintPdf"
+        layout="@layout/offline_map_progress_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
     <Button
         android:id="@+id/offlineMapCancel"
         android:layout_width="wrap_content"

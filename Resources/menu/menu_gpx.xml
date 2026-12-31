@@ -38,4 +38,8 @@
         android:id="@+id/gpx_menu_editroute"
         android:title="@string/edit_route" />
 
+    <item
+        android:id="@+id/gpx_menu_print"
+        android:title="@string/print" />
+
 </menu>

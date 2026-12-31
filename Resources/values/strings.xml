@@ -1,4 +1,4 @@
-<resources>
+﻿<resources>
     <string name="app_name">walkabout</string>
     <string name="email">john@jore.no</string>
     <string name="logo">logo</string>
@@ -13,6 +13,8 @@
     <string name="save_offline_map">Save offline map</string>
     <string name="edit_route">Edit route</string>
     <string name="edit_track">Edit track</string>
+    <string name="print">Print</string>
+    <string name="failed_to_print_route_track">Unable to print the route or track</string>
     <string name="follow_route">Follow route</string>
     <string name="delete_route">Delete route</string>
     <string name="reverse_route">Reverse route</string>
@@ -534,4 +536,22 @@
     <string name="location_turned_off">Location is turned off. Turn it on to see your position.</string>
     <string name="log_file_too_large">{0} is too large and is not sent.</string>
     <string name="no_app_to_open_page">There is no app that can open the page.</string>
+    <string name="print_step_map">Route map</string>
+    <string name="print_step_elevation">Elevation profile</string>
+    <string name="print_step_pdf">Print document</string>
+    <string name="print_loading_tiles">Loading map tiles</string>
+    <string name="print_rendering">Drawing</string>
+    <string name="print_route_overview">Route overview</string>
+    <string name="print_track_overview">Track overview</string>
+    <string name="print_elevation_title">Elevation profile</string>
+    <string name="print_unnamed">Unnamed</string>
+    <string name="print_no_elevation">Elevation data is not available.</string>
+    <string name="print_distance">DISTANCE</string>
+    <string name="print_ascent">ASCENT</string>
+    <string name="print_descent">DESCENT</string>
+    <string name="print_scale">Scale</string>
+    <string name="print_declination">Declination: {0} {1}  ·  {2}</string>
+    <string name="print_declination_unavailable">Declination unavailable</string>
+    <string name="print_projection">Map: EPSG:3857 Web Mercator</string>
+    <string name="print_utm_grid">Grid: UTM {0}</string>
 </resources>

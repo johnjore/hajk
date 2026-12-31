@@ -1,4 +1,4 @@
-﻿//AI-REVIEWED 2026-12-23 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 using Android.App;
 using Android.Views;
 using Android.Widget;
@@ -6,7 +6,7 @@ using Serilog;
 
 namespace hajk.Progressbar
 {
-    /// <summary>A part of an offline map download. Each has a row in the <see cref="OfflineMapProgress"/> view.</summary>
+    /// <summary>A part of an offline map download or a printout. Each has a row in the <see cref="OfflineMapProgress"/> view.</summary>
     internal enum DownloadStep
     {
         Elevation,
@@ -14,6 +14,9 @@ namespace hajk.Progressbar
         Satellite,
         Thumbnail,
         Cache3D,
+        PrintMap,
+        PrintElevation,
+        PrintPdf,
     }
 
     /// <summary>How a <see cref="DownloadStep"/> ended.</summary>
@@ -25,7 +28,7 @@ namespace hajk.Progressbar
     }
 
     /// <summary>
-    /// The one view that shows the progress of an offline map download: a row with a progress bar for every step, and a Cancel button.
+    /// The one view that shows the progress of an offline map download or a printout: a row with a progress bar for every step, and a Cancel button.
     /// Dispose it to close it when the download is complete. It can be used from any thread. If there is no activity to show it on, the
     /// download goes on without a view.
     /// </summary>
@@ -90,6 +93,7 @@ namespace hajk.Progressbar
 
                 foreach (StepRow row in _rows.Values)
                 {
+                    row.Bar.Indeterminate = false;
                     row.Bar.Progress = 0;
                     row.Status.Text = string.Empty;
                 }
@@ -109,13 +113,19 @@ namespace hajk.Progressbar
             return succeeded;
         }
 
-        public void Report(DownloadStep step, int percent, string message)
+        /// <summary>Shows how far a step is.</summary>
+        /// <param name="indeterminate">The bar only shows that the work goes on, and <paramref name="percent"/> is not used</param>
+        public void Report(DownloadStep step, int percent, string message, bool indeterminate = false)
         {
             RunOnUi(() =>
             {
                 if (_rows.TryGetValue(step, out StepRow? row))
                 {
-                    row.Bar.Progress = Math.Clamp(percent, 0, MaxPercent);
+                    row.Bar.Indeterminate = indeterminate;
+                    if (!indeterminate)
+                    {
+                        row.Bar.Progress = Math.Clamp(percent, 0, MaxPercent);
+                    }
                     row.Status.Text = message;
                 }
             });
@@ -134,6 +144,7 @@ namespace hajk.Progressbar
             {
                 if (_rows.TryGetValue(step, out StepRow? row))
                 {
+                    row.Bar.Indeterminate = false;
                     row.Bar.Progress = outcome == StepOutcome.Done ? MaxPercent : 0;
                     row.Status.Text = Platform.AppContext.GetString(GetOutcomeResourceId(outcome));
                 }
@@ -256,6 +267,9 @@ namespace hajk.Progressbar
                 DownloadStep.Satellite => (Resource.Id.offlineMapRowSatellite, Resource.String.offline_map_step_satellite),
                 DownloadStep.Thumbnail => (Resource.Id.offlineMapRowThumbnail, Resource.String.offline_map_step_thumbnail),
                 DownloadStep.Cache3D => (Resource.Id.offlineMapRowCache3D, Resource.String.offline_map_step_cache_3d),
+                DownloadStep.PrintMap => (Resource.Id.offlineMapRowPrintMap, Resource.String.print_step_map),
+                DownloadStep.PrintElevation => (Resource.Id.offlineMapRowPrintElevation, Resource.String.print_step_elevation),
+                DownloadStep.PrintPdf => (Resource.Id.offlineMapRowPrintPdf, Resource.String.print_step_pdf),
                 _ => throw new ArgumentOutOfRangeException(nameof(step), step, null),
             };
         }

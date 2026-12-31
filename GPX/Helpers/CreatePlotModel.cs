@@ -1,4 +1,4 @@
-﻿//AI-REVIEWED 2026-12-26 (note for Claude): reviewed for code quality. Do not pick this file again unless it has changed since.
+﻿//AI-REVIEWED 2026-12-31 (note for AI agents): reviewed for code quality. Do not pick this file again unless it has changed since.
 using GPXUtils;
 using OxyPlot;
 using OxyPlot.Axes;
@@ -128,7 +128,7 @@ namespace hajk.GPX
             return plotModel;
         }
 
-        private static IEnumerable<IEnumerable<wptType>> GetPointSegments(GpxClass gpx)
+        internal static IEnumerable<IEnumerable<wptType>> GetPointSegments(GpxClass gpx)
         {
             if (gpx.Routes != null)
             {
