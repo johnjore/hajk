@@ -314,7 +314,8 @@ namespace hajk
             GpxClass gpx,
             List<GPXDataPOI> pois,
             int widthPixels,
-            int heightPixels)
+            int heightPixels,
+            Action<int, string, bool>? reportProgress = null)
         {
             if (widthPixels <= 0 || heightPixels <= 0)
             {
@@ -334,6 +335,7 @@ namespace hajk
 
             try
             {
+                reportProgress?.Invoke(5, "Preparing route geometry", false);
                 routeLayer = CreateLayer(GPXOptimize.Optimize(gpx), routeTrack.GPXType, routeTrack.LineColor);
                 if (routeLayer == null)
                 {
@@ -351,6 +353,7 @@ namespace hajk
                 }
 
                 map.Layers.Add(routeLayer);
+                reportProgress?.Invoke(15, "Preparing map layers", false);
                 var (minX, minY) = SphericalMercator.FromLonLat((double)bounds.minlon, (double)bounds.minlat);
                 var (maxX, maxY) = SphericalMercator.FromLonLat((double)bounds.maxlon, (double)bounds.maxlat);
                 (minX, maxX) = ExpandToMinimumExtent(minX, maxX);
@@ -399,6 +402,7 @@ namespace hajk
                     }
                 }
 
+                reportProgress?.Invoke(25, $"Checking saved POIs ({visiblePois.Count} in map area)", false);
                 if (visiblePois.Count > 0)
                 {
                     List<IFeature> poiFeatures = ConvertListToFeatures(visiblePois);
@@ -423,8 +427,10 @@ namespace hajk
                     new MRect(centerX - mapWidth / 2, centerY - mapHeight / 2, centerX + mapWidth / 2, centerY + mapHeight / 2),
                     MBoxFit.Fit);
 
+                reportProgress?.Invoke(35, "Loading map symbols", false);
                 await map.RenderService.ImageSourceCache.FetchAllImageDataAsync(Mapsui.Styles.Image.SourceToSourceId);
 
+                reportProgress?.Invoke(40, "Loading map tiles", true);
                 try
                 {
                     await map.RefreshDataAsync().WaitAsync(LayerBusyTimeout);
@@ -434,8 +440,10 @@ namespace hajk
                     Serilog.Log.Information("DisplayMapItems - Some map tiles did not arrive before the print map timeout");
                 }
 
+                reportProgress?.Invoke(82, "Finishing map layers", false);
                 await WaitForLayersAsync(map);
 
+                reportProgress?.Invoke(92, "Rendering map image", false);
                 var renderer = new MapRenderer();
                 using var bitmap = renderer.RenderToBitmapStream(map, pixelDensity: 2f);
                 bitmap.Position = 0;
@@ -454,6 +462,7 @@ namespace hajk
                 }
 
                 List<PrintDistanceMarker> distanceMarkers = CreateDistanceMarkers(gpx, routeTrack.GPXType);
+                reportProgress?.Invoke(98, "Map image ready", false);
 
                 return new PrintMapImage(
                     bitmap.ToArray(), mapWidth, centerLatitude, centerLongitude, attribution,
