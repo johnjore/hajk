@@ -25,6 +25,8 @@ namespace hajk.Data
         };
         private static SQLiteConnection? _database;
 
+        private static string DatabasePath => Path.Combine(AppSettings.LiveData, "3d_preflight_cache.sqlite");
+
         private static SQLiteConnection Open()
         {
             if (_database != null)
@@ -33,7 +35,7 @@ namespace hajk.Data
             }
 
             Directory.CreateDirectory(AppSettings.LiveData);
-            SQLiteConnection database = new(Path.Combine(AppSettings.LiveData, "3d_preflight_cache.sqlite"));
+            SQLiteConnection database = new(DatabasePath);
             try
             {
                 database.CreateTable<CacheRow>();
@@ -48,6 +50,31 @@ namespace hajk.Data
             return _database = database;
         }
 
+        /// <summary>
+        /// Deletes the cache file if <paramref name="ex"/> says that it is damaged. The next call makes a new, empty one.
+        /// Everything in it can be prepared again. Call with <see cref="Sync"/> held.
+        /// </summary>
+        private static void DiscardIfDamaged(Exception ex)
+        {
+            if (ex is not SQLiteException { Result: SQLite3.Result.Corrupt or SQLite3.Result.NonDBFile })
+            {
+                return;
+            }
+
+            try
+            {
+                SQLiteConnection? database = _database;
+                _database = null;
+                database?.Dispose();
+                File.Delete(DatabasePath);
+                Serilog.Log.Information("3D preflight cache was damaged and has been deleted");
+            }
+            catch (Exception deleteException)
+            {
+                Serilog.Log.Write(deleteException.LogLevel(Serilog.Events.LogEventLevel.Warning), deleteException, "Unable to delete the damaged 3D preflight cache");
+            }
+        }
+
         public static T? Get<T>(string key) where T : class
         {
             lock (Sync)
@@ -60,6 +87,7 @@ namespace hajk.Data
                 catch (Exception ex)
                 {
                     Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "3D preflight cache read failed for {CacheKey}", key);
+                    DiscardIfDamaged(ex);
                     return null;
                 }
             }
@@ -80,6 +108,7 @@ namespace hajk.Data
                 catch (Exception ex)
                 {
                     Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "3D preflight cache write failed for {CacheKey}", key);
+                    DiscardIfDamaged(ex);
                 }
             }
         }
@@ -116,6 +145,7 @@ namespace hajk.Data
                 catch (Exception ex)
                 {
                     Serilog.Log.Write(ex.LogLevel(Serilog.Events.LogEventLevel.Warning), ex, "3D preflight cache clean-up failed");
+                    DiscardIfDamaged(ex);
                 }
             }
         }
