@@ -69,7 +69,6 @@
     <None Remove="Resources\mipmap-xxxhdpi\ic_launcher_round.png" />
     <None Remove="Resources\values\colors.xml" />
     <None Remove="Resources\values\dimens.xml" />
-    <None Remove="Resources\values\drawables.xml" />
     <None Remove="Resources\values\secrets.xml" />
     <None Remove="Resources\values\styles.xml" />
     <None Remove="Resources\values\values.xml" />
