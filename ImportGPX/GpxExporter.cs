@@ -28,7 +28,7 @@ namespace hajk
 
             try
             {
-                if (!SafServices.IsFolderSelected(Platform.AppContext))
+                if (!SafServices.IsFolderSelected())
                 {
                     Log.Information("GpxExporter - Cannot export POIs, no backup folder has been selected");
                     Utils.Misc.ShowToast(Platform.AppContext.GetString(Resource.String.select_backup_folder_before_exporting));

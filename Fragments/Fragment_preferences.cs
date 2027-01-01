@@ -80,7 +80,34 @@ namespace hajk
             SetFloatingActionButtonsVisibility(ViewStates.Invisible);
 
             //Create callback for when a setting is changed
-            PreferenceManager.GetDefaultSharedPreferences(Platform.AppContext)?.RegisterOnSharedPreferenceChangeListener(this);
+            UseSharedPreferences(preferences => preferences.RegisterOnSharedPreferenceChangeListener(this));
+        }
+
+        /// <summary>
+        /// For listening to changes, the only use of the shared preferences object that MAUI Preferences can not do.
+        /// MAUI disposes that object after each of its own reads and writes, also while it is in use here. Try again with a new one.
+        /// </summary>
+        private static void UseSharedPreferences(Action<ISharedPreferences> action)
+        {
+            const int attempts = 3;
+
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    ISharedPreferences? preferences = PreferenceManager.GetDefaultSharedPreferences(Platform.AppContext);
+                    if (preferences != null)
+                    {
+                        action(preferences);
+                    }
+
+                    return;
+                }
+                catch (ObjectDisposedException ex) when (attempt < attempts)
+                {
+                    Log.Debug(ex, "Fragment_Preferences - The shared preferences were disposed while in use, trying again");
+                }
+            }
         }
 
         private Preference? FindPreferenceByResource(int keyResource)
@@ -156,7 +183,7 @@ namespace hajk
                 return;
             }
 
-            string? uri = PreferenceManager.GetDefaultSharedPreferences(Platform.AppContext)?.GetString(SafServices.PrefKeySafFolderUri, null);
+            string? uri = Preferences.Get(SafServices.PrefKeySafFolderUri, (string?)null);
             if (uri == null)
             {
                 return;
@@ -168,7 +195,7 @@ namespace hajk
 
         public void OnSharedPreferenceChanged(ISharedPreferences? prefs, string? key)
         {
-            if (prefs == null || key == null)
+            if (key == null)
             {
                 return;
             }
@@ -188,14 +215,14 @@ namespace hajk
             //The value of a token or server address is hidden. A cleared value (the key is removed) must show "Not Set" again
             if (IsSensitiveKey(key) && FindPreference(key) is EditTextPreference editTextPref)
             {
-                SetHiddenSummary(editTextPref, prefs.GetString(key, null));
+                SetHiddenSummary(editTextPref, Preferences.Get(key, (string?)null));
             }
         }
 
         public override void OnDestroy()
         {
             //Stop listening, or this fragment is kept alive by the preferences
-            PreferenceManager.GetDefaultSharedPreferences(Platform.AppContext)?.UnregisterOnSharedPreferenceChangeListener(this);
+            UseSharedPreferences(preferences => preferences.UnregisterOnSharedPreferenceChangeListener(this));
 
             bool lockMapRotation = Preferences.Get("MapLockNorth", AppSettings.MapLockNorth);
             if (Fragment_map.Map != null)

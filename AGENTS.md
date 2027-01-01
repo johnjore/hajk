@@ -55,6 +55,13 @@ Every change needs a clear benefit. Working code that already meets these standa
 - Fix compiler warnings at the source. No `#pragma` suppression.
 - No formatting-only changes.
 
+## Settings
+
+- Read and write settings with MAUI `Preferences.Get` / `Set` / `Remove`. Do not use `PreferenceManager.GetDefaultSharedPreferences` for this.
+- Why: .NET gives every caller the same wrapper for that Java object, and MAUI disposes it after each read and write. A direct user on another thread, or at the same moment, crashes with `ObjectDisposedException`.
+- The change listener in `Fragment_preferences.cs` is the only exception, as MAUI has no equivalent.
+- More generally, never dispose (`using`) a Java object that Android shares between callers.
+
 ## Code reviews
 
 When asked to review an area:
