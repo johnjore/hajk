@@ -3,7 +3,6 @@ using Android.App;
 using Android.Content;
 using Android.Webkit;
 using AndroidX.DocumentFile.Provider;
-using AndroidX.Preference;
 using SharpCompress.Common;
 using SharpCompress.Writers;
 using System.Globalization;
@@ -54,7 +53,7 @@ namespace hajk
                 folderUri,
                 data.Flags & (ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission));
 
-            PreferenceManager.GetDefaultSharedPreferences(activity)?.Edit()?.PutString(PrefKeySafFolderUri, folderUri.ToString())?.Apply();
+            Preferences.Set(PrefKeySafFolderUri, folderUri.ToString());
         }
 
         /// <summary>
@@ -96,9 +95,9 @@ namespace hajk
         /// <summary>
         /// Returns true if a backup folder has been selected. It does not check that the folder can be used, see <see cref="IsFolderWritable"/>.
         /// </summary>
-        public static bool IsFolderSelected(Context context)
+        public static bool IsFolderSelected()
         {
-            return !string.IsNullOrEmpty(GetFolderUri(context));
+            return !string.IsNullOrEmpty(GetFolderUri());
         }
 
         /// <summary>
@@ -367,7 +366,7 @@ namespace hajk
         /// </summary>
         private static DocumentFile? GetBaseFolder(Context context)
         {
-            string? uriString = GetFolderUri(context);
+            string? uriString = GetFolderUri();
             if (string.IsNullOrEmpty(uriString))
             {
                 return null;
@@ -379,9 +378,10 @@ namespace hajk
             return folder is { IsDirectory: true } ? folder : null;
         }
 
-        private static string? GetFolderUri(Context context)
+        private static string? GetFolderUri()
         {
-            return PreferenceManager.GetDefaultSharedPreferences(context)?.GetString(PrefKeySafFolderUri, null);
+            //Not through PreferenceManager: see "Settings" in AGENTS.md
+            return Preferences.Get(PrefKeySafFolderUri, (string?)null);
         }
 
         private static void DeleteQuietly(DocumentFile? file)

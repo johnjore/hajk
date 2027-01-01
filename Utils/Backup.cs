@@ -52,7 +52,7 @@ namespace hajk
         {
             //A missing destination is a normal unconfigured state, not a backup failure.
             //Check before asking the folder provider, which can be slow (Nextcloud).
-            if (!SafServices.IsFolderSelected(Platform.AppContext))
+            if (!SafServices.IsFolderSelected())
             {
                 Serilog.Log.Information("Backup - No backup folder selected; skipping automatic backup");
                 return;
@@ -185,7 +185,7 @@ namespace hajk
             try
             {
                 //A missing destination is expected when the user has not configured backups.
-                if (!SafServices.IsFolderSelected(Platform.AppContext))
+                if (!SafServices.IsFolderSelected())
                 {
                     Serilog.Log.Information("Backup - No backup folder selected");
                     failureMessage = Platform.AppContext.GetString(Resource.String.select_backup_folder_preferences);
